@@ -1,0 +1,38 @@
+{
+  "name": "mysehabackend",
+  "version": "1.0.0",
+  "description": "MySeha backend application",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "echo \"No tests specified\" && exit 0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aabdulrafay/mySehaBackend.git"
+  },
+  "keywords": [
+    "backend",
+    "node",
+    "express",
+    "typescript"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/aabdulrafay/mySehaBackend/issues"
+  },
+  "homepage": "https://github.com/aabdulrafay/mySehaBackend#readme",
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.15.29",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

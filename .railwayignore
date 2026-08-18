@@ -1,0 +1,15 @@
+node_modules
+.git
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+.vscode
+.idea
+dist
+coverage
+.nyc_output
+*.test.ts
+*.spec.ts
+__tests__
