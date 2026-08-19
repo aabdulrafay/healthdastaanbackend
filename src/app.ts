@@ -15,4 +15,15 @@ app.get('/', (_req, res) => {
 app.use('/auth', authRouter);
 app.use('/api/auth', authRouter);
 
+// Global Error Handling Middleware
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('Unhandled Application Error:', err);
+  const status = err.statusCode || err.status || 500;
+  res.status(status).json({
+    status: 'error',
+    message: err.message || 'Internal Server Error',
+    ...(process.env.NODE_ENV !== 'production' && { stack: err.stack }),
+  });
+});
+
 export default app;

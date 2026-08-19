@@ -3,7 +3,7 @@ const { Pool } = require('pg');
 let databaseUrl = process.env.DATABASE_URL;
 
 // Fallback to DATABASE_PUBLIC_URL when executing locally outside Railway internal network
-if (!databaseUrl || (databaseUrl.includes('railway.internal') && process.env.DATABASE_PUBLIC_URL)) {
+if (!databaseUrl || (databaseUrl.includes('railway.internal') && process.env.DATABASE_PUBLIC_URL && process.env.NODE_ENV !== 'production')) {
   databaseUrl = process.env.DATABASE_PUBLIC_URL;
 }
 
