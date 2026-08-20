@@ -114,15 +114,51 @@ Content-Type: application/json
   - `400 Bad Request`: `{"error": "Validation failed", "details": [...]}`
   - `409 Conflict`: `{"error": "Phone number or email is already registered"}`
 
-#### 1.2 Verify OTP (`POST /auth/verify-otp`)
+#### 1.2 Send OTP (`POST /auth/send-otp`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/auth/send-otp`
+- **Authentication**: None
+- **Request Body (phone)**:
+  ```json
+  {
+    "channel": "phone",
+    "phone": "+923001234567"
+  }
+  ```
+- **Request Body (email)**:
+  ```json
+  {
+    "channel": "email",
+    "email": "jane.doe@example.com"
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "message": "OTP sent to email",
+    "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
+    "channel": "email"
+  }
+  ```
+- `channel` must be `phone` or `email`. Channel matching is case-insensitive.
+
+#### 1.3 Verify OTP (`POST /auth/verify-otp`)
 - **HTTP Method**: `POST`
 - **Endpoint**: `/auth/verify-otp`
-- **Request Body**:
+- **Request Body (phone)**:
   ```json
   {
     "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
     "code": "123456",
     "channel": "phone"
+  }
+  ```
+- **Request Body (email)**:
+  ```json
+  {
+    "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
+    "code": "123456",
+    "channel": "email"
   }
   ```
 - **Success Response (`200 OK`)**:
@@ -132,12 +168,40 @@ Content-Type: application/json
     "user": {
       "id": "c6782dde-15b4-4184-806e-4b776514b48e",
       "phone": "+923001234567",
-      "phoneVerified": true
+      "phoneVerified": true,
+      "phoneVerifiedAt": "2026-08-20T07:30:00.000Z",
+      "email": "jane.doe@example.com",
+      "emailVerified": true,
+      "emailVerifiedAt": "2026-08-20T07:30:00.000Z"
     }
   }
   ```
 
-#### 1.3 User Login (`POST /auth/login`)
+The response updates only the verification fields for the requested channel:
+`phone` sets `phone_verified` and `phone_verified_at`; `email` sets `email_verified` and `email_verified_at`.
+
+#### 1.4 Forgot Password (`POST /auth/forgot-password`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/auth/forgot-password`
+- **Authentication**: None
+- **Request Body**:
+  ```json
+  {
+    "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
+    "code": "123456",
+    "channel": "email",
+    "newPassword": "NewPassword123!"
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "message": "Password reset successfully"
+  }
+  ```
+- The password is stored as a bcrypt hash. The OTP must be verified for the selected `phone` or `email` channel.
+
+#### 1.5 User Login (`POST /auth/login`)
 - **HTTP Method**: `POST`
 - **Endpoint**: `/auth/login`
 - **Request Body**:
@@ -162,7 +226,7 @@ Content-Type: application/json
   }
   ```
 
-#### 1.4 Refresh Token (`POST /auth/refresh`)
+#### 1.6 Refresh Token (`POST /auth/refresh`)
 - **HTTP Method**: `POST`
 - **Endpoint**: `/auth/refresh`
 - **Request Body**:
@@ -179,7 +243,7 @@ Content-Type: application/json
   }
   ```
 
-#### 1.5 Logout (`POST /auth/logout`)
+#### 1.7 Logout (`POST /auth/logout`)
 - **HTTP Method**: `POST`
 - **Endpoint**: `/auth/logout`
 - **Request Body**:
@@ -195,7 +259,7 @@ Content-Type: application/json
   }
   ```
 
-#### 1.6 Current User Profile (`GET /auth/me`)
+#### 1.8 Current User Profile (`GET /auth/me`)
 - **HTTP Method**: `GET`
 - **Endpoint**: `/auth/me`
 - **Authentication**: Required (`Bearer <accessToken>`)

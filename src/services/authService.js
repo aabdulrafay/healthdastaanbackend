@@ -135,6 +135,7 @@ async function registerUser({
  * Verify OTP for user
  */
 async function verifyOtp({ userId, code, channel = 'phone' }) {
+  const normalizedChannel = String(channel).trim().toLowerCase();
   const userRes = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
   if (userRes.rows.length === 0) {
     const error = new Error('User not found');
@@ -156,7 +157,7 @@ async function verifyOtp({ userId, code, channel = 'phone' }) {
   let updateQuery;
   let params;
 
-  if (channel === 'email') {
+  if (normalizedChannel === 'email') {
     updateQuery = `
       UPDATE users
       SET email_verified = true, email_verified_at = $1, updated_at = NOW()
@@ -176,6 +177,45 @@ async function verifyOtp({ userId, code, channel = 'phone' }) {
 
   const updatedRes = await pool.query(updateQuery, params);
   return sanitizeUser(updatedRes.rows[0]);
+}
+
+/**
+ * Resolve a user for OTP delivery.
+ */
+async function sendOtp({ channel, phone, email }) {
+  const normalizedChannel = String(channel).trim().toLowerCase();
+  const identifier = normalizedChannel === 'email'
+    ? email.trim().toLowerCase()
+    : phone.trim();
+  const field = normalizedChannel === 'email' ? 'email' : 'phone';
+  const userRes = await pool.query(`SELECT id FROM users WHERE ${field} = $1`, [identifier]);
+
+  if (userRes.rows.length === 0) {
+    const error = new Error('User not found');
+    error.statusCode = 404;
+    error.code = 'USER_NOT_FOUND';
+    throw error;
+  }
+
+  return {
+    message: `OTP sent to ${normalizedChannel}`,
+    userId: userRes.rows[0].id,
+    channel: normalizedChannel,
+  };
+}
+
+/**
+ * Reset a user's password after OTP verification.
+ */
+async function forgotPassword({ userId, code, newPassword, channel = 'phone' }) {
+  await verifyOtp({ userId, code, channel });
+  const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  await pool.query(
+    'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+    [passwordHash, userId]
+  );
+
+  return { message: 'Password reset successfully' };
 }
 
 /**
@@ -320,6 +360,8 @@ async function logoutUser({ refreshToken }) {
 module.exports = {
   registerUser,
   verifyOtp,
+  sendOtp,
+  forgotPassword,
   loginUser,
   refreshAccessToken,
   logoutUser,

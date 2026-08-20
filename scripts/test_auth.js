@@ -326,6 +326,63 @@ async function runTests() {
       failed = true;
     }
 
+    const emailOtpRes = await request('/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({
+        userId: caseAReg.data.userId,
+        code: '123456',
+        channel: 'EMAIL',
+      }),
+    });
+    if (emailOtpRes.status === 200 && emailOtpRes.data.user.emailVerified === true) {
+      console.log('✓ Email OTP verification updated email fields:', emailOtpRes.data.user);
+    } else {
+      console.error('✗ Email OTP verification failed:', emailOtpRes);
+      failed = true;
+    }
+
+    const phoneSendOtpRes = await request('/auth/send-otp', {
+      method: 'POST',
+      body: JSON.stringify({
+        channel: 'phone',
+        phone: '+923001111111',
+      }),
+    });
+    const emailSendOtpRes = await request('/auth/send-otp', {
+      method: 'POST',
+      body: JSON.stringify({
+        channel: 'EMAIL',
+        email: 'casea@example.com',
+      }),
+    });
+    if (
+      phoneSendOtpRes.status === 200 &&
+      emailSendOtpRes.status === 200 &&
+      phoneSendOtpRes.data.channel === 'phone' &&
+      emailSendOtpRes.data.channel === 'email'
+    ) {
+      console.log('✓ OTP sending succeeded for phone and email.');
+    } else {
+      console.error('✗ OTP sending failed:', { phoneSendOtpRes, emailSendOtpRes });
+      failed = true;
+    }
+
+    const forgotPasswordRes = await request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        userId: caseAReg.data.userId,
+        code: '123456',
+        channel: 'email',
+        newPassword: 'NewPassword123!',
+      }),
+    });
+    if (forgotPasswordRes.status === 200 && forgotPasswordRes.data.message === 'Password reset successfully') {
+      console.log('✓ Forgot-password reset succeeded.');
+    } else {
+      console.error('✗ Forgot-password reset failed:', forgotPasswordRes);
+      failed = true;
+    }
+
     // 6. Login Success & Failure
     console.log('\nTest 6: Login Flow (POST /auth/login)...');
     const badLogin = await request('/auth/login', {
@@ -346,7 +403,7 @@ async function runTests() {
       method: 'POST',
       body: JSON.stringify({
         phone: '+923001111111',
-        password: 'Password123!',
+        password: 'NewPassword123!',
       }),
     });
 

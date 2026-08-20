@@ -2,6 +2,8 @@ const {
   validateRegisterInput,
   validateLoginInput,
   validateVerifyOtpInput,
+  validateSendOtpInput,
+  validateForgotPasswordInput,
   validateRefreshInput,
 } = require('../validators/authValidator');
 const authService = require('../services/authService');
@@ -73,6 +75,48 @@ async function verifyOtp(req, res, next) {
       message: 'OTP verified successfully',
       user,
     });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+    return next(error);
+  }
+}
+
+/**
+ * POST /auth/send-otp
+ * Request a phone or email OTP.
+ */
+async function sendOtp(req, res, next) {
+  try {
+    const validation = validateSendOtpInput(req.body);
+    if (!validation.isValid) {
+      return res.status(400).json({ error: 'Validation failed', details: validation.errors });
+    }
+
+    const result = await authService.sendOtp(req.body);
+    return res.status(200).json(result);
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+    return next(error);
+  }
+}
+
+/**
+ * POST /auth/forgot-password
+ * Reset a password after OTP verification.
+ */
+async function forgotPassword(req, res, next) {
+  try {
+    const validation = validateForgotPasswordInput(req.body);
+    if (!validation.isValid) {
+      return res.status(400).json({ error: 'Validation failed', details: validation.errors });
+    }
+
+    const result = await authService.forgotPassword(req.body);
+    return res.status(200).json(result);
   } catch (error) {
     if (error.statusCode) {
       return res.status(error.statusCode).json({ error: error.message });
@@ -177,7 +221,9 @@ async function getMe(req, res, next) {
 
 module.exports = {
   register,
+  sendOtp,
   verifyOtp,
+  forgotPassword,
   login,
   refreshToken,
   logout,

@@ -82,6 +82,57 @@ function validateVerifyOtpInput(body) {
   };
 }
 
+function validateSendOtpInput(body) {
+  const errors = [];
+  const { channel, phone, email } = body || {};
+  const normalizedChannel = typeof channel === 'string' ? channel.toLowerCase() : '';
+
+  if (!['phone', 'email'].includes(normalizedChannel)) {
+    errors.push("channel must be either 'phone' or 'email'.");
+  }
+
+  if (normalizedChannel === 'phone' && (!phone || typeof phone !== 'string' || !PHONE_REGEX.test(phone.trim()))) {
+    errors.push('A valid phone number is required when channel is phone.');
+  }
+
+  if (normalizedChannel === 'email' && (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim()))) {
+    errors.push('A valid email address is required when channel is email.');
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+  };
+}
+
+function validateForgotPasswordInput(body) {
+  const errors = [];
+  const { userId, code, newPassword, channel } = body || {};
+
+  if (!userId || typeof userId !== 'string' || !UUID_REGEX.test(userId)) {
+    errors.push('userId must be a valid UUID.');
+  }
+
+  if (!code || (typeof code !== 'string' && typeof code !== 'number') || !String(code).trim()) {
+    errors.push('OTP code is required.');
+  }
+
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 8) {
+    errors.push('newPassword must be at least 8 characters long.');
+  } else if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    errors.push('newPassword must contain both letters and numbers.');
+  }
+
+  if (channel && (typeof channel !== 'string' || !['phone', 'email'].includes(channel.toLowerCase()))) {
+    errors.push("channel must be either 'phone' or 'email'.");
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+  };
+}
+
 function validateRefreshInput(body) {
   const errors = [];
   const { refreshToken } = body || {};
@@ -100,5 +151,7 @@ module.exports = {
   validateRegisterInput,
   validateLoginInput,
   validateVerifyOtpInput,
+  validateSendOtpInput,
+  validateForgotPasswordInput,
   validateRefreshInput,
 };
