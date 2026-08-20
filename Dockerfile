@@ -8,7 +8,6 @@ RUN npm install
 COPY . .
 RUN npm run build
 
-ENV PORT=8081
 EXPOSE 8081
 
-CMD ["npm", "run", "start"]
+CMD ["npm", "start"]

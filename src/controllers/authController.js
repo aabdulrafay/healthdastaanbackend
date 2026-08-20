@@ -1,15 +1,15 @@
 const {
   validateRegisterInput,
   validateLoginInput,
-  validateOtpInput,
-  validateLinkPatientInput,
+  validateVerifyOtpInput,
+  validateRefreshInput,
 } = require('../validators/authValidator');
 const authService = require('../services/authService');
 const pool = require('../db/pool');
 
 /**
- * Flow 1: App-first registration
  * POST /auth/register
+ * Core registration with CNIC-based FHIR matching (Cases A/B/C)
  */
 async function register(req, res, next) {
   try {
@@ -18,13 +18,34 @@ async function register(req, res, next) {
       return res.status(400).json({ error: 'Validation failed', details: validation.errors });
     }
 
-    const { phone, email, password } = req.body;
-    const result = await authService.registerUser({ phone, email, password });
+    const {
+      phone,
+      email,
+      password,
+      cnic,
+      firstName,
+      lastName,
+      dateOfBirth,
+      gender,
+      address,
+    } = req.body;
+
+    const result = await authService.registerUser({
+      phone,
+      email,
+      password,
+      cnic,
+      firstName,
+      lastName,
+      dateOfBirth,
+      gender,
+      address,
+    });
 
     return res.status(201).json({
-      message: 'Registration successful. OTP verification required.',
-      user: result.user,
-      otpInfo: result.otpMessage,
+      userId: result.userId,
+      patientId: result.patientId,
+      registrationType: result.registrationType,
     });
   } catch (error) {
     if (error.statusCode) {
@@ -35,51 +56,22 @@ async function register(req, res, next) {
 }
 
 /**
- * Flow 2: Hospital-first linking (stub only)
- * POST /auth/link-patient
- */
-async function linkPatient(req, res, next) {
-  try {
-    const userId = req.body.userId || req.body.user_id;
-    const patientId = req.body.patientId || req.body.patient_id;
-
-    const validation = validateLinkPatientInput({ userId, patientId });
-    if (!validation.isValid) {
-      return res.status(400).json({ error: 'Validation failed', details: validation.errors });
-    }
-
-    const updatedUser = await authService.linkPatient({ userId, patientId });
-
-    return res.status(200).json({
-      message: 'Patient record linked successfully',
-      user: updatedUser,
-    });
-  } catch (error) {
-    if (error.statusCode) {
-      return res.status(error.statusCode).json({ error: error.message });
-    }
-    return next(error);
-  }
-}
-
-/**
- * Flow 3: OTP verification
  * POST /auth/verify-otp
+ * Verify phone/email OTP
  */
 async function verifyOtp(req, res, next) {
   try {
-    const validation = validateOtpInput(req.body);
+    const validation = validateVerifyOtpInput(req.body);
     if (!validation.isValid) {
       return res.status(400).json({ error: 'Validation failed', details: validation.errors });
     }
 
-    const { phone, code } = req.body;
-    const updatedUser = await authService.verifyOtp({ phone, code });
+    const { userId, code, channel } = req.body;
+    const user = await authService.verifyOtp({ userId, code, channel });
 
     return res.status(200).json({
       message: 'OTP verified successfully',
-      otpVerified: true,
-      user: updatedUser,
+      user,
     });
   } catch (error) {
     if (error.statusCode) {
@@ -90,8 +82,8 @@ async function verifyOtp(req, res, next) {
 }
 
 /**
- * Flow 4: Login
  * POST /auth/login
+ * User login with generic credentials error
  */
 async function login(req, res, next) {
   try {
@@ -101,12 +93,14 @@ async function login(req, res, next) {
     }
 
     const { phone, password } = req.body;
-    const result = await authService.loginUser({ phone, password });
+    const deviceInfo = req.headers['user-agent'] || req.body.deviceInfo || null;
+
+    const result = await authService.loginUser({ phone, password, deviceInfo });
 
     return res.status(200).json({
-      message: 'Login successful',
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      expiresIn: result.expiresIn,
       user: result.user,
     });
   } catch (error) {
@@ -118,17 +112,39 @@ async function login(req, res, next) {
 }
 
 /**
- * Flow 5: Logout
+ * POST /auth/refresh
+ * Refresh access token using valid refresh token
+ */
+async function refreshToken(req, res, next) {
+  try {
+    const validation = validateRefreshInput(req.body);
+    if (!validation.isValid) {
+      return res.status(400).json({ error: 'Validation failed', details: validation.errors });
+    }
+
+    const { refreshToken: token } = req.body;
+    const result = await authService.refreshAccessToken({ refreshToken: token });
+
+    return res.status(200).json({
+      accessToken: result.accessToken,
+      expiresIn: result.expiresIn,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+    return next(error);
+  }
+}
+
+/**
  * POST /auth/logout
+ * Revoke refresh token server-side
  */
 async function logout(req, res, next) {
   try {
-    const authHeader = req.headers['authorization'] || req.headers['Authorization'];
-    const bearerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
-    const refreshToken = req.body.refreshToken || req.body.refresh_token || bearerToken;
-
-    const result = await authService.logoutUser({ refreshToken });
-
+    const { refreshToken: token } = req.body;
+    const result = await authService.logoutUser({ refreshToken: token });
     return res.status(200).json(result);
   } catch (error) {
     if (error.statusCode) {
@@ -139,34 +155,8 @@ async function logout(req, res, next) {
 }
 
 /**
- * Token Refresh
- * POST /auth/refresh
- */
-async function refreshToken(req, res, next) {
-  try {
-    const refreshToken = req.body.refreshToken || req.body.refresh_token;
-
-    if (!refreshToken) {
-      return res.status(400).json({ error: 'Refresh token is required' });
-    }
-
-    const result = await authService.refreshAccessToken({ refreshToken });
-
-    return res.status(200).json({
-      message: 'Token refreshed successfully',
-      accessToken: result.accessToken,
-    });
-  } catch (error) {
-    if (error.statusCode) {
-      return res.status(error.statusCode).json({ error: error.message });
-    }
-    return next(error);
-  }
-}
-
-/**
- * Protected route sample (Me / Current User Profile)
  * GET /auth/me
+ * Protected endpoint returning current user profile
  */
 async function getMe(req, res, next) {
   try {
@@ -187,10 +177,9 @@ async function getMe(req, res, next) {
 
 module.exports = {
   register,
-  linkPatient,
   verifyOtp,
   login,
-  logout,
   refreshToken,
+  logout,
   getMe,
 };

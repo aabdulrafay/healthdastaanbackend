@@ -4,26 +4,22 @@ const router = express.Router();
 const authController = require('../controllers/authController');
 const { authenticateToken } = require('../middleware/auth');
 
-// Flow 1 — App-first registration
+// Registration (CNIC-based FHIR matching)
 router.post('/register', authController.register);
-router.post('/signup', authController.register); // Alias
 
-// Flow 2 — Hospital-first linking (stub only)
-router.post('/link-patient', authController.linkPatient);
-
-// Flow 3 — OTP verification
+// OTP Verification
 router.post('/verify-otp', authController.verifyOtp);
 
-// Flow 4 — Login
+// Authentication Login
 router.post('/login', authController.login);
-
-// Flow 5 — Logout
-router.post('/logout', authController.logout);
 
 // Token Refresh
 router.post('/refresh', authController.refreshToken);
 
-// Protected user profile route
+// Logout (Token Revocation)
+router.post('/logout', authController.logout);
+
+// Protected Profile Route
 router.get('/me', authenticateToken, authController.getMe);
 
 module.exports = router;

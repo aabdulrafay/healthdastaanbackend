@@ -3,18 +3,19 @@ import 'dotenv/config';
 import app from './app';
 import { checkDatabaseConnection } from './config/database';
 
-const PORT = process.env.PORT || 8081;
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 8081;
+const HOST = '0.0.0.0';
 
 async function startServer(): Promise<void> {
   try {
     await checkDatabaseConnection();
 
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+    app.listen(PORT, HOST, () => {
+      console.log(`Server running on http://${HOST}:${PORT}`);
     });
   } catch (error) {
     console.error('Database connection failed:', error);
-    process.exitCode = 1;
+    process.exit(1);
   }
 }
 

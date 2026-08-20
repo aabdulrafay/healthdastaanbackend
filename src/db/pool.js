@@ -2,7 +2,7 @@ const { Pool } = require('pg');
 
 let databaseUrl = process.env.DATABASE_URL;
 
-// Fallback to DATABASE_PUBLIC_URL when executing locally outside Railway internal network
+// Support local development fallback when running outside Railway internal network
 if (!databaseUrl || (databaseUrl.includes('railway.internal') && process.env.DATABASE_PUBLIC_URL && process.env.NODE_ENV !== 'production')) {
   databaseUrl = process.env.DATABASE_PUBLIC_URL;
 }
@@ -17,7 +17,7 @@ const pool = new Pool({
 });
 
 pool.on('error', (err) => {
-  console.error('Unexpected error on idle PostgreSQL pool client', err);
+  console.error('Unexpected error on idle PostgreSQL pool client:', err);
 });
 
 module.exports = pool;

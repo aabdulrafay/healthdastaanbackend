@@ -1,16 +1,14 @@
-/**
- * Lightweight Auth Input Validator
- */
-
 const PHONE_REGEX = /^\+?[1-9]\d{7,14}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const CNIC_REGEX = /^\d{5}-?\d{7}-?\d{1}$/;
 
-function validateRegisterInput({ phone, email, password }) {
+function validateRegisterInput(body) {
   const errors = [];
+  const { phone, email, password, cnic, dateOfBirth, gender } = body || {};
 
   if (!phone || typeof phone !== 'string' || !PHONE_REGEX.test(phone.trim())) {
-    errors.push('Phone number must be a valid international format (e.g., +1234567890 or 10-15 digits).');
+    errors.push('Phone number must be a valid international format (e.g., +923001234567 or 10-15 digits).');
   }
 
   if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
@@ -23,14 +21,30 @@ function validateRegisterInput({ phone, email, password }) {
     errors.push('Password must contain both letters and numbers.');
   }
 
+  if (!cnic || typeof cnic !== 'string' || !CNIC_REGEX.test(cnic.trim())) {
+    errors.push('CNIC (national_id) is required in valid format (e.g., 12345-1234567-1 or 13 digits).');
+  }
+
+  if (dateOfBirth && (typeof dateOfBirth !== 'string' || isNaN(Date.parse(dateOfBirth)))) {
+    errors.push('dateOfBirth must be a valid date string (e.g., YYYY-MM-DD).');
+  }
+
+  if (gender && typeof gender === 'string') {
+    const validGenders = ['male', 'female', 'other', 'unknown'];
+    if (!validGenders.includes(gender.toLowerCase())) {
+      errors.push(`gender must be one of: ${validGenders.join(', ')}.`);
+    }
+  }
+
   return {
     isValid: errors.length === 0,
     errors,
   };
 }
 
-function validateLoginInput({ phone, password }) {
+function validateLoginInput(body) {
   const errors = [];
+  const { phone, password } = body || {};
 
   if (!phone || typeof phone !== 'string' || !phone.trim()) {
     errors.push('Phone number is required.');
@@ -46,15 +60,20 @@ function validateLoginInput({ phone, password }) {
   };
 }
 
-function validateOtpInput({ phone, code }) {
+function validateVerifyOtpInput(body) {
   const errors = [];
+  const { userId, code, channel } = body || {};
 
-  if (!phone || typeof phone !== 'string' || !phone.trim()) {
-    errors.push('Phone number is required.');
+  if (!userId || typeof userId !== 'string' || !UUID_REGEX.test(userId)) {
+    errors.push('userId must be a valid UUID.');
   }
 
   if (!code || (typeof code !== 'string' && typeof code !== 'number') || !String(code).trim()) {
     errors.push('OTP code is required.');
+  }
+
+  if (channel && (typeof channel !== 'string' || !['phone', 'email'].includes(channel.toLowerCase()))) {
+    errors.push("channel must be either 'phone' or 'email'.");
   }
 
   return {
@@ -63,15 +82,12 @@ function validateOtpInput({ phone, code }) {
   };
 }
 
-function validateLinkPatientInput({ userId, patientId }) {
+function validateRefreshInput(body) {
   const errors = [];
+  const { refreshToken } = body || {};
 
-  if (!userId || typeof userId !== 'string' || !UUID_REGEX.test(userId)) {
-    errors.push('userId must be a valid UUID.');
-  }
-
-  if (!patientId || typeof patientId !== 'string' || !UUID_REGEX.test(patientId)) {
-    errors.push('patientId must be a valid UUID.');
+  if (!refreshToken || typeof refreshToken !== 'string' || !refreshToken.trim()) {
+    errors.push('refreshToken is required.');
   }
 
   return {
@@ -83,6 +99,6 @@ function validateLinkPatientInput({ userId, patientId }) {
 module.exports = {
   validateRegisterInput,
   validateLoginInput,
-  validateOtpInput,
-  validateLinkPatientInput,
+  validateVerifyOtpInput,
+  validateRefreshInput,
 };

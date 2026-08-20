@@ -2,7 +2,7 @@ const jwt = require('jsonwebtoken');
 
 /**
  * Middleware: authenticateToken
- * Verifies JWT access token and populates req.user = { userId, patientId }
+ * Verifies JWT access token and attaches req.user = { userId, patientId }
  */
 function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'] || req.headers['Authorization'];
@@ -16,7 +16,7 @@ function authenticateToken(req, res, next) {
 
   jwt.verify(token, jwtSecret, (err, decoded) => {
     if (err) {
-      return res.status(401).json({ error: 'Invalid or expired token' });
+      return res.status(401).json({ error: 'Invalid or expired access token' });
     }
 
     req.user = {

@@ -15,27 +15,32 @@ exports.up = (pgm) => {
       references: 'users',
       onDelete: 'CASCADE',
     },
-    token: {
-      type: 'text',
+    token_hash: {
+      type: 'varchar',
       notNull: true,
+    },
+    device_info: {
+      type: 'text',
+      nullable: true,
     },
     expires_at: {
       type: 'timestamp',
       notNull: true,
     },
-    revoked_at: {
-      type: 'timestamp',
-      nullable: true,
+    revoked: {
+      type: 'boolean',
+      notNull: true,
+      default: false,
     },
     created_at: {
       type: 'timestamp',
       notNull: true,
-      default: pgm.func('current_timestamp'),
+      default: pgm.func('NOW()'),
     },
   });
 
-  pgm.createIndex('refresh_tokens', 'token');
-  pgm.createIndex('refresh_tokens', 'user_id');
+  pgm.createIndex('refresh_tokens', 'user_id', { name: 'idx_refresh_tokens_user_id' });
+  pgm.createIndex('refresh_tokens', 'token_hash', { name: 'idx_refresh_tokens_token_hash' });
 };
 
 exports.down = (pgm) => {
