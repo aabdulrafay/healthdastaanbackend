@@ -1,0 +1,1538 @@
+RIPHAH INTERNATIONAL UNIVERSITY
+Faculty of Computing
+mySeha
+Complete PostgreSQL Schema Reference
+Justified & Fully-Documented Edition
+Every Table · Every Field · The Standard Behind Every Design Decision · The User-Login Module
+Final Year Project — BS Software Engineering
+Section SE 6-1, I-14 Campus, Islamabad
+FHIR Server: http://localhost:8090/fhir   ·   Version: 4.0.1 (R4)
+August 2026
+Table of Contents
+1. Ground Rule — How Every Table Was Decided
+1.1 Standard #1 — FHIR R4
+1.2 Standard #2 — MyGNUHealth's open-source PHR schema
+1.3 Standard #3 — Standard relational-database / software-engineering practice
+1.4 Legend used under every table
+1.5 What's new in this edition
+2. The User / Login Module — How Patients Sign In
+3. Part 1 — Full Schema Reference
+A. Core Identity & Relationships
+B. Vitals & Clinical Observations
+C. Conditions & Diagnoses
+D. Medications & Adherence
+E. Immunization
+F. Procedures & Devices
+G. Documents & Media
+H. Consent, Privacy & Audit
+I. Financial (Display Only)
+J. Encounters & Scheduling
+K. Practitioners & Organizations
+L. Care Planning
+M. App-Only Features (No FHIR Resource)
+N. Mental Health — Screening
+N. Mental Health — Messaging (Future Phase)
+4. Part 2 — Working With the Diabetes & Mental Health Domains
+4.1 Diabetes Domain
+4.2 Mental Health Domain
+5. Part 3 — Suggested Build Order
+1. Ground Rule — How Every Table Was Decided
+Nothing in this schema was designed by guesswork. Every table below was built by following one of three recognised, external standards — never invented independently from scratch. That rule is applied consistently across all 35 tables, and each table's own section restates exactly which of the three applied to it and why.
+1.1 Standard #1 — FHIR R4 (the international healthcare data standard)
+FHIR (Fast Healthcare Interoperability Resources) Release 4 is the HL7 international standard for exchanging healthcare data. Whenever FHIR already defines a resource for a piece of data — a Patient, an Observation, a Condition, a Consent, and so on — mySeha's table follows that resource's field structure directly. This is why most tables in this document carry a ✅ Direct Match or 🧩 Composite status: the design decision was already made by the standard, not by us.
+1.2 Standard #2 — MyGNUHealth's open-source PHR schema
+A small number of concepts — Bluetooth device pairing, the emergency/ICE card, multi-hospital identity matching — have no single FHIR resource that covers them cleanly. For these, the table is modeled on MyGNUHealth, the closest open-source precedent for a real, production Personal Health Record covering the same ground. We reused a proven design rather than inventing a new one for a problem that already has a working, published answer.
+1.3 Standard #3 — Standard relational-database / software-engineering practice
+A handful of tables are not clinical data at all — login credentials, push notifications, and local reminders are app plumbing, not something any healthcare standard defines. These tables follow ordinary, well-established software-engineering practice instead: for example, passwords are always stored as a one-way bcrypt hash, never in plain text, and a notification queue always separates "what happened" from "has the user seen it yet". This is the same practice used in virtually any consumer application, healthcare or not.
+1.4 Legend used under every table
+Symbol
+Meaning
+✅ Direct Match
+One FHIR R4 resource already covers the module as-is.
+🔶 Partial Match
+A general-purpose FHIR resource (usually Observation) is reused with mySeha-specific codes.
+🧩 Composite
+Two or more linked FHIR resources / tables are needed together.
+⚠️ No FHIR Resource
+An app feature or a MyGNUHealth-modeled table — no FHIR counterpart exists, and none should be forced.
+1.5 What's new in this edition
+Every table now carries an explicit, written justification explaining exactly which standard was followed and why — not just a status icon.
+Every single field in every table — including ones the original reference left blank — now has a plain-English description of what it stores.
+The users table (the login/account module) is expanded with a dedicated explanation of how it connects to registration and login (Flows 1, 2, 4 and 5), since this is the table every returning patient authenticates through.
+35 tables, grouped into 15 categories, covering General PHR, Diabetes, and Mental Health.
+2. The User / Login Module — How Patients Sign In
+Because this is asked about specifically: mySeha keeps a clean separation between "who this person is, medically" (the patients table) and "how this person logs into the app" (the users table). This split matters because a person can exist as an app account before they have any clinical data at all (Flow 1: app-first registration), and conversely a clinical record can exist at a hospital before the person has ever installed the app (Flow 2: hospital-first registration).
+The users table is the single source of truth for authentication for every patient, present and future. It stores the phone number and password used to log in, whether phone and email verification are complete, and a nullable link to the clinical patients row once that link has been established. Every login (Flow 4) checks a phone number and password hash against this table and issues a JWT access token (short-lived, 15 minutes) and a JWT refresh token (long-lived, 30 days) as a pair; every logout (Flow 5) discards both tokens on the device, and can additionally be revoked server-side via the refresh_tokens table. No password is ever stored in readable form -- only its one-way bcrypt hash -- which is standard software-engineering practice, not a FHIR concern, since authentication sits outside the clinical data model entirely.
+Identity matching at registration works off the patient's CNIC (national_id), which is the same real-world key HL7 FHIR uses via the Patient.identifier search parameter: the backend queries the FHIR server for GET /Patient?identifier=<CNIC>. Three outcomes are possible. If no Patient resource is found, mySeha creates one on the FHIR server itself (Flow 1, app-only) and registration_type is set to app_only. If exactly one Patient resource is found, its data is pulled into the local patients row and registration_type is set to hospital_linked (Flow 2). If more than one Patient resource is found -- the same person recorded separately at more than one hospital, a routine Master Patient Index (MPI) situation -- the demographic fields are merged from the most recently updated resource, that resource's id becomes the primary fhir_id, and every matched resource id is retained (via patient_identity_links) so no hospital-side record is lost.
+The full field-by-field breakdown of this table appears in Category M (App-Only Features) later in this document, alongside the notifications, reminders, and alerts tables it works alongside.
+3. Part 1 — Full Schema Reference
+Every table used by mySeha, grouped by category. 35 tables total. Each entry below states the FHIR resource(s) used (or explains why none applies), the standard that was followed to design it, and a complete field-by-field description.
+A. Core Identity & Relationships
+These tables answer one question: "who is this patient, and who is connected to them?" They anchor every other table in the schema.
+patients
+FHIR Resource(s): Patient
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+This table was not designed from scratch. Patient is the core, purpose-built FHIR R4 resource for exactly this kind of data — a person's identity and demographics for care delivery — so every standard field below (name, date of birth, gender, contact details) is taken directly from the official FHIR R4 Patient resource definition, not invented independently.
+Only four fields are additions on top of the standard resource: app_patient_id, national_id, fhir_id, and registration_type. These exist because mySeha links one patient across several separate hospital systems, which is a real-world Master Patient Index (MPI) problem — the same pattern used by production Health Information Exchanges (HIEs) — rather than something specific to any one hospital's Patient record.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+The internal, database-only identifier for this row. Never shown to the user; only used inside the system to link tables together.
+app_patient_id
+UUID, UNIQUE
+The one unified identity for this person across mySeha — the same value no matter how many different hospitals they have visited. This is what makes the Health Vault feel like "one record" even though the data comes from many places.
+national_id
+VARCHAR(20), UNIQUE
+The patient's CNIC. This is the real-world key the backend uses to recognise that a record from Hospital A and a record from Hospital B belong to the same human being.
+fhir_id
+VARCHAR
+The ID of this same patient record on the shared HAPI FHIR server, used whenever the backend needs to fetch or update FHIR data for this person.
+first_name
+VARCHAR
+The patient's given (first) name.
+last_name
+VARCHAR
+The patient's family name (surname).
+date_of_birth
+DATE
+The patient's date of birth. Used to calculate age and as part of identity verification.
+gender
+VARCHAR(10)
+The patient's recorded gender, as captured at registration.
+phone
+VARCHAR(20)
+The patient's mobile number. Used for login, OTP verification, and delivering push/SMS notifications.
+email
+VARCHAR
+The patient's email address. Used for OTP/email verification and written communication.
+address
+TEXT
+The patient's residential address, as provided during registration or updated later.
+registration_type
+VARCHAR — app_only | hospital_linked
+Records how this patient joined the platform: app_only means they registered before any hospital had a record of them (Flow 1); hospital_linked means a hospital record already existed and was linked at sign-up (Flow 2).
+created_at / updated_at
+TIMESTAMP
+When this patient record was first created, and when it was last modified.
+Notes: Anchor table. Every other patient-scoped table has a patient_id foreign key pointing here — never to a hospital-specific record — which is exactly what makes the "one profile, many hospitals" design work.
+patient_identity_links
+FHIR Resource(s): — (Master Patient Index logic; no single FHIR resource covers this)
+Mapping Status: ⚠️ No FHIR Resource — app feature or MyGNUHealth-modeled table
+Why this design was used (standard followed, not invented independently):
+FHIR does not define a resource for "proving that two records from two different hospitals belong to the same real person" — that is an identity-resolution problem, not a clinical data type, so no FHIR resource applies here.
+Rather than invent an arbitrary structure for this, the table follows the Master Patient Index (MPI) pattern — a well-established, standard approach used by real Health Information Exchanges to resolve one person's identity across multiple source systems using a trusted external identifier (here, the CNIC). This is documented, proven practice, not a one-off design choice.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this link row.
+app_patient_id
+UUID (FK → patients)
+The unified mySeha patient identity that this hospital record has been matched to.
+hospital_patient_fhir_id
+VARCHAR
+The Patient resource ID as it exists on that specific hospital's own source system, before matching.
+source_organization_id
+UUID (FK → organizations)
+Which hospital or organization this linked record came from.
+linked_at
+TIMESTAMP
+The date and time this hospital record was matched and linked to the unified patient identity.
+match_method
+VARCHAR — cnic_exact | manual_verification
+How the match was confirmed: automatically, because the CNIC matched exactly, or manually, when extra identity verification was required (used in Flow 2, when a stranger could otherwise try to claim a record by guessing a CNIC).
+Notes: This is what makes Flows 1, 2 and 3 work: one app_patient_id can map to many hospital_patient_fhir_id rows, one per hospital the patient has ever visited.
+related_persons
+FHIR Resource(s): RelatedPerson
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+RelatedPerson is a purpose-built FHIR R4 resource for exactly this concept — a person connected to the patient (family member, caregiver, emergency contact) who is not themselves a separate patient record. We use it directly instead of designing a custom "contacts" table, since the standard resource already covers every field we need.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this related-person row.
+patient_id
+UUID (FK → patients)
+Which patient this related person is linked to.
+fhir_id
+VARCHAR
+The matching RelatedPerson resource ID on the FHIR server.
+name
+VARCHAR
+Full name of the related or emergency-contact person.
+relationship_code
+VARCHAR
+The coded relationship to the patient, e.g. spouse, parent, sibling.
+phone
+VARCHAR(20)
+Contact phone number for this person.
+email
+VARCHAR
+Contact email for this person.
+is_emergency_contact
+BOOLEAN
+Marks whether this person should appear on the patient's emergency (ICE) card.
+priority_order
+INTEGER
+Display order among a patient's emergency contacts (1 = contacted first). Powers the ordering shown on the Profile > Emergency contacts screen.
+created_at
+TIMESTAMP
+When this related-person record was added.
+Notes: One patient can have many related_persons; only the ones flagged is_emergency_contact = true are shown on the Profile > Emergency contacts screen and on the offline-cached ICE (In Case of Emergency) card (see the flags table, category ice_card, for the compact emergency-summary view of blood type and conditions shown alongside these contacts).
+family_member_history
+FHIR Resource(s): FamilyMemberHistory
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+FamilyMemberHistory is a purpose-built FHIR R4 resource for recording a relative's medical history for risk-awareness purposes. Because a resource already exists for exactly this, the table follows its structure as-is rather than being redesigned.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this history row.
+patient_id
+UUID (FK → patients)
+Which patient this family history entry belongs to.
+fhir_id
+VARCHAR
+The matching FamilyMemberHistory resource ID on the FHIR server.
+relative_name
+VARCHAR
+Optional name of the relative. Many patients will only record the relationship, not a name.
+relationship_code
+VARCHAR
+Coded relationship — mother, father, sibling, grandparent, etc.
+condition_code
+VARCHAR
+The ICD-10 or SNOMED code for the family condition being recorded.
+condition_display
+VARCHAR
+The human-readable name of the family condition, e.g. "Type 2 Diabetes".
+onset_age
+INTEGER
+The relative's age when this condition started, if known (nullable).
+deceased
+BOOLEAN
+Whether the relative is deceased.
+note
+TEXT
+Any extra free-text detail the patient wants to add about this history entry.
+created_at
+TIMESTAMP
+When this history entry was recorded.
+Notes: Recommended-priority module. One row per relative-condition pair — a relative with two conditions gets two rows.
+person_accounts
+FHIR Resource(s): Person
+Mapping Status: 🧩 Composite — two or more linked FHIR resources / tables
+Why this design was used (standard followed, not invented independently):
+FHIR's Person resource can link one human across multiple records, but it does not define app concepts like "login role" or "permission level" — those are application-layer authorization concerns. FHIR itself does not force a single-resource answer here, so following standard practice we combined the FHIR Person concept with a proven open-source precedent: the multi-user / caregiver-access pattern used by Fasten Health and Healthlocker. We did not invent this design in isolation — it follows a pattern already validated by existing open-source PHR systems.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this account-link row.
+person_fhir_id
+VARCHAR
+Links one human across multiple Patient records, if that person exists in more than one hospital's data under different identifiers.
+user_id
+UUID (FK → users)
+The login account (from the users table) requesting access to this patient's record.
+linked_patient_id
+UUID (FK → patients)
+The health record (patient) this login account is allowed to access.
+role
+VARCHAR — self | caregiver | parent | guardian
+The relationship this login has to the patient record it is accessing.
+permission_level
+VARCHAR — view_only | manage
+Whether this account can only view the patient's data, or also make changes on the patient's behalf.
+created_at
+TIMESTAMP
+When this account link was created.
+Notes: Deferred to a later phase — only build once caregiver/family access is actually scoped and required.
+B. Vitals & Clinical Observations
+These tables store every measured or recorded reading about the patient's health — from a blood-pressure reading to a full lab panel.
+observations
+FHIR Resource(s): Observation
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Observation is FHIR's general-purpose resource for any measured or answered value — vitals, lab results, survey answers, and more. It is designed to be reused across many different kinds of readings by combining a category and a code, which is exactly the pattern this table follows. Building one table around the standard Observation resource, rather than a separate table per vital sign, is the approach the FHIR specification itself recommends.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this reading.
+patient_id
+UUID (FK → patients)
+Which patient this reading belongs to.
+fhir_id
+VARCHAR
+The matching Observation resource ID on the FHIR server.
+category
+VARCHAR
+The general grouping of the reading — vital-signs | laboratory | survey | nutrition | social-history.
+code
+VARCHAR
+The LOINC code identifying exactly what was measured — e.g. 8480-6 for systolic blood pressure, 2339-0 for glucose.
+display_name
+VARCHAR
+The human-readable label for the reading, e.g. "Blood Pressure", "HbA1c", "Mood".
+value_quantity
+NUMERIC
+The numeric result, for readings measured in a unit — mmHg, mg/dL, kg, °C, bpm, etc.
+value_unit
+VARCHAR
+The unit that value_quantity is measured in.
+value_string
+TEXT
+Free-text answers, used for things like mood tags or patient-reported symptoms that are not numbers.
+value_coded
+VARCHAR
+For answers taken from a fixed list of coded options rather than a free number or free text.
+status
+VARCHAR
+preliminary for anything the patient entered themselves, final once a hospital has verified it.
+source
+VARCHAR
+Where the reading came from — manual_entry | wearable_device | hospital_sync.
+effective_datetime
+TIMESTAMP
+The date and time the reading was actually taken (not when it was saved to the database).
+encounter_id
+UUID (FK → encounters, nullable)
+The hospital visit this reading was taken during, if any.
+device_id
+UUID (FK → devices, nullable)
+The paired device that produced this reading automatically, if any.
+created_at
+TIMESTAMP
+When this row was saved into the database.
+Notes: This ONE table stores: BP, heart rate, weight/BMI, blood glucose, SpO2, temperature, respiratory rate, HbA1c, carb/protein/fat breakdown, social-history factors, daily mood check-ins, and free-text symptoms. They are told apart purely by code + category — document the coding scheme once and reuse it everywhere.
+diagnostic_reports
+FHIR Resource(s): DiagnosticReport (+ Observation)
+Mapping Status: 🧩 Composite — two or more linked FHIR resources / tables
+Why this design was used (standard followed, not invented independently):
+No single FHIR resource represents a whole lab report — the standard pattern (defined by FHIR itself) is to use DiagnosticReport as the wrapper and let it reference one or more Observation resources for the individual result values. We followed that same standard composite pattern instead of squeezing an entire panel into one row.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this report.
+patient_id
+UUID (FK → patients)
+Which patient this report belongs to.
+fhir_id
+VARCHAR
+The matching DiagnosticReport resource ID on the FHIR server.
+code
+VARCHAR
+The LOINC panel code identifying the type of report, e.g. a Complete Blood Count panel.
+display_name
+VARCHAR
+The human-readable name of the report, e.g. "Complete Blood Count".
+status
+VARCHAR
+registered | final | amended — how far along the report is.
+issued_at
+TIMESTAMP
+When the report was issued or finalized.
+performer_org_id
+UUID (FK → organizations)
+The lab or hospital that performed and issued this report.
+conclusion
+TEXT
+A narrative summary or interpretation of the report, if one was provided.
+document_reference_id
+UUID (FK → document_references, nullable)
+The scanned or uploaded PDF version of this report, if one exists.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: A join table, diagnostic_report_observations (diagnostic_report_id, observation_id), links each individual result value to the report it belongs to.
+C. Conditions & Diagnoses
+These tables record what is medically wrong with, or unsafe for, the patient.
+conditions
+FHIR Resource(s): Condition
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Condition is FHIR's dedicated resource for recording diagnoses. Since a purpose-built resource already exists, the table follows its standard structure directly rather than being modeled independently.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this condition row.
+patient_id
+UUID (FK → patients)
+Which patient this diagnosis belongs to.
+fhir_id
+VARCHAR
+The matching Condition resource ID on the FHIR server.
+code
+VARCHAR
+The ICD-10 or SNOMED CT code for the diagnosis.
+display_name
+VARCHAR
+The human-readable diagnosis name, e.g. "Type 2 Diabetes Mellitus".
+clinical_status
+VARCHAR
+active | remission | resolved — the current clinical state of the condition.
+verification_status
+VARCHAR
+confirmed | provisional — how certain this diagnosis is.
+onset_date
+DATE
+The date the condition is believed to have started.
+recorded_date
+DATE
+The date this condition was recorded into the system.
+note
+TEXT
+Any extra free-text detail about the condition.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Feeds both the Health Vault and the Emergency profile / ICE card.
+allergies
+FHIR Resource(s): AllergyIntolerance
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+AllergyIntolerance is a purpose-built FHIR resource for exactly this data. We build directly against it rather than folding allergy data into a generic table, since patient safety depends on this information being unambiguous and standards-compliant.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this allergy row.
+patient_id
+UUID (FK → patients)
+Which patient this allergy belongs to.
+fhir_id
+VARCHAR
+The matching AllergyIntolerance resource ID on the FHIR server.
+substance_code
+VARCHAR
+The RxNorm or SNOMED code identifying the substance the patient is allergic to.
+substance_display
+VARCHAR
+The human-readable substance name, e.g. "Penicillin".
+category
+VARCHAR
+food | medication | environment — what kind of substance this is.
+criticality
+VARCHAR
+low | high | unable-to-assess — how dangerous a reaction would be.
+reaction_manifestation
+TEXT
+A description of the reaction the patient experiences, e.g. "rash", "anaphylaxis".
+clinical_status
+VARCHAR
+active | resolved — whether this allergy is still considered current.
+recorded_date
+DATE
+The date this allergy was recorded.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Highest-priority table to build next — it directly gates prescription safety and feeds the ICE card.
+D. Medications & Adherence
+These tables track what the patient has been prescribed, and whether they are actually taking it.
+medication_requests
+FHIR Resource(s): MedicationRequest (+ Medication)
+Mapping Status: 🧩 Composite — two or more linked FHIR resources / tables
+Why this design was used (standard followed, not invented independently):
+MedicationRequest is FHIR's standard resource for a prescription. FHIR normally pairs it with a separate Medication resource describing the drug itself, but for a patient-facing app with no drug-inventory needs, the standard, accepted simplification is to store the drug's code and name directly on the request rather than maintaining a separate drug catalogue table — this keeps the design standards-aligned without adding complexity the app does not need.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this prescription row.
+patient_id
+UUID (FK → patients)
+Which patient this prescription is for.
+fhir_id
+VARCHAR
+The matching MedicationRequest resource ID on the FHIR server.
+medication_code
+VARCHAR
+The RxNorm code for the medication — represents the Medication resource inline rather than in a separate table.
+medication_display
+VARCHAR
+The human-readable drug name, e.g. "Metformin 500mg".
+dosage_text
+VARCHAR
+The dosage instructions in plain text, e.g. "500mg twice daily".
+frequency
+VARCHAR
+How often the medication should be taken.
+route
+VARCHAR
+oral | injection | topical — how the medication is administered.
+status
+VARCHAR
+active | completed | cancelled — the current state of this prescription.
+prescriber_id
+UUID (FK → practitioners)
+The doctor who wrote this prescription.
+authored_on
+DATE
+The date the prescription was written.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: The drug catalogue (Medication resource) is intentionally not a separate table — medication_code + medication_display carries that data inline, which is simpler for a patient-facing app with no drug-inventory needs.
+medication_statements
+FHIR Resource(s): MedicationAdministration
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+MedicationAdministration is FHIR's standard resource for logging that a specific dose was actually taken, as opposed to MedicationRequest which only records what was prescribed. Using it directly, one row per dose, is the standard FHIR-recommended way to calculate adherence.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this dose-log row.
+patient_id
+UUID (FK → patients)
+Which patient this dose record belongs to.
+medication_request_id
+UUID (FK → medication_requests)
+The prescription this dose was taken against.
+fhir_id
+VARCHAR
+The matching MedicationAdministration resource ID on the FHIR server.
+taken_at
+TIMESTAMP
+When this dose was taken (or was due).
+status
+VARCHAR
+taken | missed | dismissed — the outcome for this scheduled dose.
+dose_given
+VARCHAR
+The actual amount taken for this entry, if it differs from the prescribed dose.
+note
+TEXT
+Any extra detail about this dose event.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: One row per dose. Adherence % = taken rows ÷ expected rows over a period. Also stores insulin basal/bolus doses (Diabetes, Future phase) — filtered by medication_code.
+E. Immunization
+A single table recording every vaccine the patient has received.
+immunizations
+FHIR Resource(s): Immunization
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Immunization is a purpose-built FHIR resource for vaccination records. Its standard fields already cover everything needed, so the table follows it directly.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this immunization row.
+patient_id
+UUID (FK → patients)
+Which patient received this vaccine.
+fhir_id
+VARCHAR
+The matching Immunization resource ID on the FHIR server.
+vaccine_code
+VARCHAR
+The CVX code identifying the specific vaccine given.
+vaccine_display
+VARCHAR
+The human-readable vaccine name, e.g. "Hepatitis B".
+occurrence_date
+DATE
+The date the dose was given.
+dose_number
+INTEGER
+Which dose in the series this is (1st, 2nd, booster, etc.).
+lot_number
+VARCHAR
+The manufacturer's batch/lot number for the dose given.
+performer_org_id
+UUID (FK → organizations)
+The facility that administered the vaccine.
+status
+VARCHAR
+completed | not-done — whether the dose was actually given.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Straightforward — one row per shot given.
+F. Procedures & Devices
+These tables record surgical/medical procedures performed, and the home health devices a patient has paired with the app.
+procedures
+FHIR Resource(s): Procedure
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Procedure is a purpose-built FHIR resource for surgical and medical procedures. Used directly, with no custom redesign.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this procedure row.
+patient_id
+UUID (FK → patients)
+Which patient underwent this procedure.
+fhir_id
+VARCHAR
+The matching Procedure resource ID on the FHIR server.
+code
+VARCHAR
+The SNOMED or CPT code identifying the procedure.
+display_name
+VARCHAR
+The human-readable procedure name, e.g. "Appendectomy".
+status
+VARCHAR
+completed | in-progress — the current state of the procedure.
+performed_date
+DATE
+The date the procedure was performed.
+performer_id
+UUID (FK → practitioners)
+The practitioner who performed the procedure.
+encounter_id
+UUID (FK → encounters, nullable)
+The hospital visit this procedure was performed during, if any.
+note
+TEXT
+Any extra free-text detail about the procedure.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Surgeries and procedures had — hospital-sourced only, no patient self-entry.
+devices
+FHIR Resource(s): Device
+Mapping Status: 🧩 Composite — two or more linked FHIR resources / tables
+Why this design was used (standard followed, not invented independently):
+FHIR's Device resource records the device itself, but nothing in base FHIR models the live "currently connected over Bluetooth" state of a consumer device — that is an app/session concern. Rather than invent this from nothing, the table is modeled on MyGNUHealth's Bluetooth pairing module, the closest open-source precedent for a patient-facing PHR pairing a home health device.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this device row.
+patient_id
+UUID (FK → patients)
+Which patient this device belongs to.
+fhir_id
+VARCHAR
+The matching Device resource ID on the FHIR server.
+device_type
+VARCHAR
+glucometer | bp_monitor | pulse_oximeter | cgm | smartwatch — what kind of device this is.
+manufacturer
+VARCHAR
+The company that made the device.
+model
+VARCHAR
+The specific model name/number of the device.
+bluetooth_mac_address
+VARCHAR
+The unique Bluetooth hardware address, used to reconnect to this exact device.
+paired_at
+TIMESTAMP
+When the device was first paired with the app.
+status
+VARCHAR
+active | inactive — whether this device is currently in use.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Represents the physical device record (Flow 12, step 4: POST /devices/pair). The live "is currently connected" state is held in app/session memory, not this table.
+device_use_statements
+FHIR Resource(s): DeviceUseStatement
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+DeviceUseStatement is FHIR's standard resource for recording that a patient is using a particular device. Used directly, one row per sync event.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this sync-event row.
+patient_id
+UUID (FK → patients)
+Which patient this sync event belongs to.
+device_id
+UUID (FK → devices)
+The paired device that produced this sync event.
+fhir_id
+VARCHAR
+The matching DeviceUseStatement resource ID on the FHIR server.
+status
+VARCHAR
+active | completed — the state of this use statement.
+sync_timestamp
+TIMESTAMP
+When this sync event happened.
+note
+TEXT
+Any extra detail about this sync event.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Each sync event from a paired device (Flow 12, step 5: POST /devices/sync) can log a row here; the reading itself still lands in observations with device_id set.
+G. Documents & Media
+A single table that stores metadata for every scanned or uploaded file — prescriptions, lab reports, and other paperwork.
+document_references
+FHIR Resource(s): DocumentReference (+ Media/Binary)
+Mapping Status: 🧩 Composite — two or more linked FHIR resources / tables
+Why this design was used (standard followed, not invented independently):
+FHIR splits document handling into DocumentReference (metadata: type, title, status) and Media/Binary (the actual file bytes). We followed that same standard split — metadata lives in this table, the real file lives in file storage and is linked by content_url — instead of storing large binary files directly inside the database.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this document row.
+patient_id
+UUID (FK → patients)
+Which patient this document belongs to.
+fhir_id
+VARCHAR
+The matching DocumentReference resource ID on the FHIR server.
+doc_type
+VARCHAR
+prescription | lab_report | scan — what kind of document this is.
+title
+VARCHAR
+A short label for the document, e.g. "Lab report — 15 June 2026".
+content_url
+VARCHAR
+The path/URL to the stored binary file — the Media/Binary equivalent.
+mime_type
+VARCHAR
+The file format of the stored document, e.g. image/jpeg or application/pdf.
+status
+VARCHAR
+current | superseded — whether this is the active version of the document.
+ocr_status
+VARCHAR
+pending | extracted | confirmed | discarded — where this document is in the OCR review flow (Flow 9).
+ocr_extracted_data
+JSONB
+The raw text/values the OCR engine extracted, before the patient confirms them.
+indexed_at
+TIMESTAMP
+When this document was processed and made searchable.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: The metadata (DocumentReference) lives here; the actual scanned file (Media/Binary) lives in file storage, referenced by content_url.
+H. Consent, Privacy & Audit
+These tables control who is allowed to see a patient's data, and keep an unchangeable record of every time that data is accessed.
+consents
+FHIR Resource(s): Consent
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Consent is FHIR's dedicated resource for recording what a patient has agreed to share, with whom, and for how long. Used directly rather than a custom "permissions" table.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this consent row.
+patient_id
+UUID (FK → patients)
+Which patient granted this consent.
+fhir_id
+VARCHAR
+The matching Consent resource ID on the FHIR server.
+scope
+VARCHAR
+data-sharing | adr (advance directive) | mental-health — which kind of consent this is.
+grantee_org_id
+UUID (FK → organizations, nullable)
+The organization this consent grants access to, if the grantee is an organization.
+grantee_person_id
+UUID (FK → related_persons, nullable)
+The individual this consent grants access to, if the grantee is a person.
+data_categories
+TEXT[]
+Which categories of data are covered, e.g. {vitals, medications, history}.
+status
+VARCHAR
+active | revoked — whether this consent currently applies.
+start_date / end_date
+DATE
+When the consent begins, and when it ends. A NULL end_date means permanent, until revoked.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: A row with scope = 'mental-health' must exist and be active before any mental-health-tagged data is ever returned to a requester. This is the enforcement point for the entire Mental Health domain's privacy rule.
+audit_log
+FHIR Resource(s): AuditEvent
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+AuditEvent is FHIR's dedicated resource for recording who accessed what data, when, and why. Used directly, and treated as append-only, matching how audit logs are expected to behave under any recognised standard.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this audit entry.
+patient_id
+UUID (FK → patients)
+Which patient's data was accessed.
+fhir_id
+VARCHAR
+The matching AuditEvent resource ID on the FHIR server.
+actor_type
+VARCHAR
+doctor | patient | system — who performed the action.
+actor_id
+UUID
+The unique ID of whoever performed the action (the doctor's ID, the patient's ID, or a system process ID).
+action
+VARCHAR
+read | write | emergency_access — what kind of action was taken.
+resource_type
+VARCHAR
+Which type of data/table was accessed, e.g. "observations".
+resource_id
+UUID
+The specific row/record that was accessed.
+justification
+TEXT
+The stated reason for the access. Required for emergency_access rows (Flow 20).
+ip_address
+VARCHAR
+The network address the access came from, for security tracing.
+occurred_at
+TIMESTAMP
+The exact date and time the access happened.
+Notes: Append-only — rows here are never updated or deleted. Every emergency-access read must write a row.
+flags
+FHIR Resource(s): Flag
+Mapping Status: 🔶 Partial Match — a general FHIR resource reused with app-specific codes
+Why this design was used (standard followed, not invented independently):
+FHIR's Flag resource is a general-purpose way to highlight important information about a patient, but it has no compulsory field structure of its own for our two specific use cases. Following the standard FHIR convention of reusing a general resource with app-specific coding, we repurposed Flag — and modeled its content on MyGNUHealth's emergency-card pattern together with our own documented Crisis/Safety Plan specification — rather than inventing an unrelated table.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this flag row.
+patient_id
+UUID (FK → patients)
+Which patient this flag belongs to.
+fhir_id
+VARCHAR
+The matching Flag resource ID on the FHIR server.
+category
+VARCHAR
+ice_card | crisis_safety_plan — which of the two uses this flag is for.
+status
+VARCHAR
+active | inactive — whether this flag currently applies.
+detail
+JSONB
+The actual content: for ice_card, {blood_type, allergy_summary, condition_summary}; for crisis_safety_plan, {warning_signs, coping_steps, emergency_contact_id}.
+created_at / updated_at
+TIMESTAMP
+When this flag was created and last updated.
+Notes: Both the ICE card and the Crisis / Safety Plan (Flow 18) are Flag rows, told apart by category. Must be cached client-side so Flow 18's "works offline" requirement holds.
+I. Financial (Display Only)
+A single table that shows the patient their own insurance details. Nothing here supports billing or claims processing — that is intentionally out of scope.
+coverage
+FHIR Resource(s): Coverage
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Coverage is a purpose-built FHIR resource for insurance details. Used directly, for display purposes only — we deliberately did not build the related Claim/ClaimResponse/EOB resources, since billing workflows are out of scope for this patient-facing MVP.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this coverage row.
+patient_id
+UUID (FK → patients)
+Which patient this insurance coverage belongs to.
+fhir_id
+VARCHAR
+The matching Coverage resource ID on the FHIR server.
+payor_org_id
+UUID (FK → organizations)
+The insurance company providing this coverage.
+plan_name
+VARCHAR
+The name of the insurance plan.
+member_id
+VARCHAR
+The patient's membership/policy number with this insurer.
+status
+VARCHAR
+active | cancelled — whether this coverage currently applies.
+period_start / period_end
+DATE
+When this coverage begins and ends.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Display card only. Claim, ClaimResponse, ExplanationOfBenefit, InsurancePlan and CoverageEligibility stay out of scope — no tables are needed for those in this project.
+J. Encounters & Scheduling
+These tables manage booking a hospital visit, and recording that a visit took place.
+appointments
+FHIR Resource(s): Appointment
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Appointment is FHIR's dedicated resource for scheduled visits, and it maps cleanly onto the booking flow (Flows 6 & 7) since a hospital's own scheduling system confirms bookings asynchronously — matching FHIR's own status-driven Appointment lifecycle.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this appointment row.
+patient_id
+UUID (FK → patients)
+Which patient this appointment belongs to.
+fhir_id
+VARCHAR
+Set once the hospital system confirms and syncs the appointment back.
+practitioner_id
+UUID (FK → practitioners)
+The doctor the appointment is with.
+organization_id
+UUID (FK → organizations)
+The hospital or clinic the appointment is at.
+slot_start / slot_end
+TIMESTAMP
+The scheduled start and end time of the appointment.
+status
+VARCHAR
+pending | confirmed | rejected | cancelled — the current state of the booking.
+booked_at
+TIMESTAMP
+When the patient made the booking request.
+created_at / updated_at
+TIMESTAMP
+When this row was created and last updated.
+Notes: status starts at 'pending' and is updated asynchronously once the hospital's own scheduling system (or its webhook) responds — see Flow 6.
+encounters
+FHIR Resource(s): Encounter
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Encounter is FHIR's dedicated resource for a clinical visit. It is used directly as the anchor that observations, conditions, and procedures reference back to, matching how FHIR expects clinical data to be traced to a specific visit.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this encounter row.
+patient_id
+UUID (FK → patients)
+Which patient this visit belongs to.
+fhir_id
+VARCHAR
+The matching Encounter resource ID on the FHIR server.
+organization_id
+UUID (FK → organizations)
+The hospital or clinic where the visit took place.
+practitioner_id
+UUID (FK → practitioners)
+The doctor who saw the patient during this visit.
+encounter_type
+VARCHAR
+outpatient | inpatient | lab_visit — the kind of visit this was.
+started_at / ended_at
+TIMESTAMP
+When the visit began and ended.
+status
+VARCHAR
+in-progress | finished — the current state of the visit.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: The row that observations.encounter_id, procedures.encounter_id etc. point back to, so a Health Vault entry can always be traced to "which hospital visit did this come from".
+K. Practitioners & Organizations
+These tables store the doctors, hospitals, and care teams that a patient's data connects to.
+practitioners
+FHIR Resource(s): Practitioner
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Practitioner is FHIR's dedicated resource for a healthcare professional. Used directly, with no custom redesign.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this practitioner row.
+fhir_id
+VARCHAR
+The matching Practitioner resource ID on the FHIR server.
+first_name / last_name
+VARCHAR
+The practitioner's given and family names.
+specialty
+VARCHAR
+The practitioner's medical specialty, e.g. Endocrinology.
+license_number
+VARCHAR
+The practitioner's official medical license/registration number.
+phone / email
+VARCHAR
+Contact details for the practitioner.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Existing table — 3 practitioners already loaded on the server.
+organizations
+FHIR Resource(s): Organization
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Organization is FHIR's dedicated resource for a hospital, clinic, lab, or insurer. Used directly.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this organization row.
+fhir_id
+VARCHAR
+The matching Organization resource ID on the FHIR server.
+name
+VARCHAR
+The organization's name.
+type
+VARCHAR
+hospital | clinic | insurer | lab — what kind of organization this is.
+address
+TEXT
+The organization's physical address.
+phone
+VARCHAR
+The organization's contact phone number.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Existing table — 21 organizations already loaded on the server.
+practitioner_roles
+FHIR Resource(s): PractitionerRole
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+PractitionerRole is FHIR's dedicated resource linking a practitioner to an organization in a specific capacity. Used directly.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this role row.
+practitioner_id
+UUID (FK → practitioners)
+The practitioner this role belongs to.
+organization_id
+UUID (FK → organizations)
+The organization the practitioner holds this role at.
+role_code
+VARCHAR
+The coded role the practitioner holds at that organization, e.g. attending physician.
+department
+VARCHAR
+The department this role sits within.
+active
+BOOLEAN
+Whether this role is currently active.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Existing table.
+care_teams
+FHIR Resource(s): CareTeam
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+CareTeam is FHIR's dedicated resource for the group of professionals involved in a patient's care. It is used directly to upgrade the current inline-text care-team display into real, structured data.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this care-team row.
+patient_id
+UUID (FK → patients)
+Which patient this care team is assembled for.
+fhir_id
+VARCHAR
+The matching CareTeam resource ID on the FHIR server.
+category
+VARCHAR
+general | diabetes | mental_health — which domain this care team supports.
+status
+VARCHAR
+active | inactive — whether this care team is currently in effect.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Future phase. A join table, care_team_members (care_team_id, practitioner_id, role), holds the actual list of members.
+L. Care Planning
+These tables track structured plans and goals — whether set by a doctor or by the patient themselves.
+care_plans
+FHIR Resource(s): CarePlan
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+CarePlan is FHIR's dedicated resource for a structured plan of care. It is flexible enough to be reused, distinguished only by its category field, for all three of our use cases (diabetes management, recovery, and crisis/safety) rather than needing three separate tables — the same reuse-by-category convention FHIR itself relies on.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this care plan row.
+patient_id
+UUID (FK → patients)
+Which patient this care plan belongs to.
+fhir_id
+VARCHAR
+The matching CarePlan resource ID on the FHIR server.
+category
+VARCHAR
+diabetes_management | recovery | crisis_safety — distinguishes the three uses of this one table.
+title
+VARCHAR
+A short name for the plan.
+author_type
+VARCHAR
+doctor | patient — who created this plan.
+author_id
+UUID
+The unique ID of whichever doctor or patient authored this plan.
+status
+VARCHAR
+active | completed | cancelled — the current state of the plan.
+start_date / end_date
+DATE
+When the plan begins and ends.
+description
+TEXT
+The narrative content of the plan.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Existing table — also backs the Recovery Care Plan and the Crisis/Safety Plan (Mental Health, Future/Recommended).
+goals
+FHIR Resource(s): Goal
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Goal is FHIR's dedicated resource for a target the patient is working towards, whether prescribed by a doctor or self-set by the patient. Used directly, with a source field distinguishing the two, matching Flow 16's requirement that both kinds of goal appear together in one view.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this goal row.
+patient_id
+UUID (FK → patients)
+Which patient this goal belongs to.
+care_plan_id
+UUID (FK → care_plans, nullable)
+The care plan this goal is attached to, if any.
+fhir_id
+VARCHAR
+The matching Goal resource ID on the FHIR server.
+description
+VARCHAR
+What the goal is, e.g. "Blood sugar below 140 mg/dL", "8,000 steps/day".
+target_value / target_unit
+NUMERIC / VARCHAR
+The numeric or descriptive target being aimed for, and its unit (e.g. mg/dL, steps, kg).
+source
+VARCHAR
+doctor | patient — shown as a label in the UI (Flow 16) so patients always know which goals are clinical and which are personal.
+status
+VARCHAR
+active | achieved | cancelled — the current state of the goal.
+due_date
+DATE
+The date this goal is targeted to be reached by.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Progress is recalculated by comparing recent observations rows against target_value, not stored as a static number.
+M. App-Only Features (No FHIR Resource)
+These tables run the app itself — login, notifications, reminders, and safety alerts — things no medical standard defines, because they are not clinical data.
+users
+FHIR Resource(s): — (authentication is outside the FHIR clinical-data model entirely)
+Mapping Status: ⚠️ No FHIR Resource — app feature or MyGNUHealth-modeled table
+Why this design was used (standard followed, not invented independently):
+No FHIR resource covers login credentials, because authentication is not clinical data -- it is how the app itself lets a person in. This table is built entirely on standard software-engineering practice: passwords are stored only as a one-way bcrypt hash, never in plain text, and the table is deliberately kept separate from the clinical patients table so that identity/security concerns never mix with medical data. Authentication is stateless JWT (access + refresh token pair), not server-side sessions, since the client is a Flutter mobile app rather than a browser.
+This is the table that makes Patient Login (Flow 4) and Patient Logout (Flow 5) work, and every registration flow (Flows 1-3) ultimately creates or links a row here: a person first creates a users row with their phone/email and password, and that row is then linked to a patients row -- either immediately, by matching or creating a FHIR Patient resource against their CNIC (Flow 1), or once hospital records are matched and verified (Flow 2). The patient_id column below stays nullable until that linking has happened, which is exactly what lets Flow 1's "app-only, no hospital visit yet" registration work: the login exists before any clinical identity does. Login issues a JWT access/refresh token pair rather than a server-side session.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this login account.
+patient_id
+UUID (FK → patients, nullable until identity is linked)
+The clinical patient record this login is linked to. Left empty until the app account and the clinical record are matched (see Flows 1 and 2).
+phone
+VARCHAR, UNIQUE
+The phone number used to log in and receive OTPs.
+email
+VARCHAR
+The email address used for verification and communication.
+password_hash
+VARCHAR
+The patient's password, stored as a one-way bcrypt hash — the real password is never stored anywhere.
+phone_verified
+BOOLEAN
+Whether phone OTP verification has been completed.
+phone_verified_at
+TIMESTAMP
+When phone OTP verification was completed.
+email_verified
+BOOLEAN
+Whether email OTP verification has been completed.
+email_verified_at
+TIMESTAMP
+When email OTP verification was completed.
+biometric_enabled
+BOOLEAN
+Whether the patient has turned on biometric (fingerprint/face) app lock on their device.
+two_factor_enabled
+BOOLEAN
+Whether two-factor authentication is turned on for this login.
+last_login_at
+TIMESTAMP
+The date and time of this account's most recent successful login.
+created_at
+TIMESTAMP
+When this login account was created.
+updated_at
+TIMESTAMP
+When this login account was last modified.
+Notes: Standard app-authentication table, built on normal software-engineering practice (bcrypt hashing, never plaintext passwords). This is the "user module" that every later patient login runs through.
+refresh_tokens
+FHIR Resource(s): -- (authentication is outside the FHIR clinical-data model entirely)
+Mapping Status: No FHIR Resource -- app feature, standard JWT-refresh security practice
+Why this design was used (standard followed, not invented independently):
+JWT refresh tokens are stateless by design, but production auth systems commonly keep a small server-side revocation record so a logout, a lost device, or a suspicious login can actually invalidate a refresh token instead of waiting for it to expire on its own. This table exists for that reason alone; it holds no clinical data and is not part of the FHIR model.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this refresh-token row.
+user_id
+UUID (FK -> users)
+Which login account this refresh token belongs to.
+token_hash
+VARCHAR
+A one-way hash of the refresh token -- the raw token itself is never stored.
+device_info
+VARCHAR
+A short description of the device/app instance this token was issued to, so a patient can see and revoke individual sessions.
+expires_at
+TIMESTAMP
+When this refresh token stops being valid (30 days from issue).
+revoked
+BOOLEAN
+Whether this token has been manually invalidated (logout, remote sign-out, security event).
+created_at
+TIMESTAMP
+When this refresh token was issued.
+Notes: Not a clinical table -- exists purely so Logout (Flow 5) and remote/security sign-out can actually revoke a refresh token server-side, rather than relying on a stateless JWT to simply expire on its own.
+notifications
+FHIR Resource(s): — (a push-notification queue is an app concern, not clinical data)
+Mapping Status: ⚠️ No FHIR Resource — app feature or MyGNUHealth-modeled table
+Why this design was used (standard followed, not invented independently):
+There is no FHIR resource for "a message telling the patient something happened" — this is purely an app delivery mechanism. The table is built on standard relational database practice for a notification queue (type, payload, read state), the same pattern used by virtually every consumer app, rather than being forced into a clinical FHIR shape it does not belong in.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this notification row.
+patient_id
+UUID (FK → patients)
+Which patient this notification is for.
+type
+VARCHAR
+lab_result | medication_reminder | appointment_update | new_records_linked — what kind of notification this is.
+title / body
+VARCHAR / TEXT
+The short headline and full message text shown to the patient.
+related_resource_type
+VARCHAR
+Which type of record this notification is about, e.g. "appointments".
+related_resource_id
+UUID
+The specific record this notification refers to.
+is_read
+BOOLEAN
+Whether the patient has opened/read this notification.
+sent_at
+TIMESTAMP
+When the notification was actually sent to the patient's device.
+created_at
+TIMESTAMP
+When this row was created.
+Notes: App feature backing Flows 14 & 15 (lab results and medication reminders).
+reminders
+FHIR Resource(s): Task
+Mapping Status: 🔶 Partial Match — a general FHIR resource reused with app-specific codes
+Why this design was used (standard followed, not invented independently):
+FHIR has no dedicated "reminder" resource. Task is the standard, documented FHIR workaround for representing a to-do item with a due date and status, so we reused Task with app-specific type codes rather than inventing an unrelated resource.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this reminder row.
+patient_id
+UUID (FK → patients)
+Which patient this reminder is for.
+fhir_id
+VARCHAR
+The matching Task resource ID on the FHIR server.
+type
+VARCHAR
+medication | appointment | mood_checkin — what this reminder is about.
+related_resource_id
+UUID
+The medication, appointment, or check-in this reminder is tied to.
+scheduled_time
+TIMESTAMP
+When this reminder should fire.
+repeat_rule
+VARCHAR
+How often the reminder repeats, e.g. "daily @ 08:00".
+status
+VARCHAR
+pending | completed | dismissed — the current state of this reminder.
+created_at
+TIMESTAMP
+When this row was created.
+Notes: Medication reminders (Flow 15) are also mirrored as a local phone alarm on the device, so they still fire with no internet connection.
+alerts
+FHIR Resource(s): DetectedIssue
+Mapping Status: 🔶 Partial Match — a general FHIR resource reused with app-specific codes
+Why this design was used (standard followed, not invented independently):
+The logic that decides when to raise an alert (e.g. a DKA risk threshold being crossed) is app-level business logic, not something FHIR defines. But once that logic fires, DetectedIssue is the correct, standard FHIR resource for persisting the resulting clinical alert — so we store the outcome there rather than the triggering logic itself.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this alert row.
+patient_id
+UUID (FK → patients)
+Which patient this alert is about.
+fhir_id
+VARCHAR
+The matching DetectedIssue resource ID on the FHIR server.
+category
+VARCHAR
+salt_intake_nudge | dka_risk | critical_vital_out_of_range — what kind of alert this is.
+severity
+VARCHAR
+low | moderate | high — how urgent the alert is.
+triggered_by_observation_id
+UUID (FK → observations)
+The specific reading that caused this alert to fire.
+message
+TEXT
+The message shown to the patient explaining the alert.
+status
+VARCHAR
+active | acknowledged | resolved — the current state of the alert.
+created_at
+TIMESTAMP
+When this row was created.
+Notes: DKA alert logic (Diabetes, Recommended) fires when both a glucose observation and a ketone observation cross their thresholds within the same window — persist the result here, not the threshold logic itself.
+N. Mental Health — Screening
+These tables run the PHQ-9 and GAD-7 screening tools and keep every past result so change can be tracked over time.
+questionnaires
+FHIR Resource(s): Questionnaire
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Questionnaire is FHIR's dedicated resource for a reusable set of questions, exactly matching the need to store PHQ-9 and GAD-7 as standard, unchanging item sets that every patient answers against.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this questionnaire row.
+fhir_id
+VARCHAR
+The matching Questionnaire resource ID on the FHIR server.
+code
+VARCHAR
+PHQ-9 | GAD-7 — which standard screening tool this is.
+title
+VARCHAR
+The full name of the questionnaire.
+version
+VARCHAR
+The version number of the questionnaire, in case the standard tool is revised later.
+item_definitions
+JSONB
+The 9 (or 7) questions and their answer scale, stored once and reused for every patient.
+created_at
+TIMESTAMP
+When this row was seeded.
+Notes: Seed this table once with the standard PHQ-9 and GAD-7 item sets — it does not change per patient.
+questionnaire_responses
+FHIR Resource(s): QuestionnaireResponse
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+QuestionnaireResponse is FHIR's dedicated resource for a patient's completed answers to a Questionnaire — this is the exact intended use case for the resource, so it is used directly.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this response row.
+patient_id
+UUID (FK → patients)
+Which patient completed this screening.
+questionnaire_id
+UUID (FK → questionnaires)
+Which questionnaire (PHQ-9 or GAD-7) this response is for.
+fhir_id
+VARCHAR
+The matching QuestionnaireResponse resource ID on the FHIR server.
+answers
+JSONB
+One answer value per question.
+total_score
+INTEGER
+The calculated total score for this completed screening.
+status
+VARCHAR
+completed — the state of this response.
+authored_at
+TIMESTAMP
+When the patient completed the screening.
+next_due_at
+TIMESTAMP
+When the patient should next be prompted to retake this screening.
+created_at
+TIMESTAMP
+When this row was saved.
+Notes: Must always be checked against an active mental-health Consent row before being shown to anyone other than the patient.
+N. Mental Health — Messaging (Future Phase)
+A single table, deferred to a later phase, for secure messaging between a patient and their care team.
+messages
+FHIR Resource(s): Communication + CommunicationRequest
+Mapping Status: ✅ Direct Match — one FHIR R4 resource covers this module as-is
+Why this design was used (standard followed, not invented independently):
+Communication and CommunicationRequest are FHIR's standard resource pair for clinical messaging. The same pair is reused here for both General PHR and Mental Health messaging, distinguished only by a category flag — matching the FHIR convention of reusing one resource pair across contexts rather than building a separate one per domain.
+Field-by-field reference:
+Field
+Type
+What it stores (plain English)
+id
+UUID (PK)
+Internal identifier for this message row.
+patient_id
+UUID (FK → patients)
+Which patient this conversation belongs to.
+fhir_id
+VARCHAR
+The matching Communication resource ID on the FHIR server.
+sender_type / sender_id
+VARCHAR / UUID
+patient | practitioner, and the unique ID of whoever sent the message.
+recipient_type / recipient_id
+VARCHAR / UUID
+patient | practitioner, and the unique ID of whoever the message was sent to.
+subject
+VARCHAR
+A short subject line for the message.
+body
+TEXT
+The full message text.
+status
+VARCHAR
+sent | delivered | read — the current delivery state of the message.
+sent_at
+TIMESTAMP
+When the message was sent.
+created_at
+TIMESTAMP
+When this row was created.
+Notes: Future phase. Scoped by the mental-health Consent when used for that domain — same table, category flag distinguishes general vs. mental-health threads.
+4. Part 2 — Working With the Diabetes & Mental Health Domains
+Both domains reuse the General PHR tables above — they do not get separate copies of the data. This section is a practical guide to which tables to touch and how, so the two focus areas are easy to pick up when building against them.
+4.1 Diabetes Domain
+Tables you will actually query and write to: 
+observations — filtered by code: glucose (LOINC 2339-0 family), HbA1c, weight/BMI, blood pressure, carb/protein/fat breakdown. Same table as General PHR; the diabetes dashboard is just a filtered view.
+medication_requests + medication_statements — filtered to diabetes medications (e.g. Metformin) for the adherence card; insulin basal/bolus doses log here too once that feature is built.
+alerts — category = 'salt_intake_nudge' or 'dka_risk'. Write a row here whenever the alert logic fires; read from here to render the alert banner.
+devices + device_use_statements — device_type = 'cgm' or 'glucometer', for the Future-phase device integration.
+care_plans + goals — category = 'diabetes_management', e.g. a target HbA1c or glucose range.
+Basic working pattern: 
+Reading a value in → the app validates the reading against a plausible range, then INSERTs into observations with category='vital-signs' (or 'laboratory' for HbA1c) and the correct LOINC code.
+Checking for DKA risk → after each new glucose or ketone observation, run the threshold check; if both are crossed within the same time window, INSERT a row into alerts (category='dka_risk').
+Building the dashboard → SELECT the latest row per code from observations for this patient, plus any active rows from alerts and care_plans, and compile them into one dashboard response — mirroring the GET /dashboard/{id} pattern from Flow 13.
+4.2 Mental Health Domain
+This domain has one rule that overrides everything else: nothing here is readable by anyone but the patient unless a consents row with scope = 'mental-health' is active. That row must be checked first, before any query below runs.
+Tables you will actually query and write to: 
+observations — category = 'survey', code identifies it as a mood check-in. value_string holds the free-text mood tag.
+questionnaires — seed once with PHQ-9 and GAD-7 item definitions — read from this, never write to it per patient.
+questionnaire_responses — one row per completed screening. next_due_at drives when the app prompts a retake.
+flags — category = 'crisis_safety_plan'. Cache this client-side so the Crisis / Safety Plan screen (Flow 18) works offline.
+care_plans — category = 'recovery', for the Future-phase Recovery Care Plan.
+consents — scope = 'mental-health' — the gate described above.
+Basic working pattern: 
+Daily mood check-in → INSERT into observations (category='survey'), tags go in value_string or a coded extension.
+PHQ-9 / GAD-7 screening → the app pulls item_definitions from questionnaires, the patient answers, the app scores it, and INSERTs one row into questionnaire_responses with the score and next_due_at.
+Any read of mental-health data by anyone other than the patient (e.g. a shared dashboard) → first SELECT from consents WHERE scope='mental-health' AND status='active'; if no active row exists, the query stops there — nothing is returned.
+Crisis / Safety Plan screen → read the active flags row (category='crisis_safety_plan') and keep a local cached copy so it opens with zero network dependency.
+5. Part 3 — Suggested Build Order
+Based on the priority labels already agreed for the module spec:
+1. allergies, immunizations, diagnostic_reports — extend Core-priority General PHR modules that are already Direct Match; lowest risk to add first.
+2. questionnaires + questionnaire_responses — PHQ-9 and GAD-7 are Core priority in Mental Health; build right after the General PHR gaps above.
+3. devices + device_use_statements — closes the Bluetooth pairing gap (tagged compulsory / MyGNUHealth parity).
+4. alerts — needed for both the DKA-risk gap (Diabetes) and the salt-intake nudge already listed as Core.
+5. flags — needed for both the ICE card and the Crisis / Safety Plan gap (both are patient-safety items called out as must-fix before Phase 1 closes).
+6. Everything under Future phase (care_teams, person_accounts, messages, coverage, family_member_history) — defer until the corresponding module is actually scheduled.

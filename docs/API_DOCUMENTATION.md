@@ -1,459 +1,841 @@
-# mySeha API & Authentication Documentation
+# mySeha API & Full Database Architecture Documentation
 
-Complete technical specification and API documentation for **mySeha**, a Personal Health Record (PHR) application, focusing on Node.js/Express authentication, PostgreSQL storage, and HL7 FHIR R4 CNIC-based patient matching.
+Complete technical specification and API documentation for **mySeha**, a Personal Health Record (PHR) application, covering all **35 PostgreSQL tables** (HL7 FHIR R4 aligned) and **all 10 Screen Module APIs**.
 
 ---
 
 ## 📁 Project Architecture & Folder Layout
 
-All application source code resides inside `src/`, with migrations in `migrations/` and test/management scripts in `scripts/`:
-
 ```
 mySehaBackend/
 ├── docs/
-│   └── API_DOCUMENTATION.md        # API & Architecture Documentation (This File)
-├── migrations/                     # node-pg-migrate JavaScript migration files
+│   └── API_DOCUMENTATION.md        # Complete API & Architecture Documentation (This File)
+├── migrations/                     # node-pg-migrate JavaScript migration files (35 tables)
 │   ├── 1700000000000_create_patients.js
 │   ├── 1700000000001_create_users.js
 │   ├── 1700000000002_create_refresh_tokens.js
-│   └── 1700000000003_create_patient_fhir_links.js
+│   ├── 1700000000003_create_patient_fhir_links.js
+│   ├── 1700000000004_create_core_identity_tables.js
+│   ├── 1700000000005_create_providers_and_orgs.js
+│   ├── 1700000000006_create_clinical_observations.js
+│   ├── 1700000000007_create_medications_and_immunizations.js
+│   ├── 1700000000008_create_procedures_and_devices.js
+│   ├── 1700000000010_create_privacy_audit_flags.js
+│   └── 1700000000011_create_app_features_and_mental_health.js
 ├── scripts/
-│   ├── run_migrations.js           # Migration runner script
-│   └── test_auth.js                # Integration test runner script for all routes
+│   ├── run_migrations.js           # Database migration runner
+│   ├── test_auth.js                # Auth module test runner
+│   └── test_all_features.js        # Complete feature integration test suite
 ├── src/
 │   ├── db/
-│   │   └── pool.js                 # PostgreSQL connection pool (pg) reading DATABASE_URL
-│   ├── validators/
-│   │   └── authValidator.js        # Input validation rules for auth endpoints
+│   │   └── pool.js                 # Unified PostgreSQL pool (pg) reading DATABASE_URL
 │   ├── middleware/
 │   │   └── auth.js                 # JWT access token authentication middleware
 │   ├── services/
-│   │   ├── fhirClient.js           # HAPI FHIR R4 API client & CNIC matching logic
-│   │   └── authService.js          # Auth business logic, bcrypt hashing & JWT tokens
+│   │   ├── fhirClient.js           # HAPI FHIR R4 CNIC matching service
+│   │   ├── authService.js          # Authentication, bcrypt, JWT access/refresh logic
+│   │   └── phrService.js           # Business logic for all 10 screen modules & 35 tables
 │   ├── controllers/
-│   │   └── authController.js       # Express HTTP endpoint handlers
+│   │   ├── authController.js       # Authentication endpoints controller
+│   │   └── phrController.js        # PHR features HTTP controller
 │   ├── routes/
-│   │   └── auth.js                 # Express router mounting auth endpoints
-│   ├── app.ts                      # Express app initialization & route registration
-│   └── index.ts                    # Application entry point & server start
-├── .env.example                    # Template environment variables (placeholders only)
-├── package.json
-└── tsconfig.json
+│   │   ├── auth.js                 # Authentication express router
+│   │   └── phr.js                  # PHR screen features express router
+│   ├── app.ts                      # Express app routing configuration
+│   └── index.ts                    # Application entrypoint & host 0.0.0.0 server launch
+└── package.json
 ```
 
 ---
 
-## 🗄️ Database Schema Specification
+## 🗄️ Database Architecture (35 Tables)
 
-### 1. `patients` Table (HL7 FHIR R4 Verified Schema)
-
-Stores patient clinical demographic identity. Compliant with HL7 FHIR R4 `Patient` resource standard.
-
-```sql
-CREATE TABLE patients (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  app_patient_id UUID UNIQUE NOT NULL DEFAULT gen_random_uuid(),
-  national_id VARCHAR(20) UNIQUE NOT NULL,
-  fhir_id VARCHAR,
-  first_name VARCHAR,
-  last_name VARCHAR,
-  date_of_birth DATE,
-  gender VARCHAR(10),
-  phone VARCHAR(20),
-  email VARCHAR,
-  address TEXT,
-  registration_type VARCHAR CHECK (registration_type IN ('app_only', 'hospital_linked')),
-  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-CREATE INDEX idx_patients_national_id ON patients(national_id);
-CREATE INDEX idx_patients_fhir_id ON patients(fhir_id);
-```
-
-| Field | Type | Constraints / Defaults | Description |
-|---|---|---|---|
-| `id` | UUID | Primary Key, `gen_random_uuid()` | Internal database primary key |
-| `app_patient_id` | UUID | UNIQUE, NOT NULL, `gen_random_uuid()` | mySeha's permanent, unified MRN identity |
-| `national_id` | VARCHAR(20) | UNIQUE, NOT NULL | Patient CNIC used for FHIR matching |
-| `fhir_id` | VARCHAR | Nullable | Primary matched FHIR `Patient` resource ID |
-| `first_name` | VARCHAR | Nullable | Patient given name |
-| `last_name` | VARCHAR | Nullable | Patient family name |
-| `date_of_birth` | DATE | Nullable | Birth date (YYYY-MM-DD) |
-| `gender` | VARCHAR(10) | Nullable | Administrative gender (`male`, `female`, etc.) |
-| `phone` | VARCHAR(20) | Nullable | Patient phone number |
-| `email` | VARCHAR | Nullable | Patient email address |
-| `address` | TEXT | Nullable | Physical address |
-| `registration_type` | VARCHAR | `CHECK ('app_only', 'hospital_linked')` | Flow type: `app_only` or `hospital_linked` |
-| `created_at` | TIMESTAMP | NOT NULL, `NOW()` | Record creation timestamp |
-| `updated_at` | TIMESTAMP | NOT NULL, `NOW()` | Record update timestamp |
+- **A. Core Identity**: `patients`, `patient_identity_links`, `related_persons`, `family_member_history`, `person_accounts`
+- **B. Observations**: `observations`, `diagnostic_reports`, `diagnostic_report_observations`
+- **C. Conditions**: `conditions`, `allergies`
+- **D. Medications**: `medication_requests`, `medication_statements`
+- **E. Immunization**: `immunizations`
+- **F. Procedures & Devices**: `procedures`, `devices`, `device_use_statements`
+- **G. Documents**: `document_references`
+- **H. Consent & Audit**: `consents`, `audit_log`, `flags`
+- **I. Financial**: `coverage`
+- **J. Scheduling**: `encounters`, `appointments`
+- **K. Care Providers**: `practitioners`, `organizations`, `practitioner_roles`, `care_teams`, `care_team_members`
+- **L. Care Planning**: `care_plans`, `goals`
+- **M. App Features**: `users`, `refresh_tokens`, `notifications`, `reminders`, `alerts`
+- **N. Mental Health**: `questionnaires`, `questionnaire_responses`, `messages`
 
 ---
 
-### 2. `users` Table (Normalized 3NF Login & Auth Schema)
+## 🔑 Authentication Headers & Security Rules
 
-Stores authentication credentials and account state. Isolated from direct FHIR dependency.
+For all protected endpoints (`/api/...`), client apps (Flutter mobile app) must include the JWT access token in the `Authorization` header:
 
-```sql
-CREATE TABLE users (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  patient_id UUID REFERENCES patients(id) ON DELETE SET NULL,
-  phone VARCHAR(20) UNIQUE NOT NULL,
-  email VARCHAR UNIQUE,
-  password_hash VARCHAR NOT NULL,
-  phone_verified BOOLEAN NOT NULL DEFAULT false,
-  phone_verified_at TIMESTAMP,
-  email_verified BOOLEAN NOT NULL DEFAULT false,
-  email_verified_at TIMESTAMP,
-  biometric_enabled BOOLEAN NOT NULL DEFAULT false,
-  two_factor_enabled BOOLEAN NOT NULL DEFAULT false,
-  last_login_at TIMESTAMP,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-CREATE INDEX idx_users_patient_id ON users(patient_id);
-```
-
----
-
-### 3. `refresh_tokens` Table (Token Revocation & Management)
-
-Enforces server-side JWT refresh token tracking and revocation.
-
-```sql
-CREATE TABLE refresh_tokens (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  token_hash VARCHAR NOT NULL,
-  device_info TEXT,
-  expires_at TIMESTAMP NOT NULL,
-  revoked BOOLEAN NOT NULL DEFAULT false,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
-CREATE INDEX idx_refresh_tokens_token_hash ON refresh_tokens(token_hash);
-```
-
----
-
-### 4. `patient_fhir_links` Table (Multi-Hospital MPI Case C Storage)
-
-Preserves linked FHIR `Patient` resource pointers when a CNIC matches across multiple hospital systems.
-
-```sql
-CREATE TABLE patient_fhir_links (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  patient_id UUID NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
-  fhir_id VARCHAR NOT NULL,
-  source_updated_at TIMESTAMP,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-CREATE INDEX idx_patient_fhir_links_patient_id ON patient_fhir_links(patient_id);
-```
-
----
-
-## 🏥 CNIC-based FHIR Matching Logic (Registration)
-
-When a user registers with their CNIC (`national_id`), `src/services/fhirClient.js` executes the following matching flow against HAPI FHIR:
-
-1. Query FHIR Server: `GET /fhir/Patient?identifier=<CNIC>`
-2. **Case A — 0 Results (Flow 1, `app_only`)**:
-   - Creates a new `Patient` resource on FHIR via `POST /fhir/Patient` using signup details.
-   - Inserts a `patients` row with returned `fhir_id` and `registration_type = 'app_only'`.
-3. **Case B — 1 Result (Flow 2, `hospital_linked`)**:
-   - Inserts a `patients` row using demographics from the matched FHIR resource.
-   - Sets `registration_type = 'hospital_linked'`.
-4. **Case C — >1 Results (MPI Scenario, Flow 2, `hospital_linked`)**:
-   - Sorts matched resources by FHIR `meta.lastUpdated` descending (newest first).
-   - Sets the newest resource's `id` as `patients.fhir_id`.
-   - Merges non-conflicting demographics across all matched FHIR records into the single `patients` row.
-   - Stores all matched `fhir_id` pointers in `patient_fhir_links`.
-   - Sets `registration_type = 'hospital_linked'`.
-5. Creates the `users` row pointing `patient_id` to the resolved `patients.id`.
-
-> [!NOTE]
-> On login (`POST /auth/login`), FHIR re-matching is **NOT** executed. `users.patient_id` remains stable after registration.
-
----
-
-## 🔑 Authentication Security Specifications
-
-- **Access Token**: JWT signed with `JWT_SECRET`, Expiry: **15 minutes**.
-  - Payload: `{ "userId": "<UUID>", "patientId": "<UUID>" }`
-- **Refresh Token**: JWT signed with `JWT_REFRESH_SECRET`, Expiry: **30 days**.
-  - Payload: `{ "userId": "<UUID>" }`
-- **Password Hashing**: `bcrypt` (10-12 salt rounds). `password_hash` is never returned or logged.
-- **Generic Security Errors**: Invalid login attempts return generic `"Invalid phone number or password"` error (HTTP 401).
-
----
-
-## 🚀 API Endpoint Reference
-
----
-
-### 0. Health Check (`GET /`)
-
-- **HTTP Method**: `GET`
-- **Endpoint Path**: `/`
-- **Authentication**: None
-
-#### Success Response (`200 OK`)
-```text
-The Project Health is Healthy
-```
-
----
-
-### 1. User Registration (`POST /auth/register`)
-
-Registers a user account and resolves/links their clinical patient record via CNIC FHIR matching.
-
-- **HTTP Method**: `POST`
-- **Endpoint Path**: `/auth/register`
-- **Authentication**: None
-
-#### Request Headers
 ```http
+Authorization: Bearer <ACCESS_TOKEN>
 Content-Type: application/json
 ```
 
-#### Request Body
-```json
-{
-  "phone": "+923001234567",
-  "email": "jane.doe@example.com",
-  "password": "Password123!",
-  "cnic": "35202-1234567-1",
-  "firstName": "Jane",
-  "lastName": "Doe",
-  "dateOfBirth": "1995-05-15",
-  "gender": "female",
-  "address": "123 Health Ave, Lahore"
-}
-```
+---
 
-#### Request Validation Rules
-- `phone`: Required, international format (8–15 digits).
-- `email`: Required, valid email address syntax.
-- `password`: Required, minimum 8 characters, must contain letters and numbers.
-- `cnic`: Required, valid CNIC format (13 digits or hyphenated `12345-1234567-1`).
-- `dateOfBirth`: Optional date string (YYYY-MM-DD).
-- `gender`: Optional administrative gender (`male`, `female`, `other`, `unknown`).
+## 🚀 Complete API Endpoint Reference (All 10 Screen Modules)
 
-#### Success Response (`201 Created`)
-```json
-{
-  "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
-  "patientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
-  "registrationType": "app_only"
-}
-```
+---
 
-#### Error Responses
-- **`400 Bad Request`** (Validation Failure):
+### Module 1: Authentication & Identity (`/auth/...`)
+
+#### 1.1 User Registration (`POST /auth/register`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/auth/register`
+- **Authentication**: None
+- **Request Body**:
   ```json
   {
-    "error": "Validation failed",
-    "details": [
-      "Phone number must be a valid international format (e.g., +923001234567 or 10-15 digits).",
-      "CNIC (national_id) is required in valid format."
+    "phone": "+923001234567",
+    "email": "jane.doe@example.com",
+    "password": "Password123!",
+    "cnic": "35202-1234567-1",
+    "firstName": "Jane",
+    "lastName": "Doe",
+    "dateOfBirth": "1995-05-15",
+    "gender": "female",
+    "address": "123 Health Ave, Lahore"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
+    "patientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
+    "registrationType": "app_only"
+  }
+  ```
+- **Error Responses**:
+  - `400 Bad Request`: `{"error": "Validation failed", "details": [...]}`
+  - `409 Conflict`: `{"error": "Phone number or email is already registered"}`
+
+#### 1.2 Verify OTP (`POST /auth/verify-otp`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/auth/verify-otp`
+- **Request Body**:
+  ```json
+  {
+    "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
+    "code": "123456",
+    "channel": "phone"
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "message": "OTP verified successfully",
+    "user": {
+      "id": "c6782dde-15b4-4184-806e-4b776514b48e",
+      "phone": "+923001234567",
+      "phoneVerified": true
+    }
+  }
+  ```
+
+#### 1.3 User Login (`POST /auth/login`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/auth/login`
+- **Request Body**:
+  ```json
+  {
+    "phone": "+923001234567",
+    "password": "Password123!"
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "expiresIn": 900,
+    "user": {
+      "id": "c6782dde-15b4-4184-806e-4b776514b48e",
+      "patientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
+      "phone": "+923001234567",
+      "email": "jane.doe@example.com"
+    }
+  }
+  ```
+
+#### 1.4 Refresh Token (`POST /auth/refresh`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/auth/refresh`
+- **Request Body**:
+  ```json
+  {
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "expiresIn": 900
+  }
+  ```
+
+#### 1.5 Logout (`POST /auth/logout`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/auth/logout`
+- **Request Body**:
+  ```json
+  {
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "message": "Logged out successfully"
+  }
+  ```
+
+#### 1.6 Current User Profile (`GET /auth/me`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/auth/me`
+- **Authentication**: Required (`Bearer <accessToken>`)
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "user": {
+      "id": "c6782dde-15b4-4184-806e-4b776514b48e",
+      "patientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
+      "phone": "+923001234567",
+      "email": "jane.doe@example.com",
+      "phoneVerified": true
+    }
+  }
+  ```
+
+---
+
+### Module 2: Dashboard & Home (`GET /api/dashboard`)
+
+#### 2.1 Get Home Dashboard Summary (`GET /api/dashboard`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/dashboard`
+- **Authentication**: Required
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "patient": {
+        "firstName": "Ahmed",
+        "lastName": "Al-Rashid",
+        "appPatientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d"
+      },
+      "nextAppointment": {
+        "id": "a1b2c3d4-...",
+        "slot_start": "2026-07-07T10:30:00Z",
+        "practitioner_first": "Fatima",
+        "practitioner_last": "Siddiqui",
+        "specialty": "Cardiology",
+        "org_name": "City Medical Centre"
+      },
+      "activeMedsCount": 3,
+      "medicationsToday": [
+        { "id": "m1", "medication_display": "Amlodipine 5mg", "today_status": "taken" }
+      ],
+      "vitals": [
+        { "code": "8480-6", "display_name": "Blood Pressure", "value_string": "138/88" }
+      ],
+      "moodToday": { "value_quantity": 4, "value_string": "Calm" }
+    }
+  }
+  ```
+
+---
+
+### Module 3: Health Vault (`/api/vault/...`)
+
+#### 3.1 Vault Counts Summary (`GET /api/vault/summary`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/vault/summary`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "activeConditionsCount": 3,
+      "activeMedsCount": 3,
+      "allergiesCount": 2,
+      "vaccinationsCount": 8,
+      "proceduresCount": 1,
+      "documentsCount": 4
+    }
+  }
+  ```
+
+#### 3.2 Emergency Profile / ICE Card (`GET /api/vault/emergency`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/vault/emergency`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "patient": { "first_name": "Ahmed", "last_name": "Al-Rashid" },
+      "allergies": [{ "substance_display": "Penicillin", "criticality": "high" }],
+      "conditions": [{ "display_name": "Hypertension" }],
+      "emergencyContacts": [{ "name": "Sara Al-Rashid", "phone": "+923001112223", "relationship_code": "spouse" }]
+    }
+  }
+  ```
+
+#### 3.3 Medical History / Diagnoses (`GET /api/vault/medical-history`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/vault/medical-history`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": [
+      { "id": "c1", "display_name": "Type 2 Diabetes Mellitus", "clinical_status": "active" }
     ]
   }
   ```
-- **`409 Conflict`** (Phone, Email, or CNIC already registered):
-  ```json
-  {
-    "error": "Phone number or email is already registered"
-  }
-  ```
 
----
-
-### 2. Verify OTP (`POST /auth/verify-otp`)
-
-Verifies phone or email OTP code and updates verification flags.
-
-- **HTTP Method**: `POST`
-- **Endpoint Path**: `/auth/verify-otp`
-- **Authentication**: None
-
-#### Request Body
-```json
-{
-  "userId": "c6782dde-15b4-4184-806e-4b776514b48e",
-  "code": "123456",
-  "channel": "phone"
-}
-```
-
-#### Success Response (`200 OK`)
-```json
-{
-  "message": "OTP verified successfully",
-  "user": {
-    "id": "c6782dde-15b4-4184-806e-4b776514b48e",
-    "patientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
-    "phone": "+923001234567",
-    "email": "jane.doe@example.com",
-    "phoneVerified": true,
-    "phoneVerifiedAt": "2026-08-20T01:57:13.950Z",
-    "emailVerified": false,
-    "emailVerifiedAt": null,
-    "biometricEnabled": false,
-    "twoFactorEnabled": false,
-    "lastLoginAt": null,
-    "createdAt": "2026-08-20T01:50:00.000Z"
-  }
-}
-```
-
----
-
-### 3. User Login (`POST /auth/login`)
-
-Authenticates user via `phone` and `password`. Updates `last_login_at` and issues access + refresh JWT tokens.
-
-- **HTTP Method**: `POST`
-- **Endpoint Path**: `/auth/login`
-- **Authentication**: None
-
-#### Request Body
-```json
-{
-  "phone": "+923001234567",
-  "password": "Password123!"
-}
-```
-
-#### Success Response (`200 OK`)
-```json
-{
-  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "expiresIn": 900,
-  "user": {
-    "id": "c6782dde-15b4-4184-806e-4b776514b48e",
-    "patientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
-    "phone": "+923001234567",
-    "email": "jane.doe@example.com",
-    "phoneVerified": true,
-    "phoneVerifiedAt": "2026-08-20T01:57:13.950Z",
-    "emailVerified": false,
-    "emailVerifiedAt": null,
-    "biometricEnabled": false,
-    "twoFactorEnabled": false,
-    "lastLoginAt": "2026-08-20T01:57:15.000Z",
-    "createdAt": "2026-08-20T01:50:00.000Z"
-  }
-}
-```
-
-#### Error Responses
-- **`401 Unauthorized`** (Invalid credentials — generic for security):
-  ```json
-  {
-    "error": "Invalid phone number or password"
-  }
-  ```
-
----
-
-### 4. Refresh Access Token (`POST /auth/refresh`)
-
-Exchanges a valid refresh token for a new 15-minute access token. Checks database revocation status.
-
-- **HTTP Method**: `POST`
-- **Endpoint Path**: `/auth/refresh`
-- **Authentication**: None
-
-#### Request Body
-```json
-{
-  "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-}
-```
-
-#### Success Response (`200 OK`)
-```json
-{
-  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "expiresIn": 900
-}
-```
-
-#### Error Responses
-- **`401 Unauthorized`** (Revoked or expired refresh token):
-  ```json
-  {
-    "error": "Invalid or revoked refresh token"
-  }
-  ```
-
----
-
-### 5. User Logout (`POST /auth/logout`)
-
-Revokes the refresh token in `refresh_tokens` database table.
-
-- **HTTP Method**: `POST`
-- **Endpoint Path**: `/auth/logout`
-- **Authentication**: None
-
-#### Request Body
-```json
-{
-  "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-}
-```
-
-#### Success Response (`200 OK`)
-```json
-{
-  "message": "Logged out successfully"
-}
-```
-
----
-
-### 6. Get Current User Profile (`GET /auth/me`)
-
-Protected route retrieving the authenticated user's profile details.
-
+#### 3.4 Allergies List (`GET /api/vault/allergies`)
 - **HTTP Method**: `GET`
-- **Endpoint Path**: `/auth/me`
-- **Authentication**: Required (`Authorization: Bearer <accessToken>`)
-
-#### Request Headers
-```http
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
-
-#### Success Response (`200 OK`)
-```json
-{
-  "user": {
-    "id": "c6782dde-15b4-4184-806e-4b776514b48e",
-    "patientId": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
-    "phone": "+923001234567",
-    "email": "jane.doe@example.com",
-    "phoneVerified": true,
-    "phoneVerifiedAt": "2026-08-20T01:57:13.950Z",
-    "emailVerified": false,
-    "emailVerifiedAt": null,
-    "biometricEnabled": false,
-    "twoFactorEnabled": false,
-    "lastLoginAt": "2026-08-20T01:57:15.000Z",
-    "createdAt": "2026-08-20T01:50:00.000Z"
+- **Endpoint**: `/api/vault/allergies`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": [
+      { "id": "a1", "substance_display": "Penicillin", "category": "medication", "criticality": "high" }
+    ]
   }
-}
-```
+  ```
+
+#### 3.5 Vaccinations List (`GET /api/vault/vaccinations`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/vault/vaccinations`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": [
+      { "id": "v1", "vaccine_display": "Hepatitis B", "occurrence_date": "2025-01-10", "dose_number": 1 }
+    ]
+  }
+  ```
+
+#### 3.6 Procedures List (`GET /api/vault/procedures`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/vault/procedures`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": [
+      { "id": "p1", "display_name": "Appendectomy", "performed_date": "2024-03-12" }
+    ]
+  }
+  ```
 
 ---
 
-## 🧪 Testing
+### Module 4: Vitals & Biometrics (`/api/vitals`)
 
-To execute all integration tests covering all HTTP routes, FHIR matching cases (A, B, C), OTP verification, JWT login/refresh, and token revocation:
+#### 4.1 Get Time-Series Vitals (`GET /api/vitals`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/vitals?period=7d` (Query param options: `7d`, `30d`, `3m`)
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "period": "7d",
+    "data": [
+      {
+        "id": "obs-1",
+        "code": "8480-6",
+        "display_name": "Blood Pressure",
+        "value_quantity": 138,
+        "value_unit": "mmHg",
+        "value_string": "138/88",
+        "effective_datetime": "2026-08-20T07:00:00Z"
+      }
+    ]
+  }
+  ```
+
+#### 4.2 Log New Vital Reading (`POST /api/vitals`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/vitals`
+- **Request Body**:
+  ```json
+  {
+    "category": "vital-signs",
+    "code": "8867-4",
+    "displayName": "Heart Rate",
+    "valueQuantity": 74,
+    "valueUnit": "bpm",
+    "source": "manual_entry"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "obs-102",
+      "patient_id": "258d9d46-7a05-40ba-a119-d01d8d48fe9d",
+      "code": "8867-4",
+      "display_name": "Heart Rate",
+      "value_quantity": "74",
+      "value_unit": "bpm"
+    }
+  }
+  ```
+
+---
+
+### Module 5: Scan & Upload Documents (`/api/documents/...`)
+
+#### 5.1 Upload Document Metadata (`POST /api/documents/upload`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/documents/upload`
+- **Request Body**:
+  ```json
+  {
+    "docType": "prescription",
+    "title": "Prescription · Dr. Siddiqui",
+    "contentUrl": "https://storage.myseha.pk/docs/rx_102.pdf",
+    "mimeType": "application/pdf",
+    "ocrExtractedData": {
+      "medication": "Amlodipine 5mg",
+      "frequency": "Once daily"
+    }
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "doc-501",
+      "doc_type": "prescription",
+      "title": "Prescription · Dr. Siddiqui",
+      "ocr_status": "extracted"
+    }
+  }
+  ```
+
+#### 5.2 Get Saved Documents (`GET /api/documents`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/documents`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": [
+      { "id": "doc-501", "title": "Prescription · Dr. Siddiqui", "ocr_status": "extracted" }
+    ]
+  }
+  ```
+
+#### 5.3 Review & Confirm OCR Data (`POST /api/documents/ocr/review`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/documents/ocr/review`
+- **Request Body**:
+  ```json
+  {
+    "documentId": "doc-501",
+    "status": "confirmed",
+    "updatedExtractedData": {
+      "medication": "Amlodipine 5mg",
+      "frequency": "Once daily",
+      "durationDays": 30
+    }
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "doc-501",
+      "ocr_status": "confirmed"
+    }
+  }
+  ```
+
+---
+
+### Module 6: Medications & Adherence (`/api/medications/...`)
+
+#### 6.1 Get Active Medications & Adherence (`GET /api/medications`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/medications`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "medications": [
+        {
+          "id": "mr-101",
+          "medication_display": "Amlodipine 5mg",
+          "dosage_text": "5mg once daily",
+          "status": "active"
+        }
+      ],
+      "recentDoses": [
+        { "id": "ms-201", "medication_request_id": "mr-101", "status": "taken", "taken_at": "2026-08-20T08:00:00Z" }
+      ],
+      "compliancePercentage": 86
+    }
+  }
+  ```
+
+#### 6.2 Add Medication Prescription (`POST /api/medications`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/medications`
+- **Request Body**:
+  ```json
+  {
+    "medicationCode": "197361",
+    "medicationDisplay": "Metformin 500mg",
+    "dosageText": "500mg twice daily with meals",
+    "frequency": "twice daily",
+    "route": "oral"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "mr-102",
+      "medication_display": "Metformin 500mg",
+      "status": "active"
+    }
+  }
+  ```
+
+#### 6.3 Log Dose Taken / Missed (`POST /api/medications/log`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/medications/log`
+- **Request Body**:
+  ```json
+  {
+    "medicationRequestId": "mr-102",
+    "status": "taken",
+    "doseGiven": "500mg",
+    "note": "Taken with breakfast"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "ms-202",
+      "medication_request_id": "mr-102",
+      "status": "taken"
+    }
+  }
+  ```
+
+---
+
+### Module 7: Mood & Mental Health (`/api/mood` & `/api/mental-health/...`)
+
+#### 7.1 Log Daily Mood (`POST /api/mood`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/mood`
+- **Request Body**:
+  ```json
+  {
+    "rating": 4,
+    "moodTag": "Calm",
+    "note": "Had a productive day"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "obs-mood-1",
+      "category": "survey",
+      "code": "MOOD_CHECKIN",
+      "value_quantity": "4",
+      "value_string": "Calm"
+    }
+  }
+  ```
+
+#### 7.2 Get Mood History (`GET /api/mood/history`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/mood/history`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": [
+      { "id": "obs-mood-1", "value_quantity": "4", "value_string": "Calm", "effective_datetime": "2026-08-20T07:30:00Z" }
+    ]
+  }
+  ```
+
+#### 7.3 Get Mental Health Screenings (`GET /api/mental-health/screenings`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/mental-health/screenings`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "questionnaires": [
+        { "code": "PHQ-9", "title": "Patient Health Questionnaire (PHQ-9)", "version": "1.0" },
+        { "code": "GAD-7", "title": "General Anxiety Disorder (GAD-7)", "version": "1.0" }
+      ],
+      "pastResponses": [
+        { "questionnaire_code": "PHQ-9", "total_score": 4, "authored_at": "2026-06-15T10:00:00Z" }
+      ]
+    }
+  }
+  ```
+
+#### 7.4 Submit Screening Answers (`POST /api/mental-health/screenings`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/mental-health/screenings`
+- **Request Body**:
+  ```json
+  {
+    "questionnaireCode": "PHQ-9",
+    "answers": {
+      "q1": 1,
+      "q2": 0,
+      "q3": 1,
+      "q4": 1,
+      "q5": 0,
+      "q6": 0,
+      "q7": 0,
+      "q8": 0,
+      "q9": 0
+    }
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "qr-301",
+      "total_score": 3,
+      "status": "completed",
+      "next_due_at": "2026-09-03T07:30:00Z"
+    }
+  }
+  ```
+
+---
+
+### Module 8: Reminders & Alerts (`/api/reminders/...`)
+
+#### 8.1 Get Reminders & Active Alerts (`GET /api/reminders`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/reminders`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "reminders": [
+        { "id": "rem-1", "type": "medication", "scheduled_time": "2026-08-20T13:00:00Z", "status": "pending" }
+      ],
+      "alerts": [
+        { "id": "alt-1", "category": "salt_intake_nudge", "severity": "moderate", "message": "BP trending high for 4 days." }
+      ]
+    }
+  }
+  ```
+
+#### 8.2 Create Custom Reminder (`POST /api/reminders`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/reminders`
+- **Request Body**:
+  ```json
+  {
+    "type": "medication",
+    "scheduledTime": "2026-08-20T13:00:00.000Z",
+    "repeatRule": "daily @ 13:00",
+    "relatedResourceId": "mr-101"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "rem-105",
+      "type": "medication",
+      "status": "pending"
+    }
+  }
+  ```
+
+#### 8.3 Update Reminder Status (`POST /api/reminders/:id/status`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/reminders/rem-105/status`
+- **Request Body**:
+  ```json
+  {
+    "status": "completed"
+  }
+  ```
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "rem-105",
+      "status": "completed"
+    }
+  }
+  ```
+
+---
+
+### Module 9: Lifestyle & Activity (`/api/lifestyle/...`)
+
+#### 9.1 Get Lifestyle Summary (`GET /api/lifestyle`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/lifestyle`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "todayObservations": [
+        { "code": "STEPS", "display_name": "Daily Steps", "value_quantity": 7432, "value_unit": "steps" },
+        { "code": "WATER", "display_name": "Water Intake", "value_quantity": 1.8, "value_unit": "L" }
+      ]
+    }
+  }
+  ```
+
+#### 9.2 Log Lifestyle Item (`POST /api/lifestyle/log`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/lifestyle/log`
+- **Request Body**:
+  ```json
+  {
+    "category": "vital-signs",
+    "code": "STEPS",
+    "displayName": "Daily Steps",
+    "valueQuantity": 7432,
+    "valueUnit": "steps"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "obs-steps-1",
+      "code": "STEPS",
+      "value_quantity": "7432"
+    }
+  }
+  ```
+
+---
+
+### Module 10: Profile, Consents & Audit Log (`/api/profile/...`)
+
+#### 10.1 Get Full Profile (`GET /api/profile`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/profile`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "patient": { "first_name": "Ahmed", "last_name": "Al-Rashid", "national_id": "35202-1234567-1" },
+      "emergencyContacts": [{ "name": "Sara Al-Rashid", "phone": "+923001112223" }],
+      "insurance": [{ "plan_name": "Jubilee Health", "member_id": "POLICY-4471" }],
+      "activeConsents": [{ "scope": "data-sharing", "grantee_org_name": "City Medical Centre" }]
+    }
+  }
+  ```
+
+#### 10.2 Grant Data Sharing Consent (`POST /api/profile/consents`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/profile/consents`
+- **Request Body**:
+  ```json
+  {
+    "scope": "data-sharing",
+    "granteeOrgId": "org-uuid-here",
+    "dataCategories": ["vitals", "medications", "history"],
+    "endDate": "2027-08-20"
+  }
+  ```
+- **Success Response (`201 Created`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "con-801",
+      "scope": "data-sharing",
+      "status": "active"
+    }
+  }
+  ```
+
+#### 10.3 Revoke Consent (`POST /api/profile/consents/:id/revoke`)
+- **HTTP Method**: `POST`
+- **Endpoint**: `/api/profile/consents/con-801/revoke`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "id": "con-801",
+      "status": "revoked"
+    }
+  }
+  ```
+
+#### 10.4 Get Security Audit Log (`GET /api/profile/audit-log`)
+- **HTTP Method**: `GET`
+- **Endpoint**: `/api/profile/audit-log`
+- **Success Response (`200 OK`)**:
+  ```json
+  {
+    "status": "success",
+    "data": [
+      {
+        "id": "audit-1",
+        "actor_type": "doctor",
+        "action": "read",
+        "resource_type": "observations",
+        "occurred_at": "2026-08-20T07:15:00Z"
+      }
+    ]
+  }
+  ```
+
+---
+
+## 🧪 Comprehensive Integration Testing
+
+Run both integration test suites to test all routes:
 
 ```bash
+# Test Auth module (CNIC FHIR matching, OTP, JWT login/refresh, revocation)
 node scripts/test_auth.js
+
+# Test All 10 Screen Module Feature APIs
+node scripts/test_all_features.js
 ```

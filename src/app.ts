@@ -1,7 +1,8 @@
 import express from 'express';
 import cors from 'cors';
-// @ts-ignore
-import authRouter from './routes/auth';
+
+const authRouter = require('./routes/auth');
+const phrRouter = require('./routes/phr');
 
 const app = express();
 
@@ -18,6 +19,10 @@ app.get('/', (_req, res) => {
 // Mount authentication module routes
 app.use('/auth', authRouter);
 app.use('/api/auth', authRouter);
+
+// Mount PHR screen feature routes
+app.use('/api', phrRouter);
+app.use('/phr', phrRouter);
 
 // Global Error Handling Middleware
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
