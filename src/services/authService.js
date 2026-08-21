@@ -207,7 +207,24 @@ async function sendOtp({ channel, phone, email }) {
 /**
  * Reset a user's password after OTP verification.
  */
-async function forgotPassword({ userId, code, newPassword, channel = 'phone' }) {
+async function forgotPassword({ userId, phone, email, code, newPassword, channel = 'phone' }) {
+  const normalizedChannel = String(channel).trim().toLowerCase();
+
+  if (!userId) {
+    const identifier = normalizedChannel === 'email'
+      ? email.trim().toLowerCase()
+      : phone.trim();
+    const field = normalizedChannel === 'email' ? 'email' : 'phone';
+    const userRes = await pool.query(`SELECT id FROM users WHERE ${field} = $1`, [identifier]);
+    if (userRes.rows.length === 0) {
+      const error = new Error('User not found');
+      error.statusCode = 404;
+      error.code = 'USER_NOT_FOUND';
+      throw error;
+    }
+    userId = userRes.rows[0].id;
+  }
+
   await verifyOtp({ userId, code, channel });
   const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
   await pool.query(

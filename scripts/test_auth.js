@@ -383,6 +383,22 @@ async function runTests() {
       failed = true;
     }
 
+    const phoneForgotPasswordRes = await request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        phone: '+923001111111',
+        code: '123456',
+        channel: 'phone',
+        newPassword: 'PhonePassword123!',
+      }),
+    });
+    if (phoneForgotPasswordRes.status === 200 && phoneForgotPasswordRes.data.message === 'Password reset successfully') {
+      console.log('✓ Phone-number password reset succeeded.');
+    } else {
+      console.error('✗ Phone-number password reset failed:', phoneForgotPasswordRes);
+      failed = true;
+    }
+
     // 6. Login Success & Failure
     console.log('\nTest 6: Login Flow (POST /auth/login)...');
     const badLogin = await request('/auth/login', {
@@ -403,7 +419,7 @@ async function runTests() {
       method: 'POST',
       body: JSON.stringify({
         phone: '+923001111111',
-        password: 'NewPassword123!',
+        password: 'PhonePassword123!',
       }),
     });
 

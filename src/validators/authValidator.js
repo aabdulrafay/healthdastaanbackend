@@ -108,9 +108,10 @@ function validateSendOtpInput(body) {
 function validateForgotPasswordInput(body) {
   const errors = [];
   const { userId, code, newPassword, channel } = body || {};
+  const normalizedChannel = typeof channel === 'string' ? channel.toLowerCase() : 'phone';
 
-  if (!userId || typeof userId !== 'string' || !UUID_REGEX.test(userId)) {
-    errors.push('userId must be a valid UUID.');
+  if (userId && (typeof userId !== 'string' || !UUID_REGEX.test(userId))) {
+    errors.push('userId must be a valid UUID when provided.');
   }
 
   if (!code || (typeof code !== 'string' && typeof code !== 'number') || !String(code).trim()) {
@@ -123,8 +124,16 @@ function validateForgotPasswordInput(body) {
     errors.push('newPassword must contain both letters and numbers.');
   }
 
-  if (channel && (typeof channel !== 'string' || !['phone', 'email'].includes(channel.toLowerCase()))) {
+  if (channel && (typeof channel !== 'string' || !['phone', 'email'].includes(normalizedChannel))) {
     errors.push("channel must be either 'phone' or 'email'.");
+  }
+
+  if (!userId && normalizedChannel === 'phone' && (!body.phone || typeof body.phone !== 'string' || !PHONE_REGEX.test(body.phone.trim()))) {
+    errors.push('A valid phone number is required when userId is not provided.');
+  }
+
+  if (!userId && normalizedChannel === 'email' && (!body.email || typeof body.email !== 'string' || !EMAIL_REGEX.test(body.email.trim()))) {
+    errors.push('A valid email address is required when userId is not provided.');
   }
 
   return {

@@ -193,6 +193,15 @@ The response updates only the verification fields for the requested channel:
     "newPassword": "NewPassword123!"
   }
   ```
+- **Request Body (phone number recovery)**:
+  ```json
+  {
+    "phone": "+923001234567",
+    "code": "123456",
+    "channel": "phone",
+    "newPassword": "NewPassword123!"
+  }
+  ```
 - **Success Response (`200 OK`)**:
   ```json
   {
