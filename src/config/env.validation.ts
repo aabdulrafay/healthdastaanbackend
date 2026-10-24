@@ -1,0 +1,60 @@
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().default(3000),
+  APP_NAME: z.string().default('HealthDastaanBackend'),
+  APP_VERSION: z.string().default('1.0.0'),
+
+  // Database
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  POSTGRES_USER: z.string().optional(),
+  POSTGRES_PASSWORD: z.string().optional(),
+  POSTGRES_DB: z.string().optional(),
+  POSTGRES_HOST: z.string().optional(),
+  POSTGRES_PORT: z.coerce.number().optional(),
+
+  // Secrets & Security
+  JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),
+  JWT_ACCESS_EXPIRATION: z.string().default('15m'),
+  JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters'),
+  JWT_REFRESH_EXPIRATION: z.string().default('7d'),
+  CNIC_HMAC_SECRET: z.string().min(16, 'CNIC_HMAC_SECRET must be at least 16 characters'),
+
+  // CORS & Throttler
+  CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
+  THROTTLE_TTL: z.coerce.number().default(60),
+  THROTTLE_LIMIT: z.coerce.number().default(100),
+
+  // Object Storage (MinIO)
+  MINIO_ENDPOINT: z.string().default('localhost'),
+  MINIO_PORT: z.coerce.number().default(9000),
+  MINIO_CONSOLE_PORT: z.coerce.number().default(9001),
+  MINIO_ROOT_USER: z.string().min(1, 'MINIO_ROOT_USER is required'),
+  MINIO_ROOT_PASSWORD: z.string().min(1, 'MINIO_ROOT_PASSWORD is required'),
+  MINIO_BUCKET_NAME: z.string().default('healthdastaan-docs'),
+  MINIO_USE_SSL: z.preprocess((val) => val === true || val === 'true', z.boolean()).default(false),
+
+  // Python AI Service
+  AI_SERVICE_URL: z.string().url('AI_SERVICE_URL must be a valid URL'),
+  LLM_MODEL: z.string().default('llama3.2'),
+  EMBEDDING_MODEL: z.string().default('nomic-embed-text'),
+  OLLAMA_BASE_URL: z.string().default('http://ollama:11434'),
+
+  // Regional Defaults
+  DEFAULT_LOCALE: z.string().default('en-PK'),
+  DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),
+});
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+export function validateEnv(config: Record<string, unknown>): EnvConfig {
+  const result = envSchema.safeParse(config);
+  if (!result.success) {
+    const errors = result.error.errors
+      .map((err) => `${err.path.join('.')}: ${err.message}`)
+      .join('\n');
+    throw new Error(`Environment validation failed. The app refused to start:\n${errors}`);
+  }
+  return result.data;
+}
