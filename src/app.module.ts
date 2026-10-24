@@ -1,0 +1,119 @@
+import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { APP_GUARD, APP_FILTER } from '@nestjs/core';
+import { LoggerModule } from 'nestjs-pino';
+import configuration from './config/configuration';
+import { validateEnv } from './config/env.validation';
+import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
+import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { DatabaseModule } from './database/database.module';
+import { HealthModule } from './modules/health/health.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { PhrModule } from './modules/phr/phr.module';
+import { ConsentModule } from './modules/consent/consent.module';
+import { AppointmentsModule } from './modules/appointments/appointments.module';
+import { MentalHealthModule } from './modules/mental-health/mental-health.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+
+@Module({
+  imports: [
+    // Configuration with fail-fast Zod validation
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [configuration],
+      validate: validateEnv,
+    }),
+
+    // Structured JSON Logging via nestjs-pino (no secrets or bodies logged)
+    LoggerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const isDev = config.get<string>('app.env') === 'development';
+        return {
+          pinoHttp: {
+            level: isDev ? 'debug' : 'info',
+            genReqId: (req: any) => req.requestId || req.id || req.headers['x-request-id'],
+            transport: isDev
+              ? {
+                  target: 'pino-pretty',
+                  options: {
+                    colorize: true,
+                    singleLine: true,
+                    translateTime: 'SYS:standard',
+                  },
+                }
+              : undefined,
+            // Redact sensitive headers and parameters
+            redact: {
+              paths: [
+                'req.headers.authorization',
+                'req.headers.cookie',
+                'req.headers["set-cookie"]',
+                'req.headers["x-api-key"]',
+              ],
+              remove: true,
+            },
+            // Explicitly do NOT log request or response bodies
+            serializers: {
+              req: (req: any) => ({
+                id: req.id,
+                method: req.method,
+                url: req.url,
+                query: req.query,
+                params: req.params,
+                remoteAddress: req.remoteAddress,
+              }),
+              res: (res: any) => ({
+                statusCode: res.statusCode,
+              }),
+            },
+          },
+        };
+      },
+    }),
+
+    // Rate Limiting
+    ThrottlerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => [
+        {
+          ttl: config.get<number>('app.security.throttleTtl', 60) * 1000,
+          limit: config.get<number>('app.security.throttleLimit', 100),
+        },
+      ],
+    }),
+
+    // Global Database Module
+    DatabaseModule,
+
+    // Health Check Probe
+    HealthModule,
+
+    // Modular Monolith Domain Modules
+    AuthModule,
+    PhrModule,
+    ConsentModule,
+    AppointmentsModule,
+    MentalHealthModule,
+    NotificationsModule,
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_FILTER,
+      useClass: GlobalExceptionFilter,
+    },
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    // Apply Request ID middleware to all routes
+    consumer.apply(RequestIdMiddleware).forRoutes('*');
+  }
+}

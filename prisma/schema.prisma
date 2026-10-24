@@ -1,0 +1,18 @@
+// Prisma Schema for HealthDastaan Backend
+// Modular Monolith for Personal Health Records (FHIR R4)
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector, pgcrypto]
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+// NOTE: No business/domain tables are defined in initial setup.
+// All future models will use UUID primary keys (@id @default(uuid())),
+// include organization_id + patient_id scoping on patient data,
+// and enforce database-level row-level security.

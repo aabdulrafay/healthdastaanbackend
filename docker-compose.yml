@@ -1,0 +1,145 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: healthdastaan-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-healthdastaan_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-healthdastaan_dev_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-healthdastaan_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-healthdastaan_user} -d ${POSTGRES_DB:-healthdastaan_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - healthdastaan-net
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: healthdastaan-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - healthdastaan-net
+
+  minio-init:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: healthdastaan-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER:-minioadmin} $${MINIO_ROOT_PASSWORD:-minioadmin};
+      mc mb --ignore-existing local/$${MINIO_BUCKET_NAME:-healthdastaan-docs};
+      exit 0;
+      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-healthdastaan-docs}
+    networks:
+      - healthdastaan-net
+
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: healthdastaan-ai-service
+    restart: unless-stopped
+    # NOTE: NO published ports to host; private internal service reachable only on healthdastaan-net
+    environment:
+      LLM_MODEL: ${LLM_MODEL:-llama3.2}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - healthdastaan-net
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: healthdastaan-backend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-healthdastaan_user}:${POSTGRES_PASSWORD:-healthdastaan_dev_secret}@postgres:5432/${POSTGRES_DB:-healthdastaan_db}?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_production_min_32_chars}
+      JWT_ACCESS_EXPIRATION: ${JWT_ACCESS_EXPIRATION:-15m}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev_jwt_refresh_secret_change_in_production_min_32_chars}
+      JWT_REFRESH_EXPIRATION: ${JWT_REFRESH_EXPIRATION:-7d}
+      CNIC_HMAC_SECRET: ${CNIC_HMAC_SECRET:-dev_cnic_hmac_secret_key_minimum_32_characters_long}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:8080}
+      THROTTLE_TTL: ${THROTTLE_TTL:-60}
+      THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-healthdastaan-docs}
+      MINIO_USE_SSL: "false"
+      AI_SERVICE_URL: http://ai-service:8000
+      LLM_MODEL: ${LLM_MODEL:-llama3.2}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+      OLLAMA_BASE_URL: http://ollama:11434
+      DEFAULT_LOCALE: ${DEFAULT_LOCALE:-en-PK}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Karachi}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    networks:
+      - healthdastaan-net
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: healthdastaan-ollama
+    restart: unless-stopped
+    profiles:
+      - ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - healthdastaan-net
+
+volumes:
+  postgres_data:
+    name: healthdastaan_postgres_data
+  minio_data:
+    name: healthdastaan_minio_data
+  ollama_data:
+    name: healthdastaan_ollama_data
+
+networks:
+  healthdastaan-net:
+    name: healthdastaan-net
+    driver: bridge
