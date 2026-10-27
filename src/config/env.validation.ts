@@ -9,6 +9,7 @@ export const envSchema = z.object({
   // Database (PostgreSQL / Neon)
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_URL_UNPOOLED: z.string().optional(),
+  DATABASE_URL_APP: z.string().optional(),
   POSTGRES_USER: z.string().optional(),
   POSTGRES_PASSWORD: z.string().optional(),
   POSTGRES_DB: z.string().optional(),
