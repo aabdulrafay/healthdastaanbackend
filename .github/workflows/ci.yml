@@ -30,6 +30,7 @@ jobs:
       NODE_ENV: test
       PORT: 3000
       DATABASE_URL: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
+      DATABASE_URL_UNPOOLED: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
       JWT_ACCESS_SECRET: dev_jwt_access_secret_change_in_production_min_32_chars
       JWT_ACCESS_EXPIRATION: 15m
       JWT_REFRESH_SECRET: dev_jwt_refresh_secret_change_in_production_min_32_chars
