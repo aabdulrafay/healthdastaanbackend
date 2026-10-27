@@ -6,8 +6,9 @@ export const envSchema = z.object({
   APP_NAME: z.string().default('HealthDastaanBackend'),
   APP_VERSION: z.string().default('1.0.0'),
 
-  // Database
+  // Database (PostgreSQL / Neon)
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  DATABASE_URL_UNPOOLED: z.string().optional(),
   POSTGRES_USER: z.string().optional(),
   POSTGRES_PASSWORD: z.string().optional(),
   POSTGRES_DB: z.string().optional(),
@@ -26,14 +27,26 @@ export const envSchema = z.object({
   THROTTLE_TTL: z.coerce.number().default(60),
   THROTTLE_LIMIT: z.coerce.number().default(100),
 
-  // Object Storage (MinIO)
-  MINIO_ENDPOINT: z.string().default('localhost'),
-  MINIO_PORT: z.coerce.number().default(9000),
-  MINIO_CONSOLE_PORT: z.coerce.number().default(9001),
-  MINIO_ROOT_USER: z.string().min(1, 'MINIO_ROOT_USER is required'),
-  MINIO_ROOT_PASSWORD: z.string().min(1, 'MINIO_ROOT_PASSWORD is required'),
-  MINIO_BUCKET_NAME: z.string().default('healthdastaan-docs'),
-  MINIO_USE_SSL: z.preprocess((val) => val === true || val === 'true', z.boolean()).default(false),
+  // Object Storage (Cloudflare R2 / S3 / MinIO)
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default('auto'),
+  S3_BUCKET_NAME: z.string().default('healthdastaan-docs'),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_USE_SSL: z
+    .preprocess((val) => val === true || val === 'true', z.boolean())
+    .default(true),
+
+  MINIO_ENDPOINT: z.string().optional().default('localhost'),
+  MINIO_PORT: z.coerce.number().optional().default(9000),
+  MINIO_CONSOLE_PORT: z.coerce.number().optional().default(9001),
+  MINIO_ROOT_USER: z.string().optional(),
+  MINIO_ROOT_PASSWORD: z.string().optional(),
+  MINIO_BUCKET_NAME: z.string().optional().default('healthdastaan-docs'),
+  MINIO_USE_SSL: z
+    .preprocess((val) => val === true || val === 'true', z.boolean())
+    .optional()
+    .default(false),
 
   // Python AI Service
   AI_SERVICE_URL: z.string().url('AI_SERVICE_URL must be a valid URL'),
