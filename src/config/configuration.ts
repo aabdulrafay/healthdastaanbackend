@@ -7,6 +7,7 @@ export default registerAs('app', () => ({
   appVersion: process.env.APP_VERSION || '1.0.0',
   database: {
     url: process.env.DATABASE_URL,
+    directUrl: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,
   },
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET,
@@ -22,13 +23,24 @@ export default registerAs('app', () => ({
     throttleTtl: parseInt(process.env.THROTTLE_TTL || '60', 10),
     throttleLimit: parseInt(process.env.THROTTLE_LIMIT || '100', 10),
   },
+  storage: {
+    endpoint: process.env.S3_ENDPOINT || process.env.MINIO_ENDPOINT || 'localhost',
+    region: process.env.S3_REGION || 'auto',
+    bucketName: process.env.S3_BUCKET_NAME || process.env.MINIO_BUCKET_NAME || 'healthdastaan-docs',
+    accessKeyId: process.env.S3_ACCESS_KEY_ID || process.env.MINIO_ROOT_USER || '',
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || process.env.MINIO_ROOT_PASSWORD || '',
+    useSsl:
+      process.env.S3_USE_SSL === 'true' ||
+      process.env.MINIO_USE_SSL === 'true' ||
+      !process.env.MINIO_ENDPOINT,
+  },
   minio: {
-    endpoint: process.env.MINIO_ENDPOINT || 'localhost',
+    endpoint: process.env.MINIO_ENDPOINT || process.env.S3_ENDPOINT || 'localhost',
     port: parseInt(process.env.MINIO_PORT || '9000', 10),
-    rootUser: process.env.MINIO_ROOT_USER,
-    rootPassword: process.env.MINIO_ROOT_PASSWORD,
-    bucketName: process.env.MINIO_BUCKET_NAME || 'healthdastaan-docs',
-    useSsl: process.env.MINIO_USE_SSL === 'true',
+    rootUser: process.env.MINIO_ROOT_USER || process.env.S3_ACCESS_KEY_ID,
+    rootPassword: process.env.MINIO_ROOT_PASSWORD || process.env.S3_SECRET_ACCESS_KEY,
+    bucketName: process.env.MINIO_BUCKET_NAME || process.env.S3_BUCKET_NAME || 'healthdastaan-docs',
+    useSsl: process.env.MINIO_USE_SSL === 'true' || process.env.S3_USE_SSL === 'true',
   },
   aiService: {
     url: process.env.AI_SERVICE_URL || 'http://localhost:8000',
