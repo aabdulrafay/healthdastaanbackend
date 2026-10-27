@@ -2,9 +2,9 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [main, develop, 'chore/**', 'feat/**', 'fix/**']
+    branches: [main, develop, rafay, 'chore/**', 'feat/**', 'fix/**']
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, rafay]
 
 jobs:
   backend-checks:
@@ -31,6 +31,7 @@ jobs:
       PORT: 3000
       DATABASE_URL: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
       DATABASE_URL_UNPOOLED: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
+      DATABASE_URL_APP: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
       JWT_ACCESS_SECRET: dev_jwt_access_secret_change_in_production_min_32_chars
       JWT_ACCESS_EXPIRATION: 15m
       JWT_REFRESH_SECRET: dev_jwt_refresh_secret_change_in_production_min_32_chars
@@ -39,12 +40,12 @@ jobs:
       CORS_ALLOWED_ORIGINS: http://localhost:3000
       THROTTLE_TTL: 60
       THROTTLE_LIMIT: 100
-      MINIO_ENDPOINT: localhost
-      MINIO_PORT: 9000
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-      MINIO_BUCKET_NAME: healthdastaan-docs
-      MINIO_USE_SSL: false
+      S3_ENDPOINT: https://dummy-account.r2.cloudflarestorage.com
+      S3_REGION: auto
+      S3_BUCKET_NAME: healthdastaan-docs
+      S3_ACCESS_KEY_ID: dummy_cloudflare_r2_access_key
+      S3_SECRET_ACCESS_KEY: dummy_cloudflare_r2_secret_key
+      S3_USE_SSL: true
       AI_SERVICE_URL: http://localhost:8000
       LLM_MODEL: llama3.2
       EMBEDDING_MODEL: nomic-embed-text
