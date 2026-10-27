@@ -22,6 +22,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "db:seed": "ts-node prisma/seed.ts",
+    "prisma:seed": "ts-node prisma/seed.ts",
     "db:generate": "prisma generate"
   },
   "dependencies": {
@@ -89,5 +90,8 @@
     "moduleNameMapper": {
       "^src/(.*)$": "<rootDir>/$1"
     }
+  },
+  "prisma": {
+    "seed": "ts-node prisma/seed.ts"
   }
 }

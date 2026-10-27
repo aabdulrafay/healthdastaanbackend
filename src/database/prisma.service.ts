@@ -1,17 +1,44 @@
 import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
+import { DbContext } from './db-context';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function validateUuid(id: string, fieldName: string): void {
+  if (!UUID_REGEX.test(id)) {
+    throw new Error(`Invalid UUID format for ${fieldName}: "${id}"`);
+  }
+}
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
 
+  constructor() {
+    const appUrl = process.env.DATABASE_URL_APP;
+    super({
+      datasources: appUrl
+        ? {
+            db: {
+              url: appUrl,
+            },
+          }
+        : undefined,
+    });
+  }
+
   async onModuleInit() {
+    if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL_APP) {
+      this.logger.warn(
+        'Running in production without DATABASE_URL_APP. Row-Level Security may be bypassed if database owner role is used.',
+      );
+    }
+
     try {
       await this.$connect();
       this.logger.log('Database connected successfully');
     } catch (error) {
       this.logger.error('Failed to connect to PostgreSQL database on startup', error);
-      // Let app handle or fail according to startup policy
     }
   }
 
@@ -28,5 +55,45 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       this.logger.error('Database health check query failed', error);
       return false;
     }
+  }
+
+  /**
+   * Execute operations within an interactive transaction scoped to a DbContext.
+   * Parameterizes and sets transaction-local session variables for PostgreSQL RLS policies.
+   */
+  async withContext<T>(
+    ctx: DbContext,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    if (ctx.userId) validateUuid(ctx.userId, 'userId');
+    if (ctx.organizationId) validateUuid(ctx.organizationId, 'organizationId');
+    if (ctx.patientId) validateUuid(ctx.patientId, 'patientId');
+    if (ctx.authorizedPatientIds && ctx.authorizedPatientIds.length > 0) {
+      for (const authId of ctx.authorizedPatientIds) {
+        validateUuid(authId, 'authorizedPatientId');
+      }
+    }
+
+    return this.$transaction(async (tx) => {
+      if (ctx.userId) {
+        await tx.$executeRaw`SELECT set_config('app.user_id', ${ctx.userId}, true)`;
+      }
+      if (ctx.organizationId) {
+        await tx.$executeRaw`SELECT set_config('app.current_org_id', ${ctx.organizationId}, true)`;
+      }
+      if (ctx.patientId) {
+        await tx.$executeRaw`SELECT set_config('app.current_patient_id', ${ctx.patientId}, true)`;
+      }
+      if (ctx.authorizedPatientIds && ctx.authorizedPatientIds.length > 0) {
+        const joined = ctx.authorizedPatientIds.join(',');
+        await tx.$executeRaw`SELECT set_config('app.authorized_patient_ids', ${joined}, true)`;
+      }
+      if (ctx.identityCorrection !== undefined) {
+        const flag = ctx.identityCorrection ? 'true' : 'false';
+        await tx.$executeRaw`SELECT set_config('app.identity_correction', ${flag}, true)`;
+      }
+
+      return await fn(tx);
+    });
   }
 }

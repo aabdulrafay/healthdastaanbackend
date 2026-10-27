@@ -70,3 +70,76 @@ This document tracks all foundational architecture and engineering decisions for
 - **Context**: AI recommendation and secure hashing require `vector` (pgvector) and `pgcrypto`.
 - **Decision**: Initial migration exclusively enables `vector` and `pgcrypto`. All future patient data tables must include `organization_id` and `patient_id` composite keys.
 - **Consequences**: Clean separation between database capability bootstrapping and domain schema definition.
+
+---
+
+## ADR-008: System Organization for Patient-Entered Data
+- **Status**: Accepted
+- **Context**: Multi-tenant clinical tables require `organization_id` for tenant scoping and RLS isolation. Patient self-reported data (such as direct mobile app mood entries, symptom logs, lifestyle tracking, and patient medication statements) is not created within a physical healthcare facility or clinic.
+- **Decision**: Created a reserved singleton system organization (`00000000-0000-4000-8000-000000000001`, "HealthDastaan Patient Self-Reported", `type_code = 'system'`, `is_system = true`). All patient-entered rows populate `organization_id` with this system UUID.
+- **Consequences**: Preserves universal `organization_id NOT NULL` constraints across clinical and mental health tables, prevents nullable foreign keys, and satisfies tenant-based RLS queries uniformly.
+
+---
+
+## ADR-009: Patients as a Global Master Identity Table
+- **Status**: Accepted
+- **Context**: In healthcare ecosystems, a single patient may seek care at multiple hospitals, labs, and clinics, each assigning separate local Medical Record Numbers (MRNs). Storing patients scoped per organization causes severe identity fragmentation and prevents lifelong longitudinal records.
+- **Decision**: Defined `patients` as a global master patient table without an `organization_id` column. Hospital-specific patient linkages and MRNs are stored in `patient_identifiers` with source `organization_id`. `patients.user_id` is nullable to allow hospital creation of records prior to mobile app onboarding.
+- **Consequences**: Enables cross-institutional health record aggregation under a single master PHR identity while respecting multi-tenant boundaries via foreign identifiers and consent grants.
+
+---
+
+## ADR-010: Addition of Six Supporting Schema Tables
+- **Status**: Accepted
+- **Context**: Architecture Document v2.0 omitted specific implementation tables required for production-grade security, authentication token rotation, identity deduplication, credential verification, and mobile push notifications.
+- **Decision**: Added 6 new tables:
+  1. `refresh_tokens`: Secure token family rotation (`family_id`, `replaced_by_id`, `token_hash`) for stolen token reuse detection.
+  2. `verification_codes`: Hashed OTP/verification tokens for email/SMS activation and password reset.
+  3. `identity_review_tasks`: Explicit workflow tracking for duplicate patient identity matching, review, and resolution.
+  4. `organization_members`: Role-based membership linking users to organizations with staff roles (`owner`, `admin`, `staff`).
+  5. `practitioner_credentials`: Document audit and review storage for PMDC/licensing credentials stored on Cloudflare R2.
+  6. `device_tokens`: Push notification registration tokens for FCM/APNS across Android, iOS, and Web.
+- **Consequences**: Brings total schema table count to 42 without leaving functional gaps for subsequent modules.
+
+---
+
+## ADR-011: Vector Embedding Dimension Fixed to 384
+- **Status**: Accepted
+- **Context**: The AI service utilizes lightweight transformer models (`all-MiniLM-L6-v2` or BGE-small) for semantic similarity, RAG knowledge chunk retrieval, and patient condition embedding.
+- **Decision**: Pinned vector dimension in `knowledge_chunks.embedding` and `patient_embeddings.embedding` to `vector(384)` with HNSW cosine distance indexes (`vector_cosine_ops`).
+- **Consequences**: Optimal inference speed and minimal memory footprint on free/low-resource infrastructure while delivering high semantic retrieval accuracy for Urdu/English clinical summaries.
+
+---
+
+## ADR-012: Session-Variable Row-Level Security with Dedicated NOBYPASSRLS Role
+- **Status**: Accepted
+- **Context**: PostgreSQL RLS is required to enforce multi-tenant isolation. However, database owner roles (such as Neon's `neondb_owner`) have `BYPASSRLS` privileges by default, silently ignoring all security policies.
+- **Decision**:
+  1. Implemented transaction-local session variables (`set_config('app.org_id', ..., true)`, `app.patient_id`, `app.authorized_patient_ids`, `app.identity_correction`) evaluated by STABLE SQL helper functions.
+  2. Created a dedicated application role `healthdastaan_app` with `NOBYPASSRLS` and `NOSUPERUSER` privileges.
+  3. Enforced and forced RLS across all 23 patient/clinical tables, defaulting to fail-closed behavior when context variables are unset.
+- **Consequences**: Guaranteed isolation at the database engine level, immune to ORM filtering bugs or developer omissions.
+
+---
+
+## ADR-013: Cloudflare R2 Object Storage for Document Storage Keys
+- **Status**: Accepted
+- **Context**: Architecture v2.0 referenced MinIO. Production deployment utilizes Cloudflare R2 S3-compatible storage for zero egress fees and high reliability.
+- **Decision**: In `document_references` and `practitioner_credentials`, the column `file_key` exclusively stores the Cloudflare R2 object key (e.g., `documents/{patient_id}/{uuid}.pdf`), never full presigned URLs or raw binaries.
+- **Consequences**: Decouples database state from storage CDN endpoints, supports rotating signed URLs, and reduces storage overhead in Postgres.
+
+---
+
+## ADR-014: Append-Only Triggers for Audit Log and Merge History
+- **Status**: Accepted
+- **Context**: Regulatory compliance and forensic auditability require that access logs (`audit_log`) and patient identity merge histories (`patient_merge_history`) can never be modified or erased, even by administrators or application bugs.
+- **Decision**: Added PostgreSQL triggers raising PL/pgSQL exceptions on `BEFORE UPDATE OR DELETE` on both tables, and omitted `updated_at` timestamps from their schema definitions.
+- **Consequences**: Tamper-proof historical integrity guaranteed at the relational engine level.
+
+---
+
+## ADR-015: Omission of Raw AI Chat Transcripts
+- **Status**: Accepted
+- **Context**: Storing raw unencrypted conversational chat logs between patients and the mental health chatbot poses immense privacy, legal, and compliance risks.
+- **Decision**: Designed `ai_conversations` to store only structured extracted insights (`signals Json`), a clinician-safe abstract (`summary String?`), `crisis_flag Boolean`, and `language String?`. Raw verbatim chat transcripts are not stored in any column.
+- **Consequences**: Minimizes blast radius of data exposure while preserving clinical utility and AI recommendation inputs.
