@@ -8,6 +8,7 @@ export default registerAs('app', () => ({
   database: {
     url: process.env.DATABASE_URL,
     directUrl: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,
+    appUrl: process.env.DATABASE_URL_APP,
   },
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET,
