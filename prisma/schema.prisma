@@ -13,7 +13,1492 @@ generator client {
   previewFeatures = ["postgresqlExtensions"]
 }
 
-// NOTE: No business/domain tables are defined in initial setup.
-// All future models will use UUID primary keys (@id @default(uuid())),
-// include organization_id + patient_id scoping on patient data,
-// and enforce database-level row-level security.
+// ============================================================================
+// ENUMS (Section 4)
+// ============================================================================
+
+enum UserRole {
+  patient
+  practitioner
+  org_staff
+  admin
+}
+
+enum UserStatus {
+  pending_verification
+  active
+  suspended
+  locked
+}
+
+enum OrganizationStatus {
+  pending
+  verified
+  suspended
+}
+
+enum MemberStatus {
+  invited
+  active
+  suspended
+}
+
+enum OrgStaffRole {
+  owner
+  admin
+  staff
+}
+
+enum Gender {
+  male
+  female
+  other
+  unknown
+}
+
+enum IdentifierType {
+  cnic_hash
+  passport
+  phone
+  hospital_mrn
+  fhir_id
+  other
+}
+
+enum VerifiedStatus {
+  verified
+  unverified
+}
+
+enum MergeAction {
+  merge
+  undo
+  move
+}
+
+enum IdentityReviewStatus {
+  open
+  confirmed_same
+  confirmed_different
+  dismissed
+}
+
+enum PractitionerCategory {
+  psychiatrist
+  clinical_psychologist
+  counselling_psychologist
+  psychotherapist
+  counselor
+  psychiatric_nurse
+  psychiatric_social_worker
+  school_counselor
+  child_adolescent_specialist
+  couples_family_therapist
+  addiction_counselor
+  occupational_therapist
+  general_physician
+  peer_support_worker
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum ApiClientStatus {
+  active
+  revoked
+}
+
+enum VerificationChannel {
+  email
+  phone
+}
+
+enum VerificationPurpose {
+  verify_account
+  reset_password
+}
+
+enum ServiceMode {
+  online
+  in_person
+  both
+}
+
+enum EncounterStatus {
+  planned
+  in_progress
+  finished
+  cancelled
+  entered_in_error
+}
+
+enum EncounterClass {
+  ambulatory
+  virtual
+  emergency
+  inpatient
+}
+
+enum ObservationStatus {
+  registered
+  preliminary
+  final
+  amended
+  cancelled
+  entered_in_error
+}
+
+enum ConditionClinicalStatus {
+  active
+  recurrence
+  relapse
+  inactive
+  remission
+  resolved
+}
+
+enum ConditionVerificationStatus {
+  unconfirmed
+  provisional
+  differential
+  confirmed
+  refuted
+  entered_in_error
+}
+
+enum MedicationRequestStatus {
+  active
+  on_hold
+  cancelled
+  completed
+  entered_in_error
+  stopped
+  draft
+  unknown
+}
+
+enum MedicationStatementStatus {
+  active
+  completed
+  entered_in_error
+  intended
+  stopped
+  on_hold
+  not_taken
+  unknown
+}
+
+enum InformationSource {
+  patient
+  practitioner
+  other
+}
+
+enum AllergyClinicalStatus {
+  active
+  inactive
+  resolved
+}
+
+enum AllergySeverity {
+  mild
+  moderate
+  severe
+}
+
+enum DocumentType {
+  lab_report
+  prescription
+  imaging
+  discharge_summary
+  other
+}
+
+enum DocumentStatus {
+  current
+  superseded
+  entered_in_error
+}
+
+enum ConsentGranteeType {
+  organization
+  practitioner
+}
+
+enum ConsentDataType {
+  all
+  demographics
+  vitals
+  labs
+  conditions
+  medications
+  allergies
+  documents
+  encounters
+  mental_health
+  ai_signals
+}
+
+enum ConsentPurpose {
+  treatment
+  care_coordination
+  ai_recommendation
+  emergency_access
+}
+
+enum ConsentStatus {
+  active
+  withdrawn
+  expired
+}
+
+enum AuditOutcome {
+  granted
+  denied
+  success
+  failure
+}
+
+enum ActorType {
+  user
+  api_client
+}
+
+enum AppointmentStatus {
+  proposed
+  pending
+  booked
+  arrived
+  fulfilled
+  cancelled
+  noshow
+  entered_in_error
+}
+
+enum AppointmentType {
+  online
+  in_person
+}
+
+enum RecommendationType {
+  expert
+  self_help
+  exercise
+}
+
+enum RecommendationStatus {
+  proposed
+  shown
+  accepted
+  dismissed
+  superseded
+}
+
+enum CarePlanStatus {
+  draft
+  active
+  on_hold
+  completed
+  revoked
+}
+
+enum GoalStatus {
+  proposed
+  active
+  completed
+  cancelled
+}
+
+enum ImmunizationStatus {
+  completed
+  entered_in_error
+  not_done
+}
+
+enum ProcedureStatus {
+  in_progress
+  completed
+  not_done
+  entered_in_error
+}
+
+enum ExtractionStatus {
+  pending
+  confirmed
+  discarded
+}
+
+enum ReminderType {
+  medication
+  appointment
+  custom
+}
+
+enum ReminderStatus {
+  active
+  paused
+  done
+}
+
+enum DevicePlatform {
+  android
+  ios
+  web
+}
+
+// ============================================================================
+// 5.1 ACCOUNTS, IDENTITY AND AUTHENTICATION (13 Tables, [P1])
+// ============================================================================
+
+model User {
+  id                 String     @id @default(uuid()) @map("id") @db.Uuid
+  role               UserRole   @map("role")
+  email              String?    @unique @map("email")
+  phone              String?    @unique @map("phone")
+  passwordHash       String     @map("password_hash")
+  status             UserStatus @default(pending_verification) @map("status")
+  locale             String     @default("en") @map("locale")
+  timezone           String     @default("Asia/Karachi") @map("timezone")
+  emailVerifiedAt    DateTime?  @map("email_verified_at") @db.Timestamptz(6)
+  phoneVerifiedAt    DateTime?  @map("phone_verified_at") @db.Timestamptz(6)
+  failedLoginCount   Int        @default(0) @map("failed_login_count")
+  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz(6)
+  mfaEnabled         Boolean    @default(false) @map("mfa_enabled")
+  mfaSecretEncrypted String?    @map("mfa_secret_encrypted")
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  patient                 Patient?
+  practitioner            Practitioner?
+  refreshTokens           RefreshToken[]
+  verificationCodes       VerificationCode[]
+  organizationMembers     OrganizationMember[]
+  deviceTokens            DeviceToken[]
+  patientMergeHistories   PatientMergeHistory[]    @relation("MergeDoneByUser")
+  identityReviewsResolved IdentityReviewTask[]     @relation("IdentityReviewResolver")
+  practitionersVerified   Practitioner[]           @relation("PractitionerVerifier")
+  credentialsReviewed     PractitionerCredential[] @relation("CredentialReviewer")
+  observationsRecorded    Observation[]            @relation("ObservationRecorder")
+  conditionsRecorded      Condition[]              @relation("ConditionRecorder")
+  documentsUploaded       DocumentReference[]      @relation("DocumentUploader")
+  extractionsResolved     ExtractionQueue[]        @relation("ExtractionResolver")
+  auditLogs               AuditLog[]               @relation("AuditActorUser")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @map("id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  userAgent    String?   @map("user_agent")
+  ipAddress    String?   @map("ip_address")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy RefreshToken?  @relation("TokenReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces   RefreshToken[] @relation("TokenReplacement")
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@index([replacedById])
+  @@map("refresh_tokens")
+}
+
+model VerificationCode {
+  id         String              @id @default(uuid()) @map("id") @db.Uuid
+  userId     String              @map("user_id") @db.Uuid
+  channel    VerificationChannel @map("channel")
+  purpose    VerificationPurpose @map("purpose")
+  codeHash   String              @map("code_hash")
+  attempts   Int                 @default(0) @map("attempts")
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?           @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+  @@index([userId])
+  @@map("verification_codes")
+}
+
+model Patient {
+  id                      String    @id @default(uuid()) @map("id") @db.Uuid
+  userId                  String?   @unique @map("user_id") @db.Uuid
+  givenName               String    @map("given_name")
+  familyName              String    @map("family_name")
+  dob                     DateTime? @map("dob") @db.Date
+  gender                  Gender    @default(unknown) @map("gender")
+  bloodType               String?   @map("blood_type")
+  createdByOrganizationId String?   @map("created_by_organization_id") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user                  User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdByOrganization Organization? @relation("PatientCreatedByOrg", fields: [createdByOrganizationId], references: [id], onDelete: Restrict)
+
+  identifiers                PatientIdentifier[]
+  mergeHistoriesAsPrimary    PatientMergeHistory[] @relation("MergePrimaryPatient")
+  mergeHistoriesAsOther      PatientMergeHistory[] @relation("MergeOtherPatient")
+  identityReviewsAsPrimary   IdentityReviewTask[]  @relation("ReviewPrimaryPatient")
+  identityReviewsAsCandidate IdentityReviewTask[]  @relation("ReviewCandidatePatient")
+
+  encounters             Encounter[]
+  observations           Observation[]
+  conditions             Condition[]
+  medicationRequests     MedicationRequest[]
+  medicationStatements   MedicationStatement[]
+  allergyIntolerances    AllergyIntolerance[]
+  documentReferences     DocumentReference[]
+  consents               Consent[]
+  auditLogs              AuditLog[]
+  fhirResources          FhirResource[]
+  appointments           Appointment[]
+  moodEntries            MoodEntry[]
+  assessments            Assessment[]
+  aiConversations        AiConversation[]
+  carePlans              CarePlan[]
+  recommendations        Recommendation[]
+  recommendationFeedback RecommendationFeedback[]
+  patientEmbeddings      PatientEmbedding[]
+  immunizations          Immunization[]
+  procedures             Procedure[]
+  extractionQueue        ExtractionQueue[]
+  ratings                Rating[]
+  reminders              Reminder[]
+  lifestyleLogs          LifestyleLog[]
+
+  @@index([createdByOrganizationId])
+  @@map("patients")
+}
+
+model PatientIdentifier {
+  id             String         @id @default(uuid()) @map("id") @db.Uuid
+  patientId      String         @map("patient_id") @db.Uuid
+  organizationId String?        @map("organization_id") @db.Uuid
+  idType         IdentifierType @map("id_type")
+  system         String         @map("system")
+  value          String         @map("value")
+  verifiedStatus VerifiedStatus @default(unverified) @map("verified_status")
+  verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  patient      Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([patientId, idType, system, value])
+  @@index([idType, value])
+  @@index([patientId])
+  @@index([organizationId])
+  @@map("patient_identifiers")
+}
+
+model PatientMergeHistory {
+  id             String      @id @default(uuid()) @map("id") @db.Uuid
+  patientId      String      @map("patient_id") @db.Uuid
+  otherPatientId String?     @map("other_patient_id") @db.Uuid
+  action         MergeAction @map("action")
+  recordRef      String?     @map("record_ref")
+  doneByUserId   String      @map("done_by_user_id") @db.Uuid
+  reason         String      @map("reason")
+  snapshot       Json?       @map("snapshot") @db.JsonB
+  doneAt         DateTime    @default(now()) @map("done_at") @db.Timestamptz(6)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations (append-only: no updatedAt)
+  patient      Patient  @relation("MergePrimaryPatient", fields: [patientId], references: [id], onDelete: Restrict)
+  otherPatient Patient? @relation("MergeOtherPatient", fields: [otherPatientId], references: [id], onDelete: Restrict)
+  doneByUser   User     @relation("MergeDoneByUser", fields: [doneByUserId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([otherPatientId])
+  @@index([doneByUserId])
+  @@map("patient_merge_history")
+}
+
+model IdentityReviewTask {
+  id                 String               @id @default(uuid()) @map("id") @db.Uuid
+  patientId          String               @map("patient_id") @db.Uuid
+  candidatePatientId String               @map("candidate_patient_id") @db.Uuid
+  organizationId     String?              @map("organization_id") @db.Uuid
+  matchScore         Decimal?             @map("match_score") @db.Decimal(5, 2)
+  matchReason        String               @map("match_reason")
+  status             IdentityReviewStatus @default(open) @map("status")
+  resolvedByUserId   String?              @map("resolved_by_user_id") @db.Uuid
+  resolvedAt         DateTime?            @map("resolved_at") @db.Timestamptz(6)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  patient          Patient       @relation("ReviewPrimaryPatient", fields: [patientId], references: [id], onDelete: Restrict)
+  candidatePatient Patient       @relation("ReviewCandidatePatient", fields: [candidatePatientId], references: [id], onDelete: Restrict)
+  organization     Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  resolvedByUser   User?         @relation("IdentityReviewResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([candidatePatientId])
+  @@index([organizationId])
+  @@index([resolvedByUserId])
+  @@map("identity_review_tasks")
+}
+
+model Organization {
+  id                   String             @id @default(uuid()) @map("id") @db.Uuid
+  name                 String             @map("name")
+  typeCode             String             @map("type_code")
+  parentOrganizationId String?            @map("parent_organization_id") @db.Uuid
+  status               OrganizationStatus @default(pending) @map("status")
+  isSystem             Boolean            @default(false) @map("is_system")
+  isIndividual         Boolean            @default(false) @map("is_individual")
+  registrationNumber   String?            @map("registration_number")
+  contactEmail         String?            @map("contact_email")
+  contactPhone         String?            @map("contact_phone")
+  city                 String?            @map("city")
+  country              String             @default("PK") @map("country")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  parentOrganization  Organization?        @relation("OrgHierarchy", fields: [parentOrganizationId], references: [id], onDelete: Restrict)
+  childOrganizations  Organization[]       @relation("OrgHierarchy")
+  patientsCreated     Patient[]            @relation("PatientCreatedByOrg")
+  patientIdentifiers  PatientIdentifier[]
+  identityReviewTasks IdentityReviewTask[]
+  members             OrganizationMember[]
+  apiClients          ApiClient[]
+  practitionerRoles   PractitionerRole[]
+
+  encounters             Encounter[]
+  observations           Observation[]
+  conditions             Condition[]
+  medicationRequests     MedicationRequest[]
+  medicationStatements   MedicationStatement[]
+  allergyIntolerances    AllergyIntolerance[]
+  documentReferences     DocumentReference[]
+  auditLogs              AuditLog[]
+  fhirResources          FhirResource[]
+  availabilitySlots      AvailabilitySlot[]
+  appointments           Appointment[]
+  moodEntries            MoodEntry[]
+  assessments            Assessment[]
+  aiConversations        AiConversation[]
+  carePlans              CarePlan[]
+  recommendations        Recommendation[]
+  recommendationFeedback RecommendationFeedback[]
+  patientEmbeddings      PatientEmbedding[]
+  immunizations          Immunization[]
+  procedures             Procedure[]
+  extractionQueue        ExtractionQueue[]
+  ratings                Rating[]
+  reminders              Reminder[]
+  lifestyleLogs          LifestyleLog[]
+
+  @@index([parentOrganizationId])
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid()) @map("id") @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  staffRole      OrgStaffRole @map("staff_role")
+  status         MemberStatus @default(invited) @map("status")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, organizationId])
+  @@index([userId])
+  @@index([organizationId])
+  @@map("organization_members")
+}
+
+model ApiClient {
+  id             String          @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  name           String          @map("name")
+  clientId       String          @unique @map("client_id")
+  secretHash     String          @map("secret_hash")
+  scopes         String[]        @map("scopes")
+  status         ApiClientStatus @default(active) @map("status")
+  lastUsedAt     DateTime?       @map("last_used_at") @db.Timestamptz(6)
+  revokedAt      DateTime?       @map("revoked_at") @db.Timestamptz(6)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  auditLogs    AuditLog[]   @relation("AuditActorApiClient")
+
+  @@index([organizationId])
+  @@map("api_clients")
+}
+
+model Practitioner {
+  id                    String               @id @default(uuid()) @map("id") @db.Uuid
+  userId                String               @unique @map("user_id") @db.Uuid
+  givenName             String               @map("given_name")
+  familyName            String               @map("family_name")
+  gender                Gender               @default(unknown) @map("gender")
+  registrationNumber    String               @map("registration_number")
+  registrationAuthority String?              @map("registration_authority")
+  category              PractitionerCategory @map("category")
+  qualification         String?              @map("qualification")
+  bio                   String?              @map("bio")
+  verificationStatus    ApprovalStatus       @default(pending) @map("verification_status")
+  verifiedByUserId      String?              @map("verified_by_user_id") @db.Uuid
+  verifiedAt            DateTime?            @map("verified_at") @db.Timestamptz(6)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user           User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  verifiedByUser User?                    @relation("PractitionerVerifier", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+  credentials    PractitionerCredential[]
+  roles          PractitionerRole[]
+
+  @@index([registrationNumber])
+  @@index([verifiedByUserId])
+  @@map("practitioners")
+}
+
+model PractitionerCredential {
+  id               String         @id @default(uuid()) @map("id") @db.Uuid
+  practitionerId   String         @map("practitioner_id") @db.Uuid
+  docType          String         @map("doc_type")
+  fileKey          String         @map("file_key")
+  fileName         String         @map("file_name")
+  contentType      String         @map("content_type")
+  sizeBytes        Int            @map("size_bytes")
+  status           ApprovalStatus @default(pending) @map("status")
+  reviewedByUserId String?        @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt       DateTime?      @map("reviewed_at") @db.Timestamptz(6)
+  rejectReason     String?        @map("reject_reason")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  practitioner   Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Restrict)
+  reviewedByUser User?        @relation("CredentialReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([practitionerId])
+  @@index([reviewedByUserId])
+  @@map("practitioner_credentials")
+}
+
+model PractitionerRole {
+  id             String      @id @default(uuid()) @map("id") @db.Uuid
+  practitionerId String      @map("practitioner_id") @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  specialtyCode  String      @map("specialty_code")
+  languages      String[]    @map("languages")
+  serviceMode    ServiceMode @default(both) @map("service_mode")
+  feeAmount      Decimal?    @map("fee_amount") @db.Decimal(10, 2)
+  feeCurrency    String      @default("PKR") @map("fee_currency")
+  isActive       Boolean     @default(true) @map("is_active")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  practitioner       Practitioner        @relation(fields: [practitionerId], references: [id], onDelete: Restrict)
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  encounters         Encounter[]
+  medicationRequests MedicationRequest[]
+  availabilitySlots  AvailabilitySlot[]
+  appointments       Appointment[]
+  carePlans          CarePlan[]
+  recommendations    Recommendation[]
+  ratings            Rating[]
+
+  @@unique([practitionerId, organizationId, specialtyCode])
+  @@index([practitionerId])
+  @@index([organizationId])
+  @@map("practitioner_roles")
+}
+
+// ============================================================================
+// 5.2 CLINICAL (7 Tables, [P1], all [ORG] and [PAT], fhirId & sourceSystem)
+// ============================================================================
+
+model Encounter {
+  id                 String          @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String          @map("organization_id") @db.Uuid
+  patientId          String          @map("patient_id") @db.Uuid
+  fhirId             String?         @map("fhir_id")
+  sourceSystem       String?         @map("source_system")
+  appointmentId      String?         @map("appointment_id") @db.Uuid
+  practitionerRoleId String?         @map("practitioner_role_id") @db.Uuid
+  status             EncounterStatus @map("status")
+  encounterClass     EncounterClass  @default(ambulatory) @map("encounter_class")
+  reason             String?         @map("reason")
+  periodStart        DateTime        @map("period_start") @db.Timestamptz(6)
+  periodEnd          DateTime?       @map("period_end") @db.Timestamptz(6)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment      Appointment?      @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  practitionerRole PractitionerRole? @relation(fields: [practitionerRoleId], references: [id], onDelete: Restrict)
+
+  observations       Observation[]
+  conditions         Condition[]
+  medicationRequests MedicationRequest[]
+  documentReferences DocumentReference[]
+  immunizations      Immunization[]
+  procedures         Procedure[]
+
+  @@index([patientId, periodStart(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([appointmentId])
+  @@index([practitionerRoleId])
+  @@map("encounters")
+}
+
+model Observation {
+  id               String            @id @default(uuid()) @map("id") @db.Uuid
+  organizationId   String            @map("organization_id") @db.Uuid
+  patientId        String            @map("patient_id") @db.Uuid
+  fhirId           String?           @map("fhir_id")
+  sourceSystem     String?           @map("source_system")
+  encounterId      String?           @map("encounter_id") @db.Uuid
+  status           ObservationStatus @default(final) @map("status")
+  category         String            @map("category")
+  code             String            @map("code")
+  codeDisplay      String?           @map("code_display")
+  valueNumeric     Decimal?          @map("value_numeric") @db.Decimal(14, 4)
+  valueString      String?           @map("value_string")
+  unit             String?           @map("unit")
+  components       Json?             @map("components") @db.JsonB
+  referenceLow     Decimal?          @map("reference_low") @db.Decimal(14, 4)
+  referenceHigh    Decimal?          @map("reference_high") @db.Decimal(14, 4)
+  effectiveTime    DateTime          @map("effective_time") @db.Timestamptz(6)
+  recordedByUserId String?           @map("recorded_by_user_id") @db.Uuid
+  isActive         Boolean           @default(true) @map("is_active")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  encounter      Encounter?   @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  recordedByUser User?        @relation("ObservationRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, effectiveTime(sort: Desc)])
+  @@index([patientId, code, effectiveTime(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([encounterId])
+  @@index([recordedByUserId])
+  @@map("observations")
+}
+
+model Condition {
+  id                 String                      @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String                      @map("organization_id") @db.Uuid
+  patientId          String                      @map("patient_id") @db.Uuid
+  fhirId             String?                     @map("fhir_id")
+  sourceSystem       String?                     @map("source_system")
+  encounterId        String?                     @map("encounter_id") @db.Uuid
+  code               String                      @map("code")
+  codeDisplay        String?                     @map("code_display")
+  clinicalStatus     ConditionClinicalStatus     @map("clinical_status")
+  verificationStatus ConditionVerificationStatus @default(confirmed) @map("verification_status")
+  onsetDate          DateTime?                   @map("onset_date") @db.Date
+  abatementDate      DateTime?                   @map("abatement_date") @db.Date
+  recordedByUserId   String?                     @map("recorded_by_user_id") @db.Uuid
+  createdAt          DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  encounter      Encounter?   @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  recordedByUser User?        @relation("ConditionRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, onsetDate(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([encounterId])
+  @@index([recordedByUserId])
+  @@map("conditions")
+}
+
+model MedicationRequest {
+  id              String                  @id @default(uuid()) @map("id") @db.Uuid
+  organizationId  String                  @map("organization_id") @db.Uuid
+  patientId       String                  @map("patient_id") @db.Uuid
+  fhirId          String?                 @map("fhir_id")
+  sourceSystem    String?                 @map("source_system")
+  encounterId     String?                 @map("encounter_id") @db.Uuid
+  requesterRoleId String?                 @map("requester_role_id") @db.Uuid
+  requesterName   String?                 @map("requester_name")
+  code            String                  @map("code")
+  codeDisplay     String                  @map("code_display")
+  dosageText      String?                 @map("dosage_text")
+  status          MedicationRequestStatus @map("status")
+  authoredOn      DateTime                @map("authored_on") @db.Timestamptz(6)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization  Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient       Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  encounter     Encounter?        @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  requesterRole PractitionerRole? @relation(fields: [requesterRoleId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, authoredOn(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([encounterId])
+  @@index([requesterRoleId])
+  @@map("medication_requests")
+}
+
+model MedicationStatement {
+  id                String                    @id @default(uuid()) @map("id") @db.Uuid
+  organizationId    String                    @map("organization_id") @db.Uuid
+  patientId         String                    @map("patient_id") @db.Uuid
+  fhirId            String?                   @map("fhir_id")
+  sourceSystem      String?                   @map("source_system")
+  code              String                    @map("code")
+  codeDisplay       String                    @map("code_display")
+  dosageText        String?                   @map("dosage_text")
+  status            MedicationStatementStatus @map("status")
+  informationSource InformationSource         @default(patient) @map("information_source")
+  effectiveStart    DateTime?                 @map("effective_start") @db.Timestamptz(6)
+  effectiveEnd      DateTime?                 @map("effective_end") @db.Timestamptz(6)
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, effectiveStart(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@map("medication_statements")
+}
+
+model AllergyIntolerance {
+  id               String                @id @default(uuid()) @map("id") @db.Uuid
+  organizationId   String                @map("organization_id") @db.Uuid
+  patientId        String                @map("patient_id") @db.Uuid
+  fhirId           String?               @map("fhir_id")
+  sourceSystem     String?               @map("source_system")
+  substanceCode    String                @map("substance_code")
+  substanceDisplay String                @map("substance_display")
+  reaction         String?               @map("reaction")
+  severity         AllergySeverity?      @map("severity")
+  clinicalStatus   AllergyClinicalStatus @default(active) @map("clinical_status")
+  recordedDate     DateTime              @map("recorded_date") @db.Timestamptz(6)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, recordedDate(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@map("allergy_intolerances")
+}
+
+model DocumentReference {
+  id               String         @id @default(uuid()) @map("id") @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  patientId        String         @map("patient_id") @db.Uuid
+  fhirId           String?        @map("fhir_id")
+  sourceSystem     String?        @map("source_system")
+  encounterId      String?        @map("encounter_id") @db.Uuid
+  docType          DocumentType   @map("doc_type")
+  status           DocumentStatus @default(current) @map("status")
+  fileKey          String         @map("file_key")
+  fileName         String         @map("file_name")
+  contentType      String         @map("content_type")
+  sizeBytes        Int            @map("size_bytes")
+  checksumSha256   String?        @map("checksum_sha256")
+  description      String?        @map("description")
+  uploadedByUserId String         @map("uploaded_by_user_id") @db.Uuid
+  uploadedAt       DateTime       @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  encounter        Encounter?        @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+  uploadedByUser   User              @relation("DocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  extractionQueues ExtractionQueue[]
+
+  @@index([patientId, uploadedAt(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([encounterId])
+  @@index([uploadedByUserId])
+  @@map("document_references")
+}
+
+// ============================================================================
+// 5.3 ACCESS, AUDIT, FHIR STORE, API SAFETY (4 Tables, [P1])
+// ============================================================================
+
+model Consent {
+  id              String             @id @default(uuid()) @map("id") @db.Uuid
+  patientId       String             @map("patient_id") @db.Uuid
+  granteeType     ConsentGranteeType @map("grantee_type")
+  granteeId       String             @map("grantee_id") @db.Uuid
+  dataType        ConsentDataType    @map("data_type")
+  purpose         ConsentPurpose     @map("purpose")
+  status          ConsentStatus      @default(active) @map("status")
+  periodStart     DateTime           @default(now()) @map("period_start") @db.Timestamptz(6)
+  periodEnd       DateTime           @map("period_end") @db.Timestamptz(6)
+  grantedAt       DateTime           @default(now()) @map("granted_at") @db.Timestamptz(6)
+  withdrawnAt     DateTime?          @map("withdrawn_at") @db.Timestamptz(6)
+  withdrawnReason String?            @map("withdrawn_reason")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  patient           Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  patientEmbeddings PatientEmbedding[]
+
+  @@index([patientId, granteeType, granteeId, status])
+  @@index([status, periodEnd])
+  @@index([patientId])
+  @@map("consents")
+}
+
+model AuditLog {
+  id               String       @id @default(uuid()) @map("id") @db.Uuid
+  actorType        ActorType?   @map("actor_type")
+  actorUserId      String?      @map("actor_user_id") @db.Uuid
+  actorApiClientId String?      @map("actor_api_client_id") @db.Uuid
+  patientId        String?      @map("patient_id") @db.Uuid
+  organizationId   String?      @map("organization_id") @db.Uuid
+  actionCode       String       @map("action_code")
+  resourceType     String?      @map("resource_type")
+  resourceId       String?      @map("resource_id")
+  outcome          AuditOutcome @map("outcome")
+  ipAddress        String?      @map("ip_address")
+  userAgent        String?      @map("user_agent")
+  requestId        String?      @map("request_id")
+  metadata         Json?        @map("metadata") @db.JsonB
+  recordedAt       DateTime     @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // Relations (append-only: no updatedAt)
+  actorUser      User?         @relation("AuditActorUser", fields: [actorUserId], references: [id], onDelete: Restrict)
+  actorApiClient ApiClient?    @relation("AuditActorApiClient", fields: [actorApiClientId], references: [id], onDelete: Restrict)
+  patient        Patient?      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, recordedAt(sort: Desc)])
+  @@index([actorUserId, recordedAt(sort: Desc)])
+  @@index([actionCode, recordedAt(sort: Desc)])
+  @@index([organizationId, recordedAt(sort: Desc)])
+  @@index([actorApiClientId])
+  @@map("audit_log")
+}
+
+model FhirResource {
+  id             String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  resourceType   String   @map("resource_type")
+  resourceId     String   @map("resource_id")
+  versionId      Int      @default(1) @map("version_id")
+  patientId      String?  @map("patient_id") @db.Uuid
+  json           Json     @map("json") @db.JsonB
+  isDeleted      Boolean  @default(false) @map("is_deleted")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient?     @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@unique([resourceType, resourceId, versionId])
+  @@index([patientId, resourceType])
+  @@index([organizationId, resourceType])
+  @@index([organizationId])
+  @@index([patientId])
+  @@map("fhir_resources")
+}
+
+model IdempotencyKey {
+  id           String    @id @default(uuid()) @map("id") @db.Uuid
+  actorType    ActorType @map("actor_type")
+  actorId      String    @map("actor_id") @db.Uuid
+  requestKey   String    @map("request_key")
+  requestHash  String?   @map("request_hash")
+  statusCode   Int?      @map("status_code")
+  responseRef  String?   @map("response_ref")
+  responseBody Json?     @map("response_body") @db.JsonB
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([actorType, actorId, requestKey])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+// ============================================================================
+// 5.4 BOOKING (2 Tables, [P1])
+// ============================================================================
+
+model AvailabilitySlot {
+  id                 String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  practitionerRoleId String   @map("practitioner_role_id") @db.Uuid
+  startTime          DateTime @map("start_time") @db.Timestamptz(6)
+  endTime            DateTime @map("end_time") @db.Timestamptz(6)
+  isBooked           Boolean  @default(false) @map("is_booked")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  practitionerRole PractitionerRole @relation(fields: [practitionerRoleId], references: [id], onDelete: Restrict)
+  appointments     Appointment[]
+
+  @@unique([practitionerRoleId, startTime])
+  @@index([startTime, isBooked])
+  @@index([organizationId])
+  @@index([practitionerRoleId])
+  @@map("availability_slots")
+}
+
+model Appointment {
+  id                 String            @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String            @map("organization_id") @db.Uuid
+  patientId          String            @map("patient_id") @db.Uuid
+  practitionerRoleId String            @map("practitioner_role_id") @db.Uuid
+  slotId             String?           @map("slot_id") @db.Uuid
+  status             AppointmentStatus @map("status")
+  appointmentType    AppointmentType   @map("appointment_type")
+  reason             String?           @map("reason")
+  startTime          DateTime          @map("start_time") @db.Timestamptz(6)
+  endTime            DateTime          @map("end_time") @db.Timestamptz(6)
+  jitsiLink          String?           @map("jitsi_link")
+  sourceSystem       String?           @map("source_system")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  practitionerRole PractitionerRole  @relation(fields: [practitionerRoleId], references: [id], onDelete: Restrict)
+  slot             AvailabilitySlot? @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  encounters       Encounter[]
+  rating           Rating?
+
+  @@index([patientId, startTime(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([practitionerRoleId])
+  @@index([slotId])
+  @@map("appointments")
+}
+
+// ============================================================================
+// 5.5 MENTAL HEALTH (5 Tables, [P2], all [ORG][PAT])
+// ============================================================================
+
+model MoodEntry {
+  id             String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  patientId      String   @map("patient_id") @db.Uuid
+  mood           Int      @map("mood")
+  energy         Int?     @map("energy")
+  note           String?  @map("note")
+  entryTime      DateTime @map("entry_time") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, entryTime(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@map("mood_entries")
+}
+
+model Assessment {
+  id                   String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId       String   @map("organization_id") @db.Uuid
+  patientId            String   @map("patient_id") @db.Uuid
+  questionnaireCode    String   @map("questionnaire_code")
+  questionnaireVersion String   @map("questionnaire_version")
+  score                Int      @map("score")
+  severityBand         String?  @map("severity_band")
+  answers              Json     @map("answers") @db.JsonB
+  crisisFlag           Boolean  @default(false) @map("crisis_flag")
+  completedAt          DateTime @map("completed_at") @db.Timestamptz(6)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, completedAt(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@map("assessments")
+}
+
+model AiConversation {
+  id             String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  patientId      String   @map("patient_id") @db.Uuid
+  signals        Json     @map("signals") @db.JsonB
+  summary        String?  @map("summary")
+  crisisFlag     Boolean  @default(false) @map("crisis_flag")
+  language       String?  @map("language")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@map("ai_conversations")
+}
+
+model CarePlan {
+  id                 String         @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String         @map("organization_id") @db.Uuid
+  patientId          String         @map("patient_id") @db.Uuid
+  practitionerRoleId String?        @map("practitioner_role_id") @db.Uuid
+  title              String         @map("title")
+  description        String?        @map("description")
+  status             CarePlanStatus @default(draft) @map("status")
+  periodStart        DateTime?      @map("period_start") @db.Timestamptz(6)
+  periodEnd          DateTime?      @map("period_end") @db.Timestamptz(6)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  practitionerRole PractitionerRole? @relation(fields: [practitionerRoleId], references: [id], onDelete: Restrict)
+  goals            Goal[]
+
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([practitionerRoleId])
+  @@map("care_plans")
+}
+
+model Goal {
+  id           String     @id @default(uuid()) @map("id") @db.Uuid
+  carePlanId   String     @map("care_plan_id") @db.Uuid
+  description  String     @map("description")
+  status       GoalStatus @default(proposed) @map("status")
+  targetDate   DateTime?  @map("target_date") @db.Date
+  progressNote String?    @map("progress_note")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  carePlan CarePlan @relation(fields: [carePlanId], references: [id], onDelete: Cascade)
+
+  @@index([carePlanId])
+  @@map("goals")
+}
+
+// ============================================================================
+// 5.6 RECOMMENDER (4 Tables, [P2])
+// ============================================================================
+
+model Recommendation {
+  id                 String               @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String               @map("organization_id") @db.Uuid
+  patientId          String               @map("patient_id") @db.Uuid
+  practitionerRoleId String?              @map("practitioner_role_id") @db.Uuid
+  type               RecommendationType   @map("type")
+  reason             String               @map("reason")
+  status             RecommendationStatus @default(proposed) @map("status")
+  supersedesId       String?              @map("supersedes_id") @db.Uuid
+  knowledgeChunkIds  String[]             @map("knowledge_chunk_ids")
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization     Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient          Patient                  @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  practitionerRole PractitionerRole?        @relation(fields: [practitionerRoleId], references: [id], onDelete: Restrict)
+  supersedes       Recommendation?          @relation("RecommendationSuperseding", fields: [supersedesId], references: [id], onDelete: Restrict)
+  supersededBy     Recommendation[]         @relation("RecommendationSuperseding")
+  feedback         RecommendationFeedback[]
+
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([practitionerRoleId])
+  @@index([supersedesId])
+  @@map("recommendations")
+}
+
+model RecommendationFeedback {
+  id               String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  patientId        String   @map("patient_id") @db.Uuid
+  recommendationId String   @map("recommendation_id") @db.Uuid
+  fitScore         Int      @map("fit_score")
+  reason           String?  @map("reason")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient        Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recommendation Recommendation @relation(fields: [recommendationId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([organizationId])
+  @@index([recommendationId])
+  @@map("recommendation_feedback")
+}
+
+model KnowledgeChunk {
+  id         String                     @id @default(uuid()) @map("id") @db.Uuid
+  source     String                     @map("source")
+  sourceUrl  String?                    @map("source_url")
+  title      String?                    @map("title")
+  language   String                     @map("language")
+  chunkIndex Int                        @map("chunk_index")
+  version    String                     @map("version")
+  content    String                     @map("content")
+  embedding  Unsupported("vector(384)") @map("embedding")
+  createdAt  DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("knowledge_chunks")
+}
+
+model PatientEmbedding {
+  id             String                     @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String                     @map("organization_id") @db.Uuid
+  patientId      String                     @map("patient_id") @db.Uuid
+  sourceType     String                     @map("source_type")
+  sourceId       String?                    @map("source_id")
+  consentId      String?                    @map("consent_id") @db.Uuid
+  embedding      Unsupported("vector(384)") @map("embedding")
+  createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  consent      Consent?     @relation(fields: [consentId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([organizationId])
+  @@index([consentId])
+  @@map("patient_embeddings")
+}
+
+// ============================================================================
+// 5.7 P3 TABLES (7 Tables, [P3])
+// ============================================================================
+
+model Immunization {
+  id             String             @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  patientId      String             @map("patient_id") @db.Uuid
+  fhirId         String?            @map("fhir_id")
+  sourceSystem   String?            @map("source_system")
+  encounterId    String?            @map("encounter_id") @db.Uuid
+  vaccineCode    String             @map("vaccine_code")
+  vaccineDisplay String             @map("vaccine_display")
+  status         ImmunizationStatus @map("status")
+  occurrenceDate DateTime           @map("occurrence_date") @db.Date
+  lotNumber      String?            @map("lot_number")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  encounter    Encounter?   @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, occurrenceDate(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([encounterId])
+  @@map("immunizations")
+}
+
+model Procedure {
+  id             String          @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  patientId      String          @map("patient_id") @db.Uuid
+  fhirId         String?         @map("fhir_id")
+  sourceSystem   String?         @map("source_system")
+  encounterId    String?         @map("encounter_id") @db.Uuid
+  code           String          @map("code")
+  codeDisplay    String          @map("code_display")
+  status         ProcedureStatus @map("status")
+  performedStart DateTime?       @map("performed_start") @db.Timestamptz(6)
+  performedEnd   DateTime?       @map("performed_end") @db.Timestamptz(6)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  encounter    Encounter?   @relation(fields: [encounterId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, performedStart(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([encounterId])
+  @@map("procedures")
+}
+
+model ExtractionQueue {
+  id                  String           @id @default(uuid()) @map("id") @db.Uuid
+  organizationId      String           @map("organization_id") @db.Uuid
+  patientId           String           @map("patient_id") @db.Uuid
+  documentReferenceId String           @map("document_reference_id") @db.Uuid
+  rawResult           Json             @map("raw_result") @db.JsonB
+  status              ExtractionStatus @default(pending) @map("status")
+  resolvedByUserId    String?          @map("resolved_by_user_id") @db.Uuid
+  resolvedAt          DateTime?        @map("resolved_at") @db.Timestamptz(6)
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient           Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  documentReference DocumentReference @relation(fields: [documentReferenceId], references: [id], onDelete: Cascade)
+  resolvedByUser    User?             @relation("ExtractionResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, createdAt(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([documentReferenceId])
+  @@index([resolvedByUserId])
+  @@map("extraction_queue")
+}
+
+model Rating {
+  id                 String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  patientId          String   @map("patient_id") @db.Uuid
+  appointmentId      String   @unique @map("appointment_id") @db.Uuid
+  practitionerRoleId String   @map("practitioner_role_id") @db.Uuid
+  score              Int      @map("score")
+  comment            String?  @map("comment")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient          Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment      Appointment      @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  practitionerRole PractitionerRole @relation(fields: [practitionerRoleId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([organizationId])
+  @@index([practitionerRoleId])
+  @@map("ratings")
+}
+
+model Reminder {
+  id             String         @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  patientId      String         @map("patient_id") @db.Uuid
+  type           ReminderType   @map("type")
+  title          String         @map("title")
+  body           String?        @map("body")
+  sourceType     String?        @map("source_type")
+  sourceId       String?        @map("source_id")
+  scheduleRule   String?        @map("schedule_rule")
+  timezone       String         @default("Asia/Karachi") @map("timezone")
+  nextFireAt     DateTime?      @map("next_fire_at") @db.Timestamptz(6)
+  status         ReminderStatus @default(active) @map("status")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, nextFireAt])
+  @@index([organizationId])
+  @@index([patientId])
+  @@index([status, nextFireAt])
+  @@map("reminders")
+}
+
+model LifestyleLog {
+  id             String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  patientId      String   @map("patient_id") @db.Uuid
+  logDate        DateTime @map("log_date") @db.Date
+  type           String   @map("type")
+  value          Decimal  @map("value") @db.Decimal(10, 2)
+  unit           String   @map("unit")
+  note           String?  @map("note")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, logDate(sort: Desc)])
+  @@index([organizationId])
+  @@index([patientId])
+  @@map("lifestyle_log")
+}
+
+model DeviceToken {
+  id         String         @id @default(uuid()) @map("id") @db.Uuid
+  userId     String         @map("user_id") @db.Uuid
+  token      String         @unique @map("token")
+  platform   DevicePlatform @map("platform")
+  lastSeenAt DateTime       @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
