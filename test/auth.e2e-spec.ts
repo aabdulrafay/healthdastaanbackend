@@ -46,6 +46,7 @@ describe('Authentication Module (e2e)', () => {
     // Cleanup created test records
     try {
       if (patientUserId) {
+        await prisma.practitioner.deleteMany({ where: { userId: patientUserId } });
         await prisma.patientIdentifier.deleteMany({ where: { patient: { userId: patientUserId } } });
         await prisma.patient.deleteMany({ where: { userId: patientUserId } });
         await prisma.refreshToken.deleteMany({ where: { userId: patientUserId } });
@@ -75,6 +76,7 @@ describe('Authentication Module (e2e)', () => {
       email: patientEmail,
       phone: patientPhone,
       password: rawPassword,
+      nationality_code: 'PK',
       givenName: 'Ayesha',
       familyName: 'Siddiqui',
       dob: '1998-05-15',
@@ -89,6 +91,7 @@ describe('Authentication Module (e2e)', () => {
 
     expect(res.body).toHaveProperty('userId');
     expect(res.body).toHaveProperty('message');
+    expect(res.body.roles).toContain('patient');
     expect(res.body.email).toBe(patientEmail);
     expect(res.body.phone).toBe(patientPhone);
 
@@ -102,10 +105,12 @@ describe('Authentication Module (e2e)', () => {
 
     expect(userInDb).toBeDefined();
     expect(userInDb?.status).toBe('pending_verification');
+    expect(userInDb?.nationalityCode).toBe('PK');
     expect(userInDb?.role).toBe('patient');
     expect(userInDb?.patient?.givenName).toBe('Ayesha');
-    expect(userInDb?.patient?.identifiers.length).toBe(1);
-    expect(userInDb?.patient?.identifiers[0].idType).toBe('cnic_hash');
+    expect(userInDb?.patient?.identifiers.length).toBeGreaterThanOrEqual(1);
+    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'cnic_hash')).toBe(true);
+    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'phone')).toBe(true);
   });
 
   // ============================================================================
@@ -115,6 +120,8 @@ describe('Authentication Module (e2e)', () => {
     const payload = {
       email: practitionerEmail,
       password: rawPassword,
+      nationality_code: 'PK',
+      registrationCountry: 'PK',
       givenName: 'Dr. Tariq',
       familyName: 'Mahmood',
       gender: 'male',
@@ -132,6 +139,7 @@ describe('Authentication Module (e2e)', () => {
 
     expect(res.body).toHaveProperty('userId');
     expect(res.body).toHaveProperty('message');
+    expect(res.body.roles).toContain('practitioner');
 
     practitionerUserId = res.body.userId;
 
@@ -143,8 +151,10 @@ describe('Authentication Module (e2e)', () => {
 
     expect(docInDb).toBeDefined();
     expect(docInDb?.role).toBe('practitioner');
+    expect(docInDb?.nationalityCode).toBe('PK');
     expect(docInDb?.status).toBe('pending_verification');
     expect(docInDb?.practitioner?.registrationNumber).toBe(`PMDC-${testRunId}`);
+    expect(docInDb?.practitioner?.registrationCountry).toBe('PK');
     expect(docInDb?.practitioner?.verificationStatus).toBe('pending');
   });
 
@@ -165,9 +175,6 @@ describe('Authentication Module (e2e)', () => {
   // API 3: POST /v1/auth/verify-otp
   // ============================================================================
   it('3. POST /v1/auth/verify-otp -> should activate user account with valid code', async () => {
-    // Get the generated code hash from DB and find code by checking recent code
-    // In our AuthService, the OTP was logged, and stored in verification_codes
-    // Let's create an OTP with known code '654321' in DB to test the endpoint
     const crypto = await import('crypto');
     const testCode = '654321';
     const testCodeHash = crypto.createHash('sha256').update(testCode).digest('hex');
@@ -217,8 +224,9 @@ describe('Authentication Module (e2e)', () => {
     expect(res.body).toHaveProperty('refreshToken');
     expect(res.body).toHaveProperty('user');
     expect(res.body.user.id).toBe(patientUserId);
-    expect(res.body.user.role).toBe('patient');
-    expect(res.body.user.givenName).toBe('Ayesha');
+    expect(res.body.user.roles).toContain('patient');
+    expect(res.body.user.nationality_code).toBe('PK');
+    expect(res.body.user.fullName).toBe('Ayesha Siddiqui');
 
     accessToken = res.body.accessToken;
     refreshToken = res.body.refreshToken;
@@ -260,9 +268,9 @@ describe('Authentication Module (e2e)', () => {
 
     expect(res.body.id).toBe(patientUserId);
     expect(res.body.email).toBe(patientEmail);
-    expect(res.body.role).toBe('patient');
-    expect(res.body.givenName).toBe('Ayesha');
-    expect(res.body.familyName).toBe('Siddiqui');
+    expect(res.body.roles).toContain('patient');
+    expect(res.body.nationality_code).toBe('PK');
+    expect(res.body.fullName).toBe('Ayesha Siddiqui');
     expect(res.body.profileId).toBeDefined();
   });
 
@@ -375,7 +383,6 @@ describe('Authentication Module (e2e)', () => {
       .expect(200);
 
     // STOLEN TOKEN REUSE DETECTION TEST:
-    // Presenting the old (already revoked) token again must trigger reuse detection and 401
     await request(app.getHttpServer())
       .post('/v1/auth/refresh')
       .send({
@@ -383,8 +390,6 @@ describe('Authentication Module (e2e)', () => {
       })
       .expect(401);
 
-    // Update refreshToken for subsequent logout test
-    // Note: because reuse was detected, the whole family was revoked, so let's log in fresh for logout test
     const freshLogin = await request(app.getHttpServer())
       .post('/v1/auth/login')
       .send({
@@ -398,9 +403,43 @@ describe('Authentication Module (e2e)', () => {
   });
 
   // ============================================================================
-  // API 9: POST /v1/auth/logout
+  // Dual Role Test: Existing Patient registering as Practitioner
   // ============================================================================
-  it('9. POST /v1/auth/logout -> should revoke refresh token', async () => {
+  it('9. Dual Role: Existing active patient registers as practitioner -> should link practitioner role', async () => {
+    const payload = {
+      email: patientEmail,
+      password: newPassword,
+      nationality_code: 'PK',
+      registrationCountry: 'PK',
+      fullName: 'Dr. Ayesha Siddiqui',
+      registrationNumber: `PMDC-DUAL-${testRunId}`,
+      category: 'general_physician',
+    };
+
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/register/practitioner')
+      .send(payload)
+      .expect(201);
+
+    expect(res.body.userId).toBe(patientUserId);
+    expect(res.body.roles).toContain('patient');
+    expect(res.body.roles).toContain('practitioner');
+
+    // Verify in database: user has both patient and practitioner profiles!
+    const userInDb = await prisma.user.findUnique({
+      where: { id: patientUserId },
+      include: { patient: true, practitioner: true },
+    });
+
+    expect(userInDb?.patient).toBeDefined();
+    expect(userInDb?.practitioner).toBeDefined();
+    expect(userInDb?.practitioner?.registrationNumber).toBe(`PMDC-DUAL-${testRunId}`);
+  });
+
+  // ============================================================================
+  // API 10: POST /v1/auth/logout
+  // ============================================================================
+  it('10. POST /v1/auth/logout -> should revoke refresh token', async () => {
     const res = await request(app.getHttpServer())
       .post('/v1/auth/logout')
       .set('Authorization', `Bearer ${accessToken}`)

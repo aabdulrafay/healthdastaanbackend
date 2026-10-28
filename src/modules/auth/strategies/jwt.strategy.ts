@@ -6,7 +6,8 @@ import { AuthRepository } from '../auth.repository';
 
 export interface JwtPayload {
   sub: string;
-  role: string;
+  roles: string[];
+  role?: string;
   email?: string | null;
   phone?: string | null;
   iat?: number;
@@ -45,10 +46,24 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException(`Account is ${user.status}`);
     }
 
+    const roles: string[] = [];
+    if (user.patient) roles.push('patient');
+    if (user.practitioner) roles.push('practitioner');
+    if (roles.length === 0 && user.role) roles.push(user.role);
+
+    const fullName = user.patient
+      ? `${user.patient.givenName} ${user.patient.familyName}`.trim()
+      : user.practitioner
+        ? `${user.practitioner.givenName} ${user.practitioner.familyName}`.trim()
+        : null;
+
     return {
       id: user.id,
-      role: user.role,
+      roles,
+      role: roles[0] || user.role,
       status: user.status,
+      nationalityCode: user.nationalityCode || null,
+      fullName,
       email: user.email,
       phone: user.phone,
       patientId: user.patient?.id || null,
