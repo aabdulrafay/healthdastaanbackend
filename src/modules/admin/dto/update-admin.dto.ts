@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsArray, IsEnum, IsBoolean } from 'class-validator';
+import { IsOptional, IsString, IsArray, IsEnum, IsBoolean, MinLength, ArrayNotEmpty } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminRole } from '@prisma/client';
 
@@ -6,6 +6,7 @@ export class UpdateAdminDto {
   @ApiPropertyOptional({ example: 'Zainab Ahmed' })
   @IsOptional()
   @IsString()
+  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
   fullName?: string;
 
   @ApiPropertyOptional({
@@ -15,18 +16,19 @@ export class UpdateAdminDto {
     description: 'Updated admin roles / privileges',
   })
   @IsOptional()
-  @IsArray()
-  @IsEnum(AdminRole, { each: true })
+  @IsArray({ message: 'roles must be an array of admin roles' })
+  @ArrayNotEmpty({ message: 'roles array cannot be empty if provided' })
+  @IsEnum(AdminRole, { each: true, message: 'Invalid admin role in array' })
   roles?: AdminRole[];
 
   @ApiPropertyOptional({ example: false, description: 'Super Admin flag' })
   @IsOptional()
-  @IsBoolean()
+  @IsBoolean({ message: 'isSuperAdmin must be a boolean' })
   isSuperAdmin?: boolean;
 
   @ApiPropertyOptional({ example: 'Operations & Security' })
   @IsOptional()
   @IsString()
+  @MinLength(2, { message: 'department must be at least 2 characters long' })
   department?: string;
 }
-

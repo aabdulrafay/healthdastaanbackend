@@ -11,6 +11,7 @@ import {
   HttpStatus,
   UseGuards,
   HttpCode,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -67,7 +68,9 @@ export class AdminController {
   @ApiParam({ name: 'id', description: 'User UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'User details retrieved' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found' })
-  async getUserById(@Param('id') id: string) {
+  async getUserById(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.adminService.getUserById(id);
   }
 
@@ -78,7 +81,7 @@ export class AdminController {
   @ApiResponse({ status: HttpStatus.OK, description: 'User status successfully updated' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found' })
   async updateUserStatus(
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdateUserStatusDto,
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
@@ -98,7 +101,7 @@ export class AdminController {
   @ApiParam({ name: 'id', description: 'User UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'Tokens successfully revoked' })
   async revokeUserTokens(
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
@@ -145,7 +148,7 @@ export class AdminController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Admin profile updated' })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Cannot demote the last super admin' })
   async updateAdmin(
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdateAdminDto,
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
@@ -165,7 +168,7 @@ export class AdminController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Admin account removed' })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Cannot delete self or the last super admin' })
   async deleteAdmin(
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
@@ -220,4 +223,3 @@ export class AdminController {
     return this.adminService.listAuditLogs(query);
   }
 }
-
