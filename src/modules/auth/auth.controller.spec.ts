@@ -5,6 +5,8 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
 import { PrismaService } from 'src/database/prisma.service';
+import { FeatureFlagsGuard } from 'src/modules/feature-flags/feature-flags.guard';
+import { FeatureFlagsService } from 'src/modules/feature-flags/feature-flags.service';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -32,8 +34,18 @@ describe('AuthController', () => {
             get: jest.fn((key: string, defaultValue?: any) => defaultValue || 'mock_secret'),
           },
         },
+        {
+          provide: FeatureFlagsService,
+          useValue: {
+            isFeatureEnabled: jest.fn().mockResolvedValue(true),
+            getFlagDetails: jest.fn().mockResolvedValue({ isEnabled: true, disabledReason: null }),
+          },
+        },
       ],
-    }).compile();
+    })
+      .overrideGuard(FeatureFlagsGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<AuthController>(AuthController);
   });

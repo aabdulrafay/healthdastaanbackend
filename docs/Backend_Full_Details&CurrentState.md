@@ -270,16 +270,67 @@ Runs on merge to `main` or release tag (`v*`):
 ### ✅ Fully Implemented, Tested & Verified
 - Modular monolith scaffolding and strict 4-tier layer enforcement.
 - Complete 42-table Prisma schema with composite scoping, vector indexes, check constraints, and RLS.
-- 5 applied database migrations with Neon PostgreSQL connection pooling.
+- Database migrations with Neon PostgreSQL connection pooling.
 - Dual-role authentication system with dynamic role derivation (`patient`, `practitioner`, or both).
 - Nationality-based registration (ISO 3166-1 alpha-2, PK CNIC validation, HMAC-SHA256 hashing, passport support).
 - E.164 phone normalization and automatic phone identifier storage.
 - Intelligent missing role linking without account conflicts.
+- User Blocking & Suspension Mechanism (`active`, `pending`, `suspended`, `blocked`) with refresh token revocation.
+- Master Super Admin & Multi-Admin Privileged RBAC (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`).
+- Dynamic Feature Flags & API Control System (`system_feature_flags` table + `FeatureFlagsGuard` returning 503).
+- Append-Only Audit Logging writing to PostgreSQL `audit_log` with trigger protection.
+- Complete `/v1/admin/*` administrative management endpoints.
 - Token family rotation with stolen token replay protection.
 - Global exception filter, structured Pino logging, request ID tracing.
 - Interactive Swagger documentation at `/v1/docs`.
-- Complete unit and E2E test suites with 100% passing results.
+- Complete unit and E2E test suites with 100% passing results across all modules.
 - Automated CI and CD GitHub Actions workflows.
+
+---
+
+## 10. Admin, Feature Flags & User Control System Architecture
+
+### 10.1 User Blocking & Suspension
+- **Status Lifecycle**: `pending` $\rightarrow$ `active` $\leftrightarrow$ `suspended` / `blocked`.
+- **Administrative Fields**: `blockedReason`, `blockedAt`, `blockedBy` (FK $\rightarrow$ `User`).
+- **Token Invalidation**: Immediate revocation of all active refresh tokens for the blocked/suspended user.
+- **Login Defense**: Rejection at both `POST /v1/auth/login` and JWT verification stage with clear reason.
+
+### 10.2 Multi-Admin System & RBAC
+- **Admin Roles**:
+  - `super_admin`: Full system authority, administrative user CRUD, privilege assignment, safe-guarded against self-deletion or removing the last active super admin.
+  - `verification_admin`: Practitioner clinical license verification and approval.
+  - `support_admin`: User status management (block/suspend/activate), token revocation.
+  - `compliance_admin`: Access and export immutable audit logs.
+  - `api_control_admin`: Dynamic feature flag enabling/disabling.
+- **Admin Identity**: `admin_profiles` table linked 1:1 with `users`, carrying an array of `AdminRole` enums and `isSuperAdmin` boolean flag.
+
+### 10.3 Dynamic Feature Flags & API Interception
+- **Database Table**: `system_feature_flags` (`key`, `isEnabled`, `disabledReason`, `disabledBy`, `disabledAt`).
+- **In-Memory Cache**: Zero-latency lookup with automated fallback to database.
+- **Guard Interception**: `@RequireFeatureFlag('flag.key')` paired with `FeatureFlagsGuard` automatically returns `503 Service Unavailable` with maintenance reason.
+- **Core Controlled Flags**:
+  - `auth.register.patient`
+  - `auth.register.practitioner`
+  - `auth.login`
+  - `auth.forgot_password`
+  - `appointments.create`
+  - `phr.document_upload`
+
+### 10.4 Administrative Endpoints (`/v1/admin/*`)
+| Method | Route | Required Roles | Description |
+|---|---|---|---|
+| `GET` | `/v1/admin/users` | `super_admin`, `support_admin` | Paginated user directory with role and status search |
+| `GET` | `/v1/admin/users/:id` | `super_admin`, `support_admin` | Complete user profile, roles, and block history |
+| `PATCH` | `/v1/admin/users/:id/status` | `super_admin`, `support_admin` | Block, suspend, or re-activate user |
+| `POST` | `/v1/admin/users/:id/revoke-tokens` | `super_admin`, `support_admin` | Invalidate all active refresh tokens for user |
+| `GET` | `/v1/admin/admins` | `super_admin` | List all system administrators |
+| `POST` | `/v1/admin/admins` | `super_admin` | Create new privileged admin account |
+| `PATCH` | `/v1/admin/admins/:id` | `super_admin` | Update admin roles, privileges, or department |
+| `DELETE` | `/v1/admin/admins/:id` | `super_admin` | Delete admin account (with last super admin protection) |
+| `GET` | `/v1/admin/feature-flags` | `super_admin`, `api_control_admin` | List all system feature flags |
+| `PATCH` | `/v1/admin/feature-flags/:key` | `super_admin`, `api_control_admin` | Enable or disable feature flag / API |
+| `GET` | `/v1/admin/audit-logs` | `super_admin`, `compliance_admin` | Filter immutable audit logs |
 
 ### 📋 Next Planned Modules for Implementation
 1. **PHR Module (FHIR R4 CRUD)**:

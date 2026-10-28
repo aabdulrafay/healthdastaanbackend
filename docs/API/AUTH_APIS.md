@@ -34,6 +34,8 @@ Complete developer reference for all Authentication APIs in the HealthDastaan Ba
 | 8 | `POST` | `/v1/auth/refresh` | ❌ No | Rotate refresh token for a new access/refresh pair |
 | 9 | `POST` | `/v1/auth/logout` | ✅ Bearer | Invalidate refresh token and logout session |
 
+> **Administrative & Control APIs**: For administrative user management, account blocking/suspension, feature flags, and audit logs, refer to the dedicated **[Admin and API Control Guide](./ADMIN_AND_CONTROL_APIS.md)**.
+
 ---
 
 ## 3. Endpoints Reference
