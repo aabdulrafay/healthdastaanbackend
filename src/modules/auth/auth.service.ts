@@ -322,7 +322,7 @@ export class AuthService {
           await this.authRepository.updateUser(existingUser.id, { nationalityCode }, tx);
         }
 
-        await this.authRepository.createPractitioner(
+        const practitioner = await this.authRepository.createPractitioner(
           {
             userId: existingUser.id,
             givenName: names.givenName,
@@ -339,6 +339,44 @@ export class AuthService {
           },
           tx,
         );
+
+        // Automatic one-person organization for independent practitioner
+        if (tx?.organization?.create) {
+          const orgName = `Dr. ${names.givenName} ${names.familyName} Practice`;
+          const independentOrg = await tx.organization.create({
+            data: {
+              name: orgName,
+              typeCode: 'clinic',
+              status: 'verified',
+              isIndividual: true,
+              contactEmail: existingUser.email,
+              contactPhone: existingUser.phone,
+              country: regCountry,
+            },
+          });
+
+          if (tx?.organizationMember?.create) {
+            await tx.organizationMember.create({
+              data: {
+                userId: existingUser.id,
+                organizationId: independentOrg.id,
+                staffRole: 'owner',
+                status: 'active',
+              },
+            });
+          }
+
+          if (tx?.practitionerRole?.create && practitioner?.id) {
+            await tx.practitionerRole.create({
+              data: {
+                practitionerId: practitioner.id,
+                organizationId: independentOrg.id,
+                specialtyCode: dto.category || 'general_physician',
+                isActive: true,
+              },
+            });
+          }
+        }
 
         const { code, codeHash } = this.generateOtp();
         const channel: VerificationChannel = existingUser.email ? 'email' : 'phone';
@@ -388,7 +426,7 @@ export class AuthService {
         tx,
       );
 
-      await this.authRepository.createPractitioner(
+      const practitioner = await this.authRepository.createPractitioner(
         {
           userId: newUser.id,
           givenName: names.givenName,
@@ -405,6 +443,44 @@ export class AuthService {
         },
         tx,
       );
+
+      // Automatic one-person organization for independent practitioner
+      if (tx?.organization?.create) {
+        const orgName = `Dr. ${names.givenName} ${names.familyName} Practice`;
+        const independentOrg = await tx.organization.create({
+          data: {
+            name: orgName,
+            typeCode: 'clinic',
+            status: 'verified',
+            isIndividual: true,
+            contactEmail: normalizedEmail,
+            contactPhone: normalizedPhone,
+            country: regCountry,
+          },
+        });
+
+        if (tx?.organizationMember?.create) {
+          await tx.organizationMember.create({
+            data: {
+              userId: newUser.id,
+              organizationId: independentOrg.id,
+              staffRole: 'owner',
+              status: 'active',
+            },
+          });
+        }
+
+        if (tx?.practitionerRole?.create && practitioner?.id) {
+          await tx.practitionerRole.create({
+            data: {
+              practitionerId: practitioner.id,
+              organizationId: independentOrg.id,
+              specialtyCode: dto.category || 'general_physician',
+              isActive: true,
+            },
+          });
+        }
+      }
 
       const { code, codeHash } = this.generateOtp();
       const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
@@ -764,10 +840,24 @@ export class AuthService {
   // HELPER METHODS
   // ============================================================================
 
-  getUserRoles(user: { patient?: any | null; practitioner?: any | null; adminProfile?: any | null; role?: string }): string[] {
+  getUserRoles(user: {
+    patient?: any | null;
+    practitioner?: any | null;
+    adminProfile?: any | null;
+    organizationMembers?: any[] | null;
+    role?: string;
+  }): string[] {
     const roles: string[] = [];
     if (user.patient) roles.push('patient');
     if (user.practitioner) roles.push('practitioner');
+    if (user.organizationMembers && user.organizationMembers.length > 0) {
+      if (!roles.includes('org_staff')) roles.push('org_staff');
+      user.organizationMembers.forEach((m: any) => {
+        if (m.staffRole && !roles.includes(`org_${m.staffRole}`)) {
+          roles.push(`org_${m.staffRole}`);
+        }
+      });
+    }
     if (user.adminProfile) {
       roles.push('admin');
       if (user.adminProfile.isSuperAdmin && !roles.includes('super_admin')) {
@@ -943,6 +1033,14 @@ export class AuthService {
     const roles = this.getUserRoles(user);
     const fullName = this.getUserFullName(user);
 
+    const organizations = user.organizationMembers?.map((m) => ({
+      id: m.organization.id,
+      name: m.organization.name,
+      typeCode: m.organization.typeCode,
+      role: m.staffRole,
+      status: m.organization.status,
+    })) || [];
+
     return {
       id: user.id,
       roles,
@@ -957,6 +1055,7 @@ export class AuthService {
       profileId: user.patient?.id || user.practitioner?.id || user.adminProfile?.id || undefined,
       patientId: user.patient?.id || undefined,
       practitionerId: user.practitioner?.id || undefined,
+      organizations,
     };
   }
 }

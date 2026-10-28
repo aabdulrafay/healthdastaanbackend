@@ -124,6 +124,34 @@ This document contains the exact validation rules, regex patterns, field constra
 
 ---
 
+### 2.8 Organization Registration (`POST /v1/organizations/register`)
+
+| Field | Type | Required? | Rules & Constraints | Regex / Allowed Values | Backend Error Message |
+|---|---|---|---|---|---|
+| `name` | String | **Mandatory** | 2–255 characters. Legal name of organization. | - | `"Organization name must be at least 2 characters"` |
+| `type_code` | Enum | **Mandatory** | Facility category. | `hospital`, `clinic`, `laboratory`, `other` | `"type_code must be one of: hospital, clinic, laboratory, other"` |
+| `official_email` | String | **Mandatory** | Valid RFC 5322 email address. | Standard email regex | `"Official email must be a valid email address"` |
+| `phone` | String | **Mandatory** | E.164 phone or local PK number. | `/^(\+?[1-9]\d{7,14}\|03\d{9})$/` | `"Official phone must be in valid E.164 format (e.g. +92518463000)"` |
+| `address` | String | Optional | Max 500 characters. | - | `"Address must not exceed 500 characters"` |
+| `registration_number` | String | Optional | Max 100 characters. Regulatory operating license. | - | `"Registration number must not exceed 100 characters"` |
+| `admin_full_name` | String | **Mandatory** | 2–100 characters. Admin contact person name. | - | `"Admin full name must be at least 2 characters"` |
+| `admin_email` | String | **Mandatory** | Valid RFC 5322 email address for admin login. | Standard email regex | `"Admin email must be a valid email address"` |
+| `admin_phone` | String | Optional | Admin mobile number. | `/^(\+?[1-9]\d{7,14}\|03\d{9})$/` | `"Admin phone must be in valid E.164 format (e.g. +923001234567)"` |
+| `admin_password` | String | **Mandatory** | Strong password regex (8+ chars, uppercase, lowercase, digit, special symbol). | `STRONG_PASSWORD_REGEX` | `"Password must be at least 8 characters long and contain at least one uppercase letter..."` |
+| `nationality_code` | String | **Mandatory** | Exactly 2 uppercase letters. | `/^[A-Za-z]{2}$/` | `"Nationality code must be exactly 2 uppercase letters (e.g. PK)"` |
+
+---
+
+### 2.9 Create API Client (`POST /v1/organizations/me/api-clients`)
+
+| Field | Type | Required? | Rules & Constraints | Backend Error Message |
+|---|---|---|---|---|
+| `name` | String | **Mandatory** | 2–100 characters. Descriptive label for system client. | `"API client name must be at least 2 characters"` |
+| `scopes` | Array<String> | **Mandatory** | Non-empty array of OAuth2 scopes (e.g. `['fhir:read', 'fhir:write']`). | `"At least one scope must be provided"` |
+| `organizationId` | String | Optional | Valid UUIDv4. Required only if user manages multiple facilities. | `"organizationId must be a valid UUIDv4"` |
+
+---
+
 ## 3. Web Implementation: Next.js + Zod Schemas
 
 Copy and paste this file into your Next.js project at `src/lib/validations/auth.ts`:
@@ -267,6 +295,43 @@ export const resetPasswordSchema = z
   });
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
+// ---------------------------------------------------------------------------
+// 6. Organization Registration Schema (Hospitals & Clinics)
+// ---------------------------------------------------------------------------
+export const registerOrganizationSchema = z.object({
+  name: z.string().min(2, 'Organization name must be at least 2 characters').max(255),
+  type_code: z.enum(['hospital', 'clinic', 'laboratory', 'other'], {
+    errorMap: () => ({ message: 'Please select a valid facility type (hospital, clinic, laboratory, other)' }),
+  }),
+  official_email: z.string().email('Please enter a valid official email address'),
+  phone: z.string().regex(PHONE_REGEX, 'Please enter a valid official phone number'),
+  address: z.string().max(500).optional(),
+  registration_number: z.string().max(100).optional(),
+  admin_full_name: z.string().min(2, 'Admin full name must be at least 2 characters').max(100),
+  admin_email: z.string().email('Please enter a valid administrator email address'),
+  admin_phone: z.string().regex(PHONE_REGEX, 'Please enter a valid mobile number').optional().or(z.literal('')),
+  admin_password: z
+    .string()
+    .regex(
+      STRONG_PASSWORD_REGEX,
+      'Password must be at least 8 characters long and contain uppercase, lowercase, number, and special character'
+    ),
+  nationality_code: z.string().length(2, 'Nationality code must be exactly 2 letters (e.g. PK)').toUpperCase(),
+});
+
+export type RegisterOrganizationInput = z.infer<typeof registerOrganizationSchema>;
+
+// ---------------------------------------------------------------------------
+// 7. Create API Client Schema
+// ---------------------------------------------------------------------------
+export const createApiClientSchema = z.object({
+  name: z.string().min(2, 'API client name must be at least 2 characters').max(100),
+  scopes: z.array(z.string()).min(1, 'At least one scope must be provided'),
+  organizationId: z.string().uuid('Invalid organization UUID format').optional(),
+});
+
+export type CreateApiClientInput = z.infer<typeof createApiClientSchema>;
 ```
 
 ---

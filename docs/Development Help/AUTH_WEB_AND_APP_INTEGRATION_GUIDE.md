@@ -44,7 +44,16 @@ When a user logs in, the backend sends back **two tokens**:
     "fullName": "Fatima Khan",
     "email": "fatima.khan@example.com",
     "phone": "+923001234567",
-    "status": "active"
+    "status": "active",
+    "organizations": [
+      {
+        "id": "32f6a77c-f791-42a9-a357-71ed30b22ce4",
+        "name": "Shifa International Hospital",
+        "typeCode": "hospital",
+        "role": "owner",
+        "status": "verified"
+      }
+    ]
   }
 }
 ```

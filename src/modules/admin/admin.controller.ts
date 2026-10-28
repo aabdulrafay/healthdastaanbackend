@@ -30,6 +30,11 @@ import {
   UpdateFeatureFlagDto,
   ListAuditLogsQueryDto,
 } from './dto';
+import {
+  ListOrganizationsQueryDto,
+  UpdateOrganizationStatusDto,
+} from '../organizations/dto';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -40,7 +45,10 @@ import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-us
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly orgService: OrganizationsService,
+  ) {}
 
   private getClientIp(req: Request): string | undefined {
     const forwarded = req.headers['x-forwarded-for'];
@@ -221,5 +229,48 @@ export class AdminController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Audit log entries retrieved' })
   async listAuditLogs(@Query() query: ListAuditLogsQueryDto) {
     return this.adminService.listAuditLogs(query);
+  }
+
+  // ============================================================================
+  // Organization Review & Approval (super_admin, verification_admin)
+  // ============================================================================
+
+  @Get('organizations')
+  @Roles('super_admin', 'verification_admin')
+  @ApiOperation({ summary: 'List healthcare organizations with optional status filtering' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Organizations list retrieved' })
+  async listOrganizations(@Query() query: ListOrganizationsQueryDto) {
+    return this.orgService.listOrganizations(query);
+  }
+
+  @Get('organizations/:id')
+  @Roles('super_admin', 'verification_admin')
+  @ApiOperation({ summary: 'Retrieve full organization details including members and API clients' })
+  @ApiParam({ name: 'id', description: 'Organization UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Organization details retrieved' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Organization not found' })
+  async getOrganizationById(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.orgService.getOrganizationById(id);
+  }
+
+  @Patch('organizations/:id/status')
+  @Roles('super_admin', 'verification_admin')
+  @ApiOperation({ summary: 'Approve, reject, or suspend a healthcare organization' })
+  @ApiParam({ name: 'id', description: 'Organization UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Organization status updated' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Organization not found' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid status value' })
+  async updateOrganizationStatus(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateOrganizationStatusDto,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.updateOrganizationStatus(
+      id,
+      dto,
+      admin.id,
+      this.getClientIp(req),
+    );
   }
 }
