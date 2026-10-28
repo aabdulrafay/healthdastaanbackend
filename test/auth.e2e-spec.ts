@@ -69,6 +69,64 @@ describe('Authentication Module (e2e)', () => {
   });
 
   // ============================================================================
+  // Validation Tests for Registration
+  // ============================================================================
+  it('0a. POST /v1/auth/register/patient -> should reject weak password', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/register/patient')
+      .send({
+        email: 'valid.email@example.com',
+        fullName: 'Test User',
+        nationality_code: 'PK',
+        password: 'weak', // no uppercase, numbers, symbols, length < 8
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('Password must be at least 8 characters long');
+  });
+
+  it('0b. POST /v1/auth/register/patient -> should reject when neither email nor phone is provided', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/register/patient')
+      .send({
+        fullName: 'Test User',
+        nationality_code: 'PK',
+        password: rawPassword,
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('Either email or phone number must be provided');
+  });
+
+  it('0c. POST /v1/auth/register/patient -> should reject when neither fullName nor givenName is provided', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/register/patient')
+      .send({
+        email: 'noname@example.com',
+        nationality_code: 'PK',
+        password: rawPassword,
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('Either fullName or givenName must be provided');
+  });
+
+  it('0d. POST /v1/auth/register/patient -> should reject when acceptedTerms is false', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/register/patient')
+      .send({
+        email: 'declined@example.com',
+        fullName: 'Declined User',
+        nationality_code: 'PK',
+        password: rawPassword,
+        acceptedTerms: false,
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('Terms of Service');
+  });
+
+  // ============================================================================
   // API 1: POST /v1/auth/register/patient
   // ============================================================================
   it('1. POST /v1/auth/register/patient -> should register patient and dispatch OTP', async () => {

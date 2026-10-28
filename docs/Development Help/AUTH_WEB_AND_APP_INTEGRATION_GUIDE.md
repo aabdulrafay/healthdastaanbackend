@@ -573,3 +573,10 @@ When an administrative feature flag is disabled (e.g. `auth.forgot_password` or 
 }
 ```
 **Frontend Action**: Intercept `statusCode === 503` in your Axios / Dio error interceptor to display a friendly maintenance banner with the exact server-provided reason.
+
+---
+
+## 8. Frontend Form Validation Specification & Schemas
+
+For complete copy-paste ready **Zod validation schemas (Next.js)** and **Dart validators (Flutter)** matching all backend rules (strong passwords, E.164 phone formats, CNIC/Passport, DOB limits), refer to:
+👉 **[Web & Mobile Frontend Validation Specification](../Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**

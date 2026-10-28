@@ -332,6 +332,21 @@ Runs on merge to `main` or release tag (`v*`):
 | `PATCH` | `/v1/admin/feature-flags/:key` | `super_admin`, `api_control_admin` | Enable or disable feature flag / API |
 | `GET` | `/v1/admin/audit-logs` | `super_admin`, `compliance_admin` | Filter immutable audit logs |
 
+---
+
+## 11. Backend Validation Architecture & Frontend Specifications
+
+### 11.1 Custom Class-Validator Pipeline
+- **`@IsStrongPassword()`**: Enforces production-grade password complexity (min 8 characters, at least 1 uppercase letter, 1 lowercase letter, 1 digit, and 1 special symbol).
+- **`@RequireAtLeastOne(fields: string[])`**: Enforces cross-field presence (guarantees either `email` or `phone` is provided, and either `fullName` or `givenName` is provided).
+- **`@IsPastDate(maxYears?: number)`**: Validates ISO dates strictly in the past with realistic human lifespan bounds ($\le 125$ years).
+- **`ParseUUIDPipe({ version: '4' })`**: Enforced on all administrative URL `:id` parameters to prevent malformed queries from hitting database services.
+- **Conditional Field Enforcement (`@ValidateIf`)**: Requires `reason` (min 5 chars) when blocking/suspending an account or when disabling a feature flag.
+
+### 11.2 Frontend Specifications
+Complete validation matrix, field-by-field rules, and copy-paste ready **Next.js (Zod)** and **Flutter (Dart)** validation code is maintained at:
+👉 **[Frontend Validation Specification](./Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**
+
 ### 📋 Next Planned Modules for Implementation
 1. **PHR Module (FHIR R4 CRUD)**:
    - CRUD endpoints for Patient demographics and medical history.
