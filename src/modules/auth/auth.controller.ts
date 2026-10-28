@@ -16,6 +16,8 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { ClientCredentialsLoginDto } from '../organizations/dto';
 import {
   LoginDto,
   RegisterPatientDto,
@@ -38,7 +40,10 @@ import { FeatureFlagsGuard, RequireFeatureFlag } from 'src/modules/feature-flags
 @UseGuards(FeatureFlagsGuard)
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly orgService: OrganizationsService,
+  ) {}
 
   // ============================================================================
   // POST /v1/auth/register/patient
@@ -216,6 +221,30 @@ export class AuthController {
   })
   async logout(@Body() dto: RefreshTokenDto): Promise<MessageResponseDto> {
     return this.authService.logout(dto.refreshToken);
+  }
+
+  // ============================================================================
+  // POST /v1/auth/client-credentials
+  // ============================================================================
+  @Post('client-credentials')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'OAuth2 Client Credentials Grant for system-to-system integrations',
+    description: 'Exchange client_id and client_secret for a machine-to-machine access token with scopes',
+  })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Access token issued' })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid client credentials' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Organization is not active' })
+  async clientCredentialsLogin(
+    @Body() dto: ClientCredentialsLoginDto,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
+    return this.orgService.authenticateClientCredentials(
+      dto.clientId,
+      dto.clientSecret,
+      ip,
+    );
   }
 
   // ============================================================================

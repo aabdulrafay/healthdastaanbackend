@@ -33,7 +33,9 @@ Complete developer reference for all Authentication APIs in the HealthDastaan Ba
 | 7 | `POST` | `/v1/auth/reset-password` | ❌ No | Verify reset OTP & update password |
 | 8 | `POST` | `/v1/auth/refresh` | ❌ No | Rotate refresh token for a new access/refresh pair |
 | 9 | `POST` | `/v1/auth/logout` | ✅ Bearer | Invalidate refresh token and logout session |
+| 10 | `POST` | `/v1/auth/client-credentials` | ❌ No | OAuth2 Client Credentials grant for system-to-system integration |
 
+> **Hospital & Clinic APIs**: For healthcare organization onboarding, facility verification, and OAuth2 API clients, refer to the **[Hospital and Clinic APIs Guide](./HOSPITAL_AND_CLINIC_APIS.md)**.
 > **Administrative & Control APIs**: For administrative user management, account blocking/suspension, feature flags, and audit logs, refer to the dedicated **[Admin and API Control Guide](./ADMIN_AND_CONTROL_APIS.md)**.
 
 ---
