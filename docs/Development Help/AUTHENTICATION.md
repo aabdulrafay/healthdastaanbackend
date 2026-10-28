@@ -36,8 +36,12 @@ This document provides the complete technical specification of all database mode
 | `users` | `email` | `String` | Yes | Looked up (case-insensitive / lowercase) if identifier is email. |
 | `users` | `phone` | `String` | Yes | Looked up if identifier is phone number (E.164 format). |
 | `users` | `password_hash` | `String` | No | Compared against incoming plaintext password. |
-| `users` | `role` | `UserRole` enum | No | `patient`, `practitioner`, `org_staff`, `admin`. Injected into JWT claims. |
-| `users` | `status` | `UserStatus` enum | No | Must be `active`. If `pending_verification`, block and prompt for OTP. If `suspended` or `locked`, reject with 403. |
+| `users` | `nationality_code` | `String(2)` | Yes | ISO 3166-1 alpha-2 country code (e.g. `"PK"`, `"AE"`). |
+| `users` | `role` | `UserRole` enum | No | Base role (`patient`, `practitioner`, `org_staff`, `admin`). Dynamic multi-role array `roles: string[]` returns user's active profile capabilities. User facility memberships and staff roles are returned in `user.organizations: []`. |
+| `users` | `status` | `UserStatus` enum | No | Must be `active`. If `pending` or `pending_verification`, block and prompt for OTP. If `suspended` or `blocked`, reject with 403 Forbidden and return administrative `blockedReason`. |
+| `users` | `blocked_reason` | `String` | Yes | Administrative reason when an account is suspended or blocked. |
+| `users` | `blocked_at` | `Timestamptz` | Yes | Timestamp of when the account was blocked or suspended. |
+| `users` | `blocked_by` | `UUID` | Yes | Administrator ID who initiated the block or suspension action. |
 | `users` | `failed_login_count` | `Int` | No | Incremented on bad password. Reset to `0` on successful authentication. |
 | `users` | `locked_until` | `Timestamptz` | Yes | If `locked_until > NOW()`, reject request with `ACCOUNT_LOCKED`. |
 | `users` | `mfa_enabled` | `Boolean` | No | If `true`, return temporary session token requiring TOTP 2FA code. |
@@ -64,7 +68,15 @@ Upon successful password verification, a refresh token record is created:
 
 ---
 
-## 3. Signup Workflows & Column Attributes
+## 3. Signup Workflows, Dual Role Support & Column Attributes
+
+HealthDastaan supports **Dual Role Accounts**: a single `users` record can be linked simultaneously to a `patients` record and a `practitioners` record. If an existing user registers with their credentials for the second role, the system verifies their password and attaches the new profile rather than rejecting with conflict.
+
+Signup workflow:
+1. **Account Evaluation**: If new user, insert into `users`. If existing user with missing role, authenticate password and link role.
+2. **Profile Creation**: Insert into the role-specific profile table (`patients` or `practitioners`).
+3. **Identifier Creation**: E.164 phone and dynamic national ID (HMAC-SHA256 for `PK-CNIC` or `PASSPORT`).
+4. **Verification Code Dispatch**: Generate OTP in `verification_codes`.
 
 Signup is a two-step transaction:
 1. **Account Creation**: Insert into `users`.
@@ -79,6 +91,7 @@ Signup is a two-step transaction:
 | Column | Value / Rule |
 |---|---|
 | `role` | `'patient'` |
+| `nationality_code` | ISO 3166-1 alpha-2 code (e.g. `"PK"`, `"AE"`, `"US"`) |
 | `email` | Unique email (lowercase) |
 | `phone` | Unique mobile number (`+92...`) |
 | `password_hash` | Hash of incoming password |
@@ -130,6 +143,8 @@ Signup is a two-step transaction:
 | `category` | `PractitionerCategory` | No | Specialty: `psychiatrist`, `clinical_psychologist`, `general_physician`, etc. |
 | `qualification` | `String` | Yes | Degree qualifications (e.g., `"MBBS, FCPS"`). |
 | `bio` | `String` | Yes | Professional biography. |
+| `registration_country` | `String(2)` | Yes | ISO 3166-1 alpha-2 country of licensing (default `"PK"`). |
+| `verified` | `Boolean` | No | Direct verification flag (default `false`). |
 | `verification_status` | `ApprovalStatus` | No | `'pending'` (requires administrative credential review). |
 
 #### Step C: `practitioner_credentials` Table (License Upload)
@@ -313,11 +328,22 @@ export class VerifyOtpDto {
 
 ## 7. Summary Checklist for Implementation
 
-- [ ] Check `users.email` and `users.phone` uniqueness before insert.
-- [ ] Ensure at least one contact method (`email` or `phone`) is provided.
-- [ ] Hash password with `argon2` or `bcrypt` before storing in `users.password_hash`.
-- [ ] Check if `users.locked_until > NOW()` before validating password.
-- [ ] Increment `failed_login_count` on incorrect password; lock if `failed_login_count >= 5`.
-- [ ] Hash CNIC with `crypto.createHmac('sha256', CNIC_HMAC_SECRET)` before storing in `patient_identifiers`.
-- [ ] Create `refresh_tokens` record with random UUID `family_id` upon login.
-- [ ] Set `users.last_login_at = new Date()` upon login.
+- [x] Check `users.email` and `users.phone` uniqueness before insert.
+- [x] Ensure at least one contact method (`email` or `phone`) is provided.
+- [x] Hash password with `argon2` or `bcrypt` before storing in `users.password_hash`.
+- [x] Check if `users.locked_until > NOW()` before validating password.
+- [x] Increment `failed_login_count` on incorrect password; lock if `failed_login_count >= 5`.
+- [x] Reject login and JWT access if user status is `suspended` or `blocked` with explicit administrative reason.
+- [x] Automatically revoke all active refresh tokens upon account suspension or blocking.
+- [x] Multi-admin RBAC with `admin_profiles` supporting `super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, and `api_control_admin`.
+- [x] Dynamic feature flags (`system_feature_flags`) with in-memory caching and 503 guard interception.
+- [x] Hash CNIC with `crypto.createHmac('sha256', CNIC_HMAC_SECRET)` before storing in `patient_identifiers`.
+- [x] Create `refresh_tokens` record with random UUID `family_id` upon login.
+- [x] Set `users.last_login_at = new Date()` upon login.
+- [x] All security state transitions and admin actions audited to append-only `audit_log`.
+
+
+
+
+
+

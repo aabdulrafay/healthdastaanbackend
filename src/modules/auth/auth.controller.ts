@@ -16,6 +16,8 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
+import { OrganizationsService } from '../organizations/organizations.service';
+import { ClientCredentialsLoginDto } from '../organizations/dto';
 import {
   LoginDto,
   RegisterPatientDto,
@@ -32,16 +34,22 @@ import {
 } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { FeatureFlagsGuard, RequireFeatureFlag } from 'src/modules/feature-flags';
 
 @ApiTags('Auth')
+@UseGuards(FeatureFlagsGuard)
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly orgService: OrganizationsService,
+  ) {}
 
   // ============================================================================
   // POST /v1/auth/register/patient
   // ============================================================================
   @Post('register/patient')
+  @RequireFeatureFlag('auth.register.patient')
   @ApiOperation({ summary: 'Register a new patient account' })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -66,6 +74,7 @@ export class AuthController {
   // POST /v1/auth/register/practitioner
   // ============================================================================
   @Post('register/practitioner')
+  @RequireFeatureFlag('auth.register.practitioner')
   @ApiOperation({ summary: 'Register a new healthcare practitioner account' })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -90,6 +99,7 @@ export class AuthController {
   // POST /v1/auth/login
   // ============================================================================
   @Post('login')
+  @RequireFeatureFlag('auth.login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate user with email/phone and password (Web & Mobile)' })
   @ApiResponse({
@@ -137,6 +147,7 @@ export class AuthController {
   // POST /v1/auth/forgot-password
   // ============================================================================
   @Post('forgot-password')
+  @RequireFeatureFlag('auth.forgot_password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request a password reset OTP code' })
   @ApiResponse({
@@ -210,6 +221,30 @@ export class AuthController {
   })
   async logout(@Body() dto: RefreshTokenDto): Promise<MessageResponseDto> {
     return this.authService.logout(dto.refreshToken);
+  }
+
+  // ============================================================================
+  // POST /v1/auth/client-credentials
+  // ============================================================================
+  @Post('client-credentials')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'OAuth2 Client Credentials Grant for system-to-system integrations',
+    description: 'Exchange client_id and client_secret for a machine-to-machine access token with scopes',
+  })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Access token issued' })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid client credentials' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Organization is not active' })
+  async clientCredentialsLogin(
+    @Body() dto: ClientCredentialsLoginDto,
+    @Req() req: Request,
+  ) {
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
+    return this.orgService.authenticateClientCredentials(
+      dto.clientId,
+      dto.clientSecret,
+      ip,
+    );
   }
 
   // ============================================================================

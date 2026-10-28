@@ -33,6 +33,10 @@ Complete developer reference for all Authentication APIs in the HealthDastaan Ba
 | 7 | `POST` | `/v1/auth/reset-password` | ❌ No | Verify reset OTP & update password |
 | 8 | `POST` | `/v1/auth/refresh` | ❌ No | Rotate refresh token for a new access/refresh pair |
 | 9 | `POST` | `/v1/auth/logout` | ✅ Bearer | Invalidate refresh token and logout session |
+| 10 | `POST` | `/v1/auth/client-credentials` | ❌ No | OAuth2 Client Credentials grant for system-to-system integration |
+
+> **Hospital & Clinic APIs**: For healthcare organization onboarding, facility verification, and OAuth2 API clients, refer to the **[Hospital and Clinic APIs Guide](./HOSPITAL_AND_CLINIC_APIS.md)**.
+> **Administrative & Control APIs**: For administrative user management, account blocking/suspension, feature flags, and audit logs, refer to the dedicated **[Admin and API Control Guide](./ADMIN_AND_CONTROL_APIS.md)**.
 
 ---
 
@@ -42,7 +46,7 @@ Complete developer reference for all Authentication APIs in the HealthDastaan Ba
 
 ### 1. Register Patient
 
-Creates a new User account, Patient demographic profile, and optional CNIC record. Automatically generates a 6-digit activation OTP.
+Creates a new User account, Patient demographic profile, and national identifier record. If the account already exists with another role (e.g., Practitioner), it validates credentials and dynamically links the Patient profile. Automatically generates a 6-digit activation OTP.
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/register/patient`
@@ -56,33 +60,38 @@ Content-Type: application/json
 #### Request Body
 ```json
 {
+  "nationality_code": "PK",
+  "fullName": "Fatima Khan",
   "email": "fatima.khan@example.com",
   "phone": "+923001234567",
   "password": "SecurePassword123!",
-  "givenName": "Fatima",
-  "familyName": "Khan",
-  "dob": "1995-08-14",
+  "dateOfBirth": "1995-08-14",
   "gender": "female",
-  "cnic": "42101-1234567-1"
+  "nationalId": "42101-1234567-1",
+  "acceptedTerms": true
 }
 ```
 
 #### Field Specifications
 | Field | Type | Required | Description / Rules |
 |---|---|---|---|
+| `nationality_code` | String | **Yes** | ISO 3166-1 alpha-2 country code (e.g. `"PK"`, `"AE"`, `"US"`). |
+| `fullName` | String | Optional* | Full name (automatically split into `givenName` & `familyName`). *Either `fullName` or `givenName`+`familyName` required. |
+| `givenName` | String | Optional* | Patient first name. |
+| `familyName` | String | Optional* | Patient last name. |
 | `email` | String | Optional* | Valid email address. *At least one of `email` or `phone` is required. |
-| `phone` | String | Optional* | Pakistani phone number matching `^\+92[0-9]{10}$`. |
-| `password` | String | Yes | Minimum 8 characters. Hashed with bcrypt (12 rounds). |
-| `givenName` | String | Yes | Patient first name. |
-| `familyName` | String | Yes | Patient last name. |
-| `dob` | String | Optional | Date of birth in `YYYY-MM-DD` format. |
+| `phone` | String | Optional* | Phone number. Automatically normalized to E.164 and stored in `patient_identifiers` with `system: "PHONE"`. |
+| `password` | String | **Yes** | Minimum 8 characters. Hashed with bcrypt (12 rounds). |
+| `dateOfBirth` / `dob` | String | Optional | Date of birth in `YYYY-MM-DD` format. |
 | `gender` | String | Optional | Enum: `male`, `female`, `other`, `unknown` (default `unknown`). |
-| `cnic` | String | Optional | Pakistani CNIC matching `XXXXX-XXXXXXX-X`. Hashed with HMAC-SHA256 before storing. |
+| `nationalId` / `cnic` | String | Optional | If `nationality_code === "PK"`, validated as `/^\d{5}-?\d{7}-?\d{1}$/` and stored as HMAC-SHA256 with `system: "PK-CNIC"`. For other nationalities, stored with `system: "PASSPORT"`. |
+| `acceptedTerms` | Boolean | Optional | Terms & conditions acceptance flag. |
 
 #### Successful Response (`201 Created`)
 ```json
 {
   "userId": "92f7b889-cb6a-466f-b251-419b3a328c68",
+  "roles": ["patient"],
   "message": "Account created successfully. Please verify the 6-digit code sent to your email/phone.",
   "email": "fatima.khan@example.com",
   "phone": "+923001234567"
@@ -90,14 +99,15 @@ Content-Type: application/json
 ```
 
 #### Error Responses
-- `400 Bad Request`: Missing both email & phone, invalid CNIC format, or weak password.
-- `409 Conflict`: Email or phone already registered.
+- `400 Bad Request`: Missing both email & phone, invalid CNIC format (`/^\d{5}-?\d{7}-?\d{1}$/`), or missing required `nationality_code`.
+- `401 Unauthorized`: When linking to an existing account, provided password does not match.
+- `409 Conflict`: Account already registered as a patient.
 
 ---
 
 ### 2. Register Practitioner
 
-Registers a healthcare provider (doctor, psychologist, etc.). Sets initial `verification_status: 'pending'` for administrative license credential verification.
+Registers a healthcare provider (doctor, psychiatrist, etc.). Supports dual-role linking if the user already has a Patient account. Sets initial `verification_status: 'pending'` and `verified: false` for administrative credential verification.
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/register/practitioner`
@@ -106,38 +116,55 @@ Registers a healthcare provider (doctor, psychologist, etc.). Sets initial `veri
 #### Request Body
 ```json
 {
+  "nationality_code": "PK",
+  "registrationCountry": "PK",
+  "fullName": "Dr. Ali Raza",
   "email": "dr.ali@example.com",
   "phone": "+923007654321",
   "password": "SecureDoctor123!",
-  "givenName": "Ali",
-  "familyName": "Raza",
   "gender": "male",
   "registrationNumber": "12345-P",
   "registrationAuthority": "PMDC",
   "category": "psychiatrist",
   "qualification": "MBBS, FCPS (Psychiatry)",
-  "bio": "Consultant psychiatrist specializing in clinical mood disorders."
+  "bio": "Consultant psychiatrist specializing in clinical mood disorders.",
+  "acceptedTerms": true
 }
 ```
 
 #### Field Specifications
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `registrationNumber` | String | Yes | Council registration/license number (e.g. PMDC license). |
+| `nationality_code` | String | **Yes** | ISO 3166-1 alpha-2 country code (e.g. `"PK"`, `"AE"`). |
+| `registrationCountry` | String | Optional | 2-letter country code where license is registered (default: `"PK"`). |
+| `fullName` | String | Optional* | Practitioner full name (or `givenName` + `familyName`). |
+| `registrationNumber` | String | **Yes** | Council registration/license number (e.g. PMDC license). |
 | `registrationAuthority`| String | Optional | Licensing body (default: `"PMDC"`). |
-| `category` | String | Yes | Practitioner category enum: `psychiatrist`, `clinical_psychologist`, `counselling_psychologist`, `psychotherapist`, `counselor`, `psychiatric_nurse`, `psychiatric_social_worker`, `school_counselor`, `child_adolescent_specialist`, `couples_family_therapist`, `addiction_counselor`, `occupational_therapist`, `general_physician`, `peer_support_worker`. |
+| `category` | String | **Yes** | Practitioner category enum: `psychiatrist`, `clinical_psychologist`, `counselling_psychologist`, `psychotherapist`, `counselor`, `psychiatric_nurse`, `psychiatric_social_worker`, `school_counselor`, `child_adolescent_specialist`, `couples_family_therapist`, `addiction_counselor`, `occupational_therapist`, `general_physician`, `peer_support_worker`. |
 | `qualification` | String | Optional | Degrees and certifications. |
 | `bio` | String | Optional | Professional biography. |
+| `acceptedTerms` | Boolean | Optional | Terms & conditions acceptance flag. |
 
 #### Successful Response (`201 Created`)
 ```json
 {
   "userId": "d748f3e2-6d1a-4d45-985e-bc8e15467389",
+  "roles": ["practitioner"],
   "message": "Practitioner account created. Please verify your OTP. License credentials will be reviewed by admin.",
   "email": "dr.ali@example.com",
   "phone": "+923007654321"
 }
 ```
+
+> [!NOTE]
+> If an existing Patient registers as Practitioner with their existing password, the response returns:
+> ```json
+> {
+>   "userId": "d748f3e2-6d1a-4d45-985e-bc8e15467389",
+>   "roles": ["patient", "practitioner"],
+>   "message": "Practitioner account linked. Please verify your OTP. License credentials will be reviewed by admin."
+> }
+> ```
 
 ---
 
@@ -213,13 +240,12 @@ Authenticates user credentials. Returns JWT access token (15-min lifespan) and l
   "refreshToken": "e0c710ec-02e3-47c4-b906-e02ae3ab2115",
   "user": {
     "id": "92f7b889-cb6a-466f-b251-419b3a328c68",
-    "role": "patient",
-    "status": "active",
+    "roles": ["patient", "practitioner"],
+    "nationality_code": "PK",
     "email": "fatima.khan@example.com",
     "phone": "+923001234567",
-    "givenName": "Fatima",
-    "familyName": "Khan",
-    "profileId": "f7893a21-41bb-4573-b31c-3453b34241ac"
+    "fullName": "Fatima Khan",
+    "status": "active"
   }
 }
 ```
@@ -250,13 +276,12 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```json
 {
   "id": "92f7b889-cb6a-466f-b251-419b3a328c68",
-  "role": "patient",
-  "status": "active",
+  "roles": ["patient", "practitioner"],
+  "nationality_code": "PK",
   "email": "fatima.khan@example.com",
   "phone": "+923001234567",
-  "givenName": "Fatima",
-  "familyName": "Khan",
-  "profileId": "f7893a21-41bb-4573-b31c-3453b34241ac"
+  "fullName": "Fatima Khan",
+  "status": "active"
 }
 ```
 
@@ -554,3 +579,10 @@ All error responses from the backend adhere to this consistent JSON structure:
   "requestId": "4c947098-b861-463e-a16d-e9622d10034a"
 }
 ```
+
+---
+
+## 6. Frontend Form Validation Specification
+
+For complete field constraints, regex specifications, and ready-to-use **Zod (Web)** and **Dart (Flutter)** validation schemas, see:
+👉 **[Frontend Validation Specification](../Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**
