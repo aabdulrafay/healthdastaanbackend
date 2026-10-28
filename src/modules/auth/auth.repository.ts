@@ -4,6 +4,7 @@ import {
   User,
   Patient,
   Practitioner,
+  AdminProfile,
   RefreshToken,
   VerificationCode,
   VerificationChannel,
@@ -15,6 +16,7 @@ import { PrismaService } from 'src/database/prisma.service';
 export type UserWithProfiles = User & {
   patient: Patient | null;
   practitioner: Practitioner | null;
+  adminProfile: AdminProfile | null;
 };
 
 @Injectable()
@@ -42,6 +44,7 @@ export class AuthRepository {
       include: {
         patient: true,
         practitioner: true,
+        adminProfile: true,
       },
     });
   }
@@ -57,6 +60,7 @@ export class AuthRepository {
       include: {
         patient: true,
         practitioner: true,
+        adminProfile: true,
       },
     });
   }
@@ -70,6 +74,7 @@ export class AuthRepository {
       include: {
         patient: true,
         practitioner: true,
+        adminProfile: true,
       },
     });
   }

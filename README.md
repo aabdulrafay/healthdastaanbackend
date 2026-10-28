@@ -24,7 +24,8 @@ This repository hosts the backend system designed as a high-performance **Modula
      │   HealthDastaan Backend (NestJS)  │
      │      (Port 3000 / Prefix: /v1)    │
      │ ┌───────────────────────────────┐ │
-     │ │ Modules (auth, phr, consent,  │ │
+     │ │ Modules (auth, admin, audit,  │ │
+     │ │ feature-flags, phr, consent,  │ │
      │ │ appointments, mental-health,  │ │
      │ │ notifications, health)        │ │
      │ └───────────────────────────────┘ │
@@ -178,6 +179,9 @@ npm ci
 
 # Run database migrations
 npm run db:migrate
+
+# Seed master super admin & foundational records
+npm run prisma:seed
 
 # Start backend in watch mode
 npm run start:dev
