@@ -10,7 +10,7 @@ import {
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
-import { OtpPurpose } from './dto';
+import { OtpPurpose, PractitionerCategoryDto } from './dto';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -21,6 +21,7 @@ describe('AuthService', () => {
     id: '11111111-1111-4111-8111-111111111111',
     email: 'test@example.com',
     phone: '+923001234567',
+    nationalityCode: 'PK',
     passwordHash: '',
     role: 'patient',
     status: 'active',
@@ -34,8 +35,32 @@ describe('AuthService', () => {
     practitioner: null,
   };
 
+  const mockPractitionerUser: any = {
+    id: '33333333-3333-4333-8333-333333333333',
+    email: 'doctor@example.com',
+    phone: '+923009876543',
+    nationalityCode: 'PK',
+    passwordHash: '',
+    role: 'practitioner',
+    status: 'active',
+    failedLoginCount: 0,
+    lockedUntil: null,
+    patient: null,
+    practitioner: {
+      id: '44444444-4444-4444-8444-444444444444',
+      givenName: 'Dr. Tariq',
+      familyName: 'Mahmood',
+      registrationNumber: 'PMDC-12345',
+      category: 'psychiatrist',
+      registrationCountry: 'PK',
+      verified: false,
+    },
+  };
+
   beforeAll(async () => {
-    mockUser.passwordHash = await bcrypt.hash('CorrectPassword123!', 10);
+    const hash = await bcrypt.hash('CorrectPassword123!', 10);
+    mockUser.passwordHash = hash;
+    mockPractitionerUser.passwordHash = hash;
   });
 
   beforeEach(async () => {
@@ -96,25 +121,76 @@ describe('AuthService', () => {
   });
 
   describe('registerPatient', () => {
-    it('should throw ConflictException if email is already registered', async () => {
+    it('should throw ConflictException if user is already registered as a patient', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(mockUser);
 
       await expect(
         service.registerPatient({
           email: 'test@example.com',
           password: 'Password123!',
+          nationality_code: 'PK',
           givenName: 'Test',
           familyName: 'User',
         }),
       ).rejects.toThrow(ConflictException);
     });
 
-    it('should successfully register a patient and return userId', async () => {
+    it('should throw BadRequestException if PK nationalId is not a valid CNIC format', async () => {
+      await expect(
+        service.registerPatient({
+          email: 'invalid_cnic@example.com',
+          password: 'Password123!',
+          nationality_code: 'PK',
+          nationalId: '12345',
+          fullName: 'Test User',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should link patient profile when existing practitioner registers with valid password (Dual Role)', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(mockPractitionerUser);
+      repository.createPatient.mockResolvedValueOnce({ id: 'new-patient-id' } as any);
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockPractitionerUser,
+        patient: { id: 'new-patient-id', givenName: 'Dr. Tariq', familyName: 'Mahmood' },
+      });
+
+      const result = await service.registerPatient({
+        email: 'doctor@example.com',
+        password: 'CorrectPassword123!',
+        nationality_code: 'PK',
+        fullName: 'Dr. Tariq Mahmood',
+        cnic: '42101-1234567-1',
+      });
+
+      expect(result.userId).toBe(mockPractitionerUser.id);
+      expect(result.roles).toContain('practitioner');
+      expect(result.roles).toContain('patient');
+      expect(result.message).toContain('linked successfully');
+      expect(repository.createPatient).toHaveBeenCalled();
+      expect(repository.createPatientIdentifier).toHaveBeenCalled();
+    });
+
+    it('should reject linking patient profile when existing practitioner provides wrong password', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(mockPractitionerUser);
+
+      await expect(
+        service.registerPatient({
+          email: 'doctor@example.com',
+          password: 'WrongPassword!',
+          nationality_code: 'PK',
+          fullName: 'Dr. Tariq Mahmood',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('should successfully register a new patient with PK CNIC and phone normalization', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(null);
       repository.createUser.mockResolvedValueOnce({
         id: 'new-user-id',
         email: 'new@example.com',
-        phone: null,
+        phone: '+923001234567',
+        nationalityCode: 'PK',
       } as any);
       repository.createPatient.mockResolvedValueOnce({
         id: 'new-patient-id',
@@ -122,22 +198,142 @@ describe('AuthService', () => {
 
       const result = await service.registerPatient({
         email: 'new@example.com',
+        phone: '03001234567',
         password: 'Password123!',
-        givenName: 'New',
-        familyName: 'Patient',
+        nationality_code: 'PK',
+        fullName: 'Ayesha Khan',
         cnic: '42101-1234567-1',
       });
 
       expect(result.userId).toBe('new-user-id');
+      expect(result.roles).toEqual(['patient']);
       expect(result.message).toContain('code sent');
-      expect(repository.createPatientIdentifier).toHaveBeenCalled();
+      expect(repository.createUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          phone: '+923001234567',
+          nationalityCode: 'PK',
+        }),
+        expect.anything(),
+      );
+      expect(repository.createPatientIdentifier).toHaveBeenCalledTimes(2); // CNIC + Phone
       expect(repository.createVerificationCode).toHaveBeenCalled();
+    });
+
+    it('should successfully register foreign national with PASSPORT identifier', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.createUser.mockResolvedValueOnce({
+        id: 'us-user-id',
+        email: 'john@example.us',
+        nationalityCode: 'US',
+      } as any);
+      repository.createPatient.mockResolvedValueOnce({
+        id: 'us-patient-id',
+      } as any);
+
+      const result = await service.registerPatient({
+        email: 'john@example.us',
+        password: 'Password123!',
+        nationality_code: 'US',
+        fullName: 'John Doe',
+        nationalId: 'P12345678',
+      });
+
+      expect(result.userId).toBe('us-user-id');
+      expect(result.roles).toEqual(['patient']);
+      expect(repository.createPatientIdentifier).toHaveBeenCalledWith(
+        expect.objectContaining({
+          system: 'PASSPORT',
+          idType: 'passport',
+        }),
+        expect.anything(),
+      );
+    });
+  });
+
+  describe('registerPractitioner', () => {
+    it('should throw ConflictException if user is already registered as a practitioner', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(mockPractitionerUser);
+
+      await expect(
+        service.registerPractitioner({
+          email: 'doctor@example.com',
+          password: 'Password123!',
+          nationality_code: 'PK',
+          fullName: 'Dr. Tariq Mahmood',
+          registrationNumber: 'PMDC-12345',
+          category: PractitionerCategoryDto.psychiatrist,
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('should link practitioner profile when existing patient registers with valid password (Dual Role)', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(mockUser);
+      repository.createPractitioner.mockResolvedValueOnce({ id: 'new-doc-id' } as any);
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        practitioner: {
+          id: 'new-doc-id',
+          givenName: 'Test',
+          familyName: 'User',
+          registrationNumber: 'PMDC-99999',
+          category: 'psychiatrist',
+        },
+      });
+
+      const result = await service.registerPractitioner({
+        email: 'test@example.com',
+        password: 'CorrectPassword123!',
+        nationality_code: 'PK',
+        registrationNumber: 'PMDC-99999',
+        category: PractitionerCategoryDto.psychiatrist,
+        fullName: 'Test User',
+      });
+
+      expect(result.userId).toBe(mockUser.id);
+      expect(result.roles).toContain('patient');
+      expect(result.roles).toContain('practitioner');
+      expect(result.message).toContain('linked');
+      expect(repository.createPractitioner).toHaveBeenCalled();
+    });
+
+    it('should successfully register a new practitioner', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.createUser.mockResolvedValueOnce({
+        id: 'new-doc-id',
+        email: 'newdoc@example.com',
+        nationalityCode: 'PK',
+      } as any);
+      repository.createPractitioner.mockResolvedValueOnce({
+        id: 'doc-profile-id',
+      } as any);
+
+      const result = await service.registerPractitioner({
+        email: 'newdoc@example.com',
+        password: 'Password123!',
+        nationality_code: 'PK',
+        registrationCountry: 'PK',
+        fullName: 'Dr. Sarah Ahmed',
+        registrationNumber: 'PMDC-54321',
+        category: PractitionerCategoryDto.clinical_psychologist,
+      });
+
+      expect(result.userId).toBe('new-doc-id');
+      expect(result.roles).toEqual(['practitioner']);
+      expect(repository.createPractitioner).toHaveBeenCalledWith(
+        expect.objectContaining({
+          registrationCountry: 'PK',
+          verified: false,
+          verificationStatus: 'pending',
+        }),
+        expect.anything(),
+      );
     });
   });
 
   describe('login', () => {
     it('should throw UnauthorizedException for unknown identifier', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.findUserByPhone.mockResolvedValue(null);
 
       await expect(
         service.login({
@@ -175,7 +371,7 @@ describe('AuthService', () => {
       expect(repository.incrementFailedLogin).toHaveBeenCalledWith(mockUser.id);
     });
 
-    it('should issue tokens on correct credentials', async () => {
+    it('should issue tokens on correct credentials and return roles, nationality_code, fullName', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(mockUser);
       repository.resetFailedLogin.mockResolvedValueOnce(mockUser);
       repository.createRefreshToken.mockResolvedValueOnce({} as any);
@@ -188,6 +384,9 @@ describe('AuthService', () => {
       expect(result.accessToken).toBe('mock_access_token');
       expect(result.refreshToken).toBeDefined();
       expect(result.user.id).toBe(mockUser.id);
+      expect(result.user.roles).toEqual(['patient']);
+      expect(result.user.nationality_code).toBe('PK');
+      expect(result.user.fullName).toBe('Test User');
       expect(repository.resetFailedLogin).toHaveBeenCalledWith(mockUser.id);
     });
   });

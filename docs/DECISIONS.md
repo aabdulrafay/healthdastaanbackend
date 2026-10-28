@@ -143,3 +143,16 @@ This document tracks all foundational architecture and engineering decisions for
 - **Context**: Storing raw unencrypted conversational chat logs between patients and the mental health chatbot poses immense privacy, legal, and compliance risks.
 - **Decision**: Designed `ai_conversations` to store only structured extracted insights (`signals Json`), a clinician-safe abstract (`summary String?`), `crisis_flag Boolean`, and `language String?`. Raw verbatim chat transcripts are not stored in any column.
 - **Consequences**: Minimizes blast radius of data exposure while preserving clinical utility and AI recommendation inputs.
+
+---
+
+## ADR-016: Dual Role Support & Nationality-Based Registration
+- **Status**: Accepted
+- **Context**: In healthcare ecosystems, a single individual frequently operates as both a Patient and a healthcare Practitioner. Forcing separate accounts or single-role constraints degrades user experience and creates duplicate identity records.
+- **Decision**:
+  1. Maintained `users` table as the central authentication identity directory with 0-to-1 relations to both `patients` and `practitioners`.
+  2. Replaced scalar role assumptions with dynamic multi-role array derivation (`roles: string[]`) in JWT payload, `/v1/auth/me`, and login responses.
+  3. Upgraded `RolesGuard` to evaluate `userRoles.some(r => requiredRoles.includes(r))` supporting multi-role access.
+  4. Implemented dynamic national identifier hashing (`system: "PK-CNIC"` with keyed HMAC-SHA256 for Pakistani CNICs, `system: "PASSPORT"` for foreign nationals).
+  5. Implemented intelligent missing role linking during registration, authenticating existing credentials and attaching the new profile without rejection.
+- **Consequences**: Seamless dual-role capabilities without breaking existing single-role consumers.

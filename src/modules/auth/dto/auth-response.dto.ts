@@ -4,8 +4,14 @@ export class UserProfileSummaryDto {
   @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001' })
   id: string;
 
-  @ApiProperty({ example: 'patient' })
-  role: string;
+  @ApiProperty({ example: ['patient', 'practitioner'], type: [String] })
+  roles: string[];
+
+  @ApiPropertyOptional({ example: 'patient' })
+  role?: string;
+
+  @ApiPropertyOptional({ example: 'PK' })
+  nationality_code?: string | null;
 
   @ApiProperty({ example: 'active' })
   status: string;
@@ -16,6 +22,9 @@ export class UserProfileSummaryDto {
   @ApiPropertyOptional({ example: '+923001234567' })
   phone?: string | null;
 
+  @ApiPropertyOptional({ example: 'Fatima Khan' })
+  fullName?: string | null;
+
   @ApiPropertyOptional({ example: 'Fatima' })
   givenName?: string;
 
@@ -24,6 +33,12 @@ export class UserProfileSummaryDto {
 
   @ApiPropertyOptional({ example: 'p0000000-0000-4000-8000-000000000001' })
   profileId?: string;
+
+  @ApiPropertyOptional({ example: 'p0000000-0000-4000-8000-000000000001' })
+  patientId?: string | null;
+
+  @ApiPropertyOptional({ example: 'd0000000-0000-4000-8000-000000000001' })
+  practitionerId?: string | null;
 }
 
 export class AuthResponseDto {
@@ -43,6 +58,9 @@ export class RegisterResponseDto {
 
   @ApiProperty({ example: 'Account created. Verification code sent.' })
   message: string;
+
+  @ApiProperty({ example: ['patient'], type: [String] })
+  roles: string[];
 
   @ApiPropertyOptional({ example: 'patient@example.com' })
   email?: string;

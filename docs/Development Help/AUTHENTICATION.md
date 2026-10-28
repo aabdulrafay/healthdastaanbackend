@@ -36,7 +36,8 @@ This document provides the complete technical specification of all database mode
 | `users` | `email` | `String` | Yes | Looked up (case-insensitive / lowercase) if identifier is email. |
 | `users` | `phone` | `String` | Yes | Looked up if identifier is phone number (E.164 format). |
 | `users` | `password_hash` | `String` | No | Compared against incoming plaintext password. |
-| `users` | `role` | `UserRole` enum | No | `patient`, `practitioner`, `org_staff`, `admin`. Injected into JWT claims. |
+| `users` | `nationality_code` | `String(2)` | Yes | ISO 3166-1 alpha-2 country code (e.g. `"PK"`, `"AE"`). |
+| `users` | `role` | `UserRole` enum | No | Base role. JWT claims and API responses return dynamic multi-role array `roles: string[]` (`['patient']`, `['practitioner']`, or `['patient', 'practitioner']`). |
 | `users` | `status` | `UserStatus` enum | No | Must be `active`. If `pending_verification`, block and prompt for OTP. If `suspended` or `locked`, reject with 403. |
 | `users` | `failed_login_count` | `Int` | No | Incremented on bad password. Reset to `0` on successful authentication. |
 | `users` | `locked_until` | `Timestamptz` | Yes | If `locked_until > NOW()`, reject request with `ACCOUNT_LOCKED`. |
@@ -64,7 +65,15 @@ Upon successful password verification, a refresh token record is created:
 
 ---
 
-## 3. Signup Workflows & Column Attributes
+## 3. Signup Workflows, Dual Role Support & Column Attributes
+
+HealthDastaan supports **Dual Role Accounts**: a single `users` record can be linked simultaneously to a `patients` record and a `practitioners` record. If an existing user registers with their credentials for the second role, the system verifies their password and attaches the new profile rather than rejecting with conflict.
+
+Signup workflow:
+1. **Account Evaluation**: If new user, insert into `users`. If existing user with missing role, authenticate password and link role.
+2. **Profile Creation**: Insert into the role-specific profile table (`patients` or `practitioners`).
+3. **Identifier Creation**: E.164 phone and dynamic national ID (HMAC-SHA256 for `PK-CNIC` or `PASSPORT`).
+4. **Verification Code Dispatch**: Generate OTP in `verification_codes`.
 
 Signup is a two-step transaction:
 1. **Account Creation**: Insert into `users`.
@@ -79,6 +88,7 @@ Signup is a two-step transaction:
 | Column | Value / Rule |
 |---|---|
 | `role` | `'patient'` |
+| `nationality_code` | ISO 3166-1 alpha-2 code (e.g. `"PK"`, `"AE"`, `"US"`) |
 | `email` | Unique email (lowercase) |
 | `phone` | Unique mobile number (`+92...`) |
 | `password_hash` | Hash of incoming password |
@@ -130,6 +140,8 @@ Signup is a two-step transaction:
 | `category` | `PractitionerCategory` | No | Specialty: `psychiatrist`, `clinical_psychologist`, `general_physician`, etc. |
 | `qualification` | `String` | Yes | Degree qualifications (e.g., `"MBBS, FCPS"`). |
 | `bio` | `String` | Yes | Professional biography. |
+| `registration_country` | `String(2)` | Yes | ISO 3166-1 alpha-2 country of licensing (default `"PK"`). |
+| `verified` | `Boolean` | No | Direct verification flag (default `false`). |
 | `verification_status` | `ApprovalStatus` | No | `'pending'` (requires administrative credential review). |
 
 #### Step C: `practitioner_credentials` Table (License Upload)
