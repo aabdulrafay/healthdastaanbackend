@@ -15,6 +15,9 @@ import { ConsentModule } from './modules/consent/consent.module';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { MentalHealthModule } from './modules/mental-health/mental-health.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { FeatureFlagsModule } from './modules/feature-flags/feature-flags.module';
+import { AdminModule } from './modules/admin/admin.module';
 
 @Module({
   imports: [
@@ -99,6 +102,9 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     AppointmentsModule,
     MentalHealthModule,
     NotificationsModule,
+    AuditModule,
+    FeatureFlagsModule,
+    AdminModule,
   ],
   providers: [
     {

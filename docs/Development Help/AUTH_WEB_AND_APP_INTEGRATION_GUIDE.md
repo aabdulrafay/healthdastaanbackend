@@ -543,3 +543,33 @@ export const authService = {
 | **Auto-Refresh** | Axios Response Interceptor | Dio Response Interceptor |
 | **Push Notifications** | Web Push API (optional) | FCM Device Token (`deviceToken`) |
 | **Account Lockout** | Same: 5 bad attempts = 15-min lock | Same: 5 bad attempts = 15-min lock |
+| **Account Blocked / Suspended** | HTTP 403 with `blockedReason` | HTTP 403 with `blockedReason` |
+| **Feature Maintenance** | HTTP 503 with maintenance message | HTTP 503 with maintenance message |
+
+---
+
+## 7. Handling Account Status & Feature Flags on Frontends
+
+### 7.1 Handling Account Suspension / Block (HTTP 403)
+When an account is blocked or suspended by an administrator, the backend returns:
+```json
+{
+  "statusCode": 403,
+  "errorCode": "FORBIDDEN",
+  "message": "Account has been blocked: Violation of Terms of Service",
+  "requestId": "uuid"
+}
+```
+**Frontend Action**: Show an informative modal displaying `message` and provide a "Contact Support" button. Clear local storage tokens.
+
+### 7.2 Handling Feature Flags / Maintenance Mode (HTTP 503)
+When an administrative feature flag is disabled (e.g. `auth.forgot_password` or `phr.document_upload`), the backend returns:
+```json
+{
+  "statusCode": 503,
+  "errorCode": "SERVICE_UNAVAILABLE",
+  "message": "Feature 'auth.forgot_password' is temporarily disabled: Emergency maintenance on mail gateway",
+  "requestId": "uuid"
+}
+```
+**Frontend Action**: Intercept `statusCode === 503` in your Axios / Dio error interceptor to display a friendly maintenance banner with the exact server-provided reason.

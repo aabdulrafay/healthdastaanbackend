@@ -38,7 +38,10 @@ This document provides the complete technical specification of all database mode
 | `users` | `password_hash` | `String` | No | Compared against incoming plaintext password. |
 | `users` | `nationality_code` | `String(2)` | Yes | ISO 3166-1 alpha-2 country code (e.g. `"PK"`, `"AE"`). |
 | `users` | `role` | `UserRole` enum | No | Base role. JWT claims and API responses return dynamic multi-role array `roles: string[]` (`['patient']`, `['practitioner']`, or `['patient', 'practitioner']`). |
-| `users` | `status` | `UserStatus` enum | No | Must be `active`. If `pending_verification`, block and prompt for OTP. If `suspended` or `locked`, reject with 403. |
+| `users` | `status` | `UserStatus` enum | No | Must be `active`. If `pending` or `pending_verification`, block and prompt for OTP. If `suspended` or `blocked`, reject with 403 Forbidden and return administrative `blockedReason`. |
+| `users` | `blocked_reason` | `String` | Yes | Administrative reason when an account is suspended or blocked. |
+| `users` | `blocked_at` | `Timestamptz` | Yes | Timestamp of when the account was blocked or suspended. |
+| `users` | `blocked_by` | `UUID` | Yes | Administrator ID who initiated the block or suspension action. |
 | `users` | `failed_login_count` | `Int` | No | Incremented on bad password. Reset to `0` on successful authentication. |
 | `users` | `locked_until` | `Timestamptz` | Yes | If `locked_until > NOW()`, reject request with `ACCOUNT_LOCKED`. |
 | `users` | `mfa_enabled` | `Boolean` | No | If `true`, return temporary session token requiring TOTP 2FA code. |
@@ -325,11 +328,22 @@ export class VerifyOtpDto {
 
 ## 7. Summary Checklist for Implementation
 
-- [ ] Check `users.email` and `users.phone` uniqueness before insert.
-- [ ] Ensure at least one contact method (`email` or `phone`) is provided.
-- [ ] Hash password with `argon2` or `bcrypt` before storing in `users.password_hash`.
-- [ ] Check if `users.locked_until > NOW()` before validating password.
-- [ ] Increment `failed_login_count` on incorrect password; lock if `failed_login_count >= 5`.
-- [ ] Hash CNIC with `crypto.createHmac('sha256', CNIC_HMAC_SECRET)` before storing in `patient_identifiers`.
-- [ ] Create `refresh_tokens` record with random UUID `family_id` upon login.
-- [ ] Set `users.last_login_at = new Date()` upon login.
+- [x] Check `users.email` and `users.phone` uniqueness before insert.
+- [x] Ensure at least one contact method (`email` or `phone`) is provided.
+- [x] Hash password with `argon2` or `bcrypt` before storing in `users.password_hash`.
+- [x] Check if `users.locked_until > NOW()` before validating password.
+- [x] Increment `failed_login_count` on incorrect password; lock if `failed_login_count >= 5`.
+- [x] Reject login and JWT access if user status is `suspended` or `blocked` with explicit administrative reason.
+- [x] Automatically revoke all active refresh tokens upon account suspension or blocking.
+- [x] Multi-admin RBAC with `admin_profiles` supporting `super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, and `api_control_admin`.
+- [x] Dynamic feature flags (`system_feature_flags`) with in-memory caching and 503 guard interception.
+- [x] Hash CNIC with `crypto.createHmac('sha256', CNIC_HMAC_SECRET)` before storing in `patient_identifiers`.
+- [x] Create `refresh_tokens` record with random UUID `family_id` upon login.
+- [x] Set `users.last_login_at = new Date()` upon login.
+- [x] All security state transitions and admin actions audited to append-only `audit_log`.
+
+
+
+
+
+

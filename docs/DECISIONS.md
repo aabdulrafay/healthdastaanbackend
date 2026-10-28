@@ -156,3 +156,39 @@ This document tracks all foundational architecture and engineering decisions for
   4. Implemented dynamic national identifier hashing (`system: "PK-CNIC"` with keyed HMAC-SHA256 for Pakistani CNICs, `system: "PASSPORT"` for foreign nationals).
   5. Implemented intelligent missing role linking during registration, authenticating existing credentials and attaching the new profile without rejection.
 - **Consequences**: Seamless dual-role capabilities without breaking existing single-role consumers.
+
+---
+
+## ADR-017: Multi-Admin Architecture & Granular Administrative Privileges
+- **Status**: Accepted
+- **Context**: A scalable health system requires tiered administrative privileges rather than a monolithic all-powerful admin account. Super administrators must manage staff without exposing full master access to support or verification teams.
+- **Decision**:
+  1. Created `AdminRole` enum (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`).
+  2. Implemented `admin_profiles` table carrying `roles AdminRole[]`, `isSuperAdmin Boolean`, `department`, and `assignedBy`.
+  3. Restricted administrative user management (`POST /v1/admin/admins`, `PATCH`, `DELETE`) strictly to `super_admin`.
+  4. Implemented protective guardrails prohibiting admins from deleting their own accounts and preventing the demotion or deletion of the last active Super Admin.
+- **Consequences**: High-assurance administrative privilege segregation with automated fail-safes against lockout.
+
+---
+
+## ADR-018: Dynamic System Feature Flags with Zero-Latency In-Memory Cache
+- **Status**: Accepted
+- **Context**: In operational healthcare environments, critical APIs (e.g. registration, login, document upload) may need to be temporarily disabled during maintenance or incident response without redeploying code.
+- **Decision**:
+  1. Created `system_feature_flags` table with `key`, `isEnabled`, `disabledReason`, `disabledBy`, and `disabledAt`.
+  2. Implemented `FeatureFlagsService` maintaining an in-memory cache synchronized with the database for zero-latency lookups on hot request paths.
+  3. Implemented `@RequireFeatureFlag(key)` decorator and `FeatureFlagsGuard` returning `503 Service Unavailable` with maintenance details when disabled.
+  4. Restricted flag mutation strictly to `super_admin` and `api_control_admin`.
+- **Consequences**: Instantaneous API kill-switch and maintenance mode capability across all endpoints with zero cold-query database latency.
+
+---
+
+## ADR-019: User Account Blocking, Suspension & Immediate Session Revocation
+- **Status**: Accepted
+- **Context**: Accounts involved in terms violations, compromised credentials, or fraud must be blocked or suspended immediately, and all active sessions must be terminated.
+- **Decision**:
+  1. Expanded `UserStatus` enum with `pending` and `blocked` states.
+  2. Added administrative block audit fields to `users` (`blockedReason`, `blockedAt`, `blockedBy`).
+  3. Enforced status checks in `AuthService.login()` and `JwtStrategy.validate()` rejecting blocked or suspended users with HTTP 403 Forbidden.
+  4. Triggered immediate batch revocation of all active refresh tokens upon account suspension or blocking.
+- **Consequences**: Immediate, definitive session invalidation and transparent administrative logging.

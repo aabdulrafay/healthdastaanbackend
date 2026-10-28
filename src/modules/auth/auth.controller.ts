@@ -32,8 +32,10 @@ import {
 } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { FeatureFlagsGuard, RequireFeatureFlag } from 'src/modules/feature-flags';
 
 @ApiTags('Auth')
+@UseGuards(FeatureFlagsGuard)
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -42,6 +44,7 @@ export class AuthController {
   // POST /v1/auth/register/patient
   // ============================================================================
   @Post('register/patient')
+  @RequireFeatureFlag('auth.register.patient')
   @ApiOperation({ summary: 'Register a new patient account' })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -66,6 +69,7 @@ export class AuthController {
   // POST /v1/auth/register/practitioner
   // ============================================================================
   @Post('register/practitioner')
+  @RequireFeatureFlag('auth.register.practitioner')
   @ApiOperation({ summary: 'Register a new healthcare practitioner account' })
   @ApiResponse({
     status: HttpStatus.CREATED,
@@ -90,6 +94,7 @@ export class AuthController {
   // POST /v1/auth/login
   // ============================================================================
   @Post('login')
+  @RequireFeatureFlag('auth.login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate user with email/phone and password (Web & Mobile)' })
   @ApiResponse({
@@ -137,6 +142,7 @@ export class AuthController {
   // POST /v1/auth/forgot-password
   // ============================================================================
   @Post('forgot-password')
+  @RequireFeatureFlag('auth.forgot_password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request a password reset OTP code' })
   @ApiResponse({
