@@ -1,4 +1,11 @@
-import { PrismaClient, OrganizationStatus } from '@prisma/client';
+import {
+  PrismaClient,
+  OrganizationStatus,
+  UserRole,
+  UserStatus,
+  AdminRole,
+} from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import {
   SYSTEM_ORGANIZATION_ID,
   DEMO_HOSPITAL_X_ORGANIZATION_ID,
@@ -50,6 +57,96 @@ async function main() {
     },
   });
   console.log(`Upserted Demo Hospital: ${demoHospital.name} (${demoHospital.id})`);
+
+  // 3. Seed Initial Master Super Admin (if not present)
+  const existingSuperAdmin = await prisma.adminProfile.findFirst({
+    where: {
+      isSuperAdmin: true,
+      user: {
+        status: UserStatus.active,
+      },
+    },
+    include: {
+      user: true,
+    },
+  });
+
+  if (!existingSuperAdmin) {
+    const adminEmail = process.env.INITIAL_SUPER_ADMIN_EMAIL || 'master.admin@healthdastaan.com';
+    const adminPassword = process.env.INITIAL_SUPER_ADMIN_PASSWORD || 'SuperAdmin@Secure2026!';
+    const passwordHash = await bcrypt.hash(adminPassword, 10);
+
+    const superAdminUser = await prisma.user.upsert({
+      where: { email: adminEmail },
+      update: {
+        role: UserRole.admin,
+        status: UserStatus.active,
+      },
+      create: {
+        email: adminEmail,
+        passwordHash,
+        role: UserRole.admin,
+        status: UserStatus.active,
+        nationalityCode: 'PK',
+      },
+    });
+
+    await prisma.adminProfile.upsert({
+      where: { userId: superAdminUser.id },
+      update: {
+        isSuperAdmin: true,
+        roles: [
+          AdminRole.super_admin,
+          AdminRole.verification_admin,
+          AdminRole.support_admin,
+          AdminRole.compliance_admin,
+          AdminRole.api_control_admin,
+        ],
+        department: 'Master Security & Operations',
+      },
+      create: {
+        userId: superAdminUser.id,
+        isSuperAdmin: true,
+        roles: [
+          AdminRole.super_admin,
+          AdminRole.verification_admin,
+          AdminRole.support_admin,
+          AdminRole.compliance_admin,
+          AdminRole.api_control_admin,
+        ],
+        department: 'Master Security & Operations',
+      },
+    });
+
+    console.log(`Seeded Initial Master Super Admin: ${adminEmail}`);
+  } else {
+    console.log(`Active Master Super Admin already exists: ${existingSuperAdmin.user.email}`);
+  }
+
+  // 4. Seed Essential System Feature Flags
+  const defaultFlags = [
+    { key: 'auth.register.patient', description: 'Patient registration endpoint' },
+    { key: 'auth.register.practitioner', description: 'Practitioner registration endpoint' },
+    { key: 'auth.login', description: 'User login authentication' },
+    { key: 'auth.forgot_password', description: 'Forgot password reset requests' },
+    { key: 'appointments.create', description: 'Appointment booking creation' },
+    { key: 'phr.document_upload', description: 'Clinical document uploads' },
+  ];
+
+  for (const flag of defaultFlags) {
+    const existingFlag = await prisma.systemFeatureFlag.findUnique({
+      where: { key: flag.key },
+    });
+    if (!existingFlag) {
+      await prisma.systemFeatureFlag.create({
+        data: {
+          key: flag.key,
+          isEnabled: true,
+        },
+      });
+      console.log(`Seeded Feature Flag: ${flag.key}`);
+    }
+  }
 
   console.log('Database seed completed successfully.');
 }

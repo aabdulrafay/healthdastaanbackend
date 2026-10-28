@@ -1,0 +1,223 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  Query,
+  Req,
+  HttpStatus,
+  UseGuards,
+  HttpCode,
+} from '@nestjs/common';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiParam,
+} from '@nestjs/swagger';
+import { Request } from 'express';
+import { AdminService } from './admin.service';
+import {
+  ListUsersQueryDto,
+  UpdateUserStatusDto,
+  CreateAdminDto,
+  UpdateAdminDto,
+  UpdateFeatureFlagDto,
+  ListAuditLogsQueryDto,
+} from './dto';
+import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+
+@ApiTags('Admin')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('admin')
+export class AdminController {
+  constructor(private readonly adminService: AdminService) {}
+
+  private getClientIp(req: Request): string | undefined {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string') {
+      return forwarded.split(',')[0].trim();
+    }
+    return req.ip;
+  }
+
+  // ============================================================================
+  // User Management
+  // ============================================================================
+
+  @Get('users')
+  @Roles('super_admin', 'support_admin')
+  @ApiOperation({ summary: 'List all registered users with pagination and search' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'User list retrieved successfully' })
+  async listUsers(@Query() query: ListUsersQueryDto) {
+    return this.adminService.listUsers(query);
+  }
+
+  @Get('users/:id')
+  @Roles('super_admin', 'support_admin')
+  @ApiOperation({ summary: 'Get full profile and status details for a user' })
+  @ApiParam({ name: 'id', description: 'User UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'User details retrieved' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found' })
+  async getUserById(@Param('id') id: string) {
+    return this.adminService.getUserById(id);
+  }
+
+  @Patch('users/:id/status')
+  @Roles('super_admin', 'support_admin')
+  @ApiOperation({ summary: 'Change user status (active, suspended, blocked)' })
+  @ApiParam({ name: 'id', description: 'User UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'User status successfully updated' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found' })
+  async updateUserStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateUserStatusDto,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateUserStatus(
+      id,
+      dto,
+      admin.id,
+      this.getClientIp(req),
+    );
+  }
+
+  @Post('users/:id/revoke-tokens')
+  @HttpCode(HttpStatus.OK)
+  @Roles('super_admin', 'support_admin')
+  @ApiOperation({ summary: 'Revoke all active refresh tokens for a user' })
+  @ApiParam({ name: 'id', description: 'User UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Tokens successfully revoked' })
+  async revokeUserTokens(
+    @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.revokeUserTokens(
+      id,
+      admin.id,
+      this.getClientIp(req),
+    );
+  }
+
+  // ============================================================================
+  // Admin Management (Master Admin / super_admin only)
+  // ============================================================================
+
+  @Get('admins')
+  @Roles('super_admin')
+  @ApiOperation({ summary: 'List all admin users (Super Admin only)' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Admin list retrieved' })
+  async listAdmins() {
+    return this.adminService.listAdmins();
+  }
+
+  @Post('admins')
+  @Roles('super_admin')
+  @ApiOperation({ summary: 'Create a new admin user with specific privileges (Super Admin only)' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Admin successfully created' })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'Email or phone already in use' })
+  async createAdmin(
+    @Body() dto: CreateAdminDto,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.createAdmin(
+      dto,
+      admin.id,
+      this.getClientIp(req),
+    );
+  }
+
+  @Patch('admins/:id')
+  @Roles('super_admin')
+  @ApiOperation({ summary: 'Update admin roles, department, or privileges (Super Admin only)' })
+  @ApiParam({ name: 'id', description: 'Admin User UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Admin profile updated' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Cannot demote the last super admin' })
+  async updateAdmin(
+    @Param('id') id: string,
+    @Body() dto: UpdateAdminDto,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateAdmin(
+      id,
+      dto,
+      admin.id,
+      this.getClientIp(req),
+    );
+  }
+
+  @Delete('admins/:id')
+  @Roles('super_admin')
+  @ApiOperation({ summary: 'Delete an admin account (Super Admin only)' })
+  @ApiParam({ name: 'id', description: 'Admin User UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Admin account removed' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Cannot delete self or the last super admin' })
+  async deleteAdmin(
+    @Param('id') id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.deleteAdmin(
+      id,
+      admin.id,
+      this.getClientIp(req),
+    );
+  }
+
+  // ============================================================================
+  // Feature Flags Management
+  // ============================================================================
+
+  @Get('feature-flags')
+  @Roles('super_admin', 'api_control_admin')
+  @ApiOperation({ summary: 'List all system feature flags and operational state' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'List of feature flags' })
+  async listFeatureFlags() {
+    return this.adminService.listFeatureFlags();
+  }
+
+  @Patch('feature-flags/:key')
+  @Roles('super_admin', 'api_control_admin')
+  @ApiOperation({ summary: 'Enable or disable a feature flag / API endpoint' })
+  @ApiParam({ name: 'key', description: 'Feature flag key (e.g. auth.login)' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Feature flag updated' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Feature flag key not found' })
+  async updateFeatureFlag(
+    @Param('key') key: string,
+    @Body() dto: UpdateFeatureFlagDto,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateFeatureFlag(
+      key,
+      dto,
+      admin.id,
+      this.getClientIp(req),
+    );
+  }
+
+  // ============================================================================
+  // Audit Logs
+  // ============================================================================
+
+  @Get('audit-logs')
+  @Roles('super_admin', 'compliance_admin')
+  @ApiOperation({ summary: 'Query immutable system audit logs with filters' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Audit log entries retrieved' })
+  async listAuditLogs(@Query() query: ListAuditLogsQueryDto) {
+    return this.adminService.listAuditLogs(query);
+  }
+}
+

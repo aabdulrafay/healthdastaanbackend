@@ -29,6 +29,16 @@ enum UserStatus {
   active
   suspended
   locked
+  pending
+  blocked
+}
+
+enum AdminRole {
+  super_admin
+  verification_admin
+  support_admin
+  compliance_admin
+  api_control_admin
 }
 
 enum OrganizationStatus {
@@ -361,6 +371,9 @@ model User {
   passwordHash       String     @map("password_hash")
   status             UserStatus @default(pending_verification) @map("status")
   nationalityCode    String?    @map("nationality_code") @db.VarChar(2)
+  blockedReason      String?    @map("blocked_reason")
+  blockedAt          DateTime?  @map("blocked_at") @db.Timestamptz(6)
+  blockedBy          String?    @map("blocked_by") @db.Uuid
   locale             String     @default("en") @map("locale")
   timezone           String     @default("Asia/Karachi") @map("timezone")
   emailVerifiedAt    DateTime?  @map("email_verified_at") @db.Timestamptz(6)
@@ -389,8 +402,46 @@ model User {
   documentsUploaded       DocumentReference[]      @relation("DocumentUploader")
   extractionsResolved     ExtractionQueue[]        @relation("ExtractionResolver")
   auditLogs               AuditLog[]               @relation("AuditActorUser")
+  blockedByUser           User?                    @relation("UserBlockedBy", fields: [blockedBy], references: [id], onDelete: SetNull)
+  usersBlocked            User[]                   @relation("UserBlockedBy")
+  adminProfile            AdminProfile?
+  adminsAssigned          AdminProfile[]           @relation("AdminAssignedBy")
+  featureFlagsDisabled    SystemFeatureFlag[]      @relation("FeatureFlagDisabledBy")
 
   @@map("users")
+}
+
+model AdminProfile {
+  id           String      @id @default(uuid()) @map("id") @db.Uuid
+  userId       String      @unique @map("user_id") @db.Uuid
+  roles        AdminRole[] @default([]) @map("roles")
+  isSuperAdmin Boolean     @default(false) @map("is_super_admin")
+  department   String?     @map("department")
+  assignedBy   String?     @map("assigned_by") @db.Uuid
+  assignedAt   DateTime    @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user           User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedByUser User? @relation("AdminAssignedBy", fields: [assignedBy], references: [id], onDelete: SetNull)
+
+  @@map("admin_profiles")
+}
+
+model SystemFeatureFlag {
+  id             String    @id @default(uuid()) @map("id") @db.Uuid
+  key            String    @unique @map("key")
+  isEnabled      Boolean   @default(true) @map("is_enabled")
+  disabledReason String?   @map("disabled_reason")
+  disabledBy     String?   @map("disabled_by") @db.Uuid
+  disabledAt     DateTime? @map("disabled_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  disabledByUser User? @relation("FeatureFlagDisabledBy", fields: [disabledBy], references: [id], onDelete: SetNull)
+
+  @@index([key])
+  @@map("system_feature_flags")
 }
 
 model RefreshToken {

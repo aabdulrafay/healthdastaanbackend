@@ -467,7 +467,18 @@ export class AuthService {
 
     // Check account status
     if (user.status === 'suspended') {
-      throw new ForbiddenException('Account has been suspended. Please contact support.');
+      throw new ForbiddenException(
+        user.blockedReason
+          ? `Account has been suspended: ${user.blockedReason}`
+          : 'Account has been suspended. Please contact support.',
+      );
+    }
+    if (user.status === 'blocked') {
+      throw new ForbiddenException(
+        user.blockedReason
+          ? `Account has been blocked: ${user.blockedReason}`
+          : 'Account has been blocked. Please contact support.',
+      );
     }
     if (user.status === 'locked') {
       throw new ForbiddenException('Account is administratively locked.');
@@ -753,10 +764,21 @@ export class AuthService {
   // HELPER METHODS
   // ============================================================================
 
-  getUserRoles(user: { patient?: any | null; practitioner?: any | null; role?: string }): string[] {
+  getUserRoles(user: { patient?: any | null; practitioner?: any | null; adminProfile?: any | null; role?: string }): string[] {
     const roles: string[] = [];
     if (user.patient) roles.push('patient');
     if (user.practitioner) roles.push('practitioner');
+    if (user.adminProfile) {
+      roles.push('admin');
+      if (user.adminProfile.isSuperAdmin && !roles.includes('super_admin')) {
+        roles.push('super_admin');
+      }
+      if (Array.isArray(user.adminProfile.roles)) {
+        user.adminProfile.roles.forEach((r: string) => {
+          if (!roles.includes(r)) roles.push(r);
+        });
+      }
+    }
     if (roles.length === 0 && user.role) roles.push(user.role);
     return roles;
   }
@@ -932,7 +954,7 @@ export class AuthService {
       fullName,
       givenName: user.patient?.givenName || user.practitioner?.givenName || undefined,
       familyName: user.patient?.familyName || user.practitioner?.familyName || undefined,
-      profileId: user.patient?.id || user.practitioner?.id || undefined,
+      profileId: user.patient?.id || user.practitioner?.id || user.adminProfile?.id || undefined,
       patientId: user.patient?.id || undefined,
       practitionerId: user.practitioner?.id || undefined,
     };

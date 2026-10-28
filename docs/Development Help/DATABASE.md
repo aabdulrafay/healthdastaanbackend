@@ -18,7 +18,9 @@ The architecture accommodates 42 tables structured across 3 phases (P1: 26, P2: 
 | Table Name | Phase | Organization Scoped | Patient Scoped | Description |
 |---|---|---|---|---|
 | **Identity & Authentication (13 tables)** | | | | |
-| `users` | P1 | No | No | Core authentication accounts, security locks, MFA secrets |
+| `users` | P1 | No | No | Core authentication accounts, security locks, status, blocked metadata |
+| `admin_profiles` | P1 (NEW) | No | No | Granular multi-admin roles (`AdminRole[]`), Master Super Admin flag, department |
+| `system_feature_flags` | P1 (NEW) | No | No | System-wide dynamic API control and maintenance flags |
 | `refresh_tokens` | P1 (NEW) | No | No | Token family rotation, replay detection, device telemetry |
 | `verification_codes` | P1 (NEW) | No | No | OTP codes for activation and password reset |
 | `patients` | P1 | No | Master | Global master patient identity index (PHR master ID) |
@@ -77,6 +79,8 @@ erDiagram
     users ||--o{ verification_codes : receives
     users ||--o| patients : "linked account"
     users ||--o| practitioners : "practitioner profile"
+    users ||--o| admin_profiles : "admin profile"
+    users ||--o{ system_feature_flags : "disabled by"
     users ||--o{ organization_members : "staff member"
     users ||--o{ device_tokens : registers
 
