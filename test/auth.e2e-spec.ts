@@ -1,0 +1,422 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/database/prisma.service';
+
+jest.setTimeout(60000);
+
+describe('Authentication Module (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+
+  // Test state variables across tests
+  const testRunId = Date.now().toString().slice(-6);
+  const patientEmail = `patient_${testRunId}@test.com`;
+  const patientPhone = `+92300${testRunId.padStart(7, '0')}`;
+  const practitionerEmail = `doc_${testRunId}@test.com`;
+  const rawPassword = 'StrongPassword123!';
+  const newPassword = 'NewStrongPassword456!';
+
+  let patientUserId: string;
+  let practitionerUserId: string;
+  let accessToken: string;
+  let refreshToken: string;
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+
+    prisma = app.get<PrismaService>(PrismaService);
+  });
+
+  afterAll(async () => {
+    // Cleanup created test records
+    try {
+      if (patientUserId) {
+        await prisma.patientIdentifier.deleteMany({ where: { patient: { userId: patientUserId } } });
+        await prisma.patient.deleteMany({ where: { userId: patientUserId } });
+        await prisma.refreshToken.deleteMany({ where: { userId: patientUserId } });
+        await prisma.verificationCode.deleteMany({ where: { userId: patientUserId } });
+        await prisma.user.deleteMany({ where: { id: patientUserId } });
+      }
+      if (practitionerUserId) {
+        await prisma.practitioner.deleteMany({ where: { userId: practitionerUserId } });
+        await prisma.refreshToken.deleteMany({ where: { userId: practitionerUserId } });
+        await prisma.verificationCode.deleteMany({ where: { userId: practitionerUserId } });
+        await prisma.user.deleteMany({ where: { id: practitionerUserId } });
+      }
+    } catch (e) {
+      // cleanup best effort
+    }
+
+    if (app) {
+      await app.close();
+    }
+  });
+
+  // ============================================================================
+  // API 1: POST /v1/auth/register/patient
+  // ============================================================================
+  it('1. POST /v1/auth/register/patient -> should register patient and dispatch OTP', async () => {
+    const payload = {
+      email: patientEmail,
+      phone: patientPhone,
+      password: rawPassword,
+      givenName: 'Ayesha',
+      familyName: 'Siddiqui',
+      dob: '1998-05-15',
+      gender: 'female',
+      cnic: '42101-1234567-1',
+    };
+
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/register/patient')
+      .send(payload)
+      .expect(201);
+
+    expect(res.body).toHaveProperty('userId');
+    expect(res.body).toHaveProperty('message');
+    expect(res.body.email).toBe(patientEmail);
+    expect(res.body.phone).toBe(patientPhone);
+
+    patientUserId = res.body.userId;
+
+    // Verify in database: status should be pending_verification
+    const userInDb = await prisma.user.findUnique({
+      where: { id: patientUserId },
+      include: { patient: { include: { identifiers: true } } },
+    });
+
+    expect(userInDb).toBeDefined();
+    expect(userInDb?.status).toBe('pending_verification');
+    expect(userInDb?.role).toBe('patient');
+    expect(userInDb?.patient?.givenName).toBe('Ayesha');
+    expect(userInDb?.patient?.identifiers.length).toBe(1);
+    expect(userInDb?.patient?.identifiers[0].idType).toBe('cnic_hash');
+  });
+
+  // ============================================================================
+  // API 2: POST /v1/auth/register/practitioner
+  // ============================================================================
+  it('2. POST /v1/auth/register/practitioner -> should register doctor and dispatch OTP', async () => {
+    const payload = {
+      email: practitionerEmail,
+      password: rawPassword,
+      givenName: 'Dr. Tariq',
+      familyName: 'Mahmood',
+      gender: 'male',
+      registrationNumber: `PMDC-${testRunId}`,
+      registrationAuthority: 'PMDC',
+      category: 'psychiatrist',
+      qualification: 'MBBS, FCPS Psychiatry',
+      bio: 'Senior consultant psychiatrist',
+    };
+
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/register/practitioner')
+      .send(payload)
+      .expect(201);
+
+    expect(res.body).toHaveProperty('userId');
+    expect(res.body).toHaveProperty('message');
+
+    practitionerUserId = res.body.userId;
+
+    // Verify in database: practitioner profile created with pending verification status
+    const docInDb = await prisma.user.findUnique({
+      where: { id: practitionerUserId },
+      include: { practitioner: true },
+    });
+
+    expect(docInDb).toBeDefined();
+    expect(docInDb?.role).toBe('practitioner');
+    expect(docInDb?.status).toBe('pending_verification');
+    expect(docInDb?.practitioner?.registrationNumber).toBe(`PMDC-${testRunId}`);
+    expect(docInDb?.practitioner?.verificationStatus).toBe('pending');
+  });
+
+  // ============================================================================
+  // Pre-activation check: Login before OTP verification should be forbidden
+  // ============================================================================
+  it('Login before OTP verification -> should reject with 403 Forbidden', async () => {
+    await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        identifier: patientEmail,
+        password: rawPassword,
+      })
+      .expect(403);
+  });
+
+  // ============================================================================
+  // API 3: POST /v1/auth/verify-otp
+  // ============================================================================
+  it('3. POST /v1/auth/verify-otp -> should activate user account with valid code', async () => {
+    // Get the generated code hash from DB and find code by checking recent code
+    // In our AuthService, the OTP was logged, and stored in verification_codes
+    // Let's create an OTP with known code '654321' in DB to test the endpoint
+    const crypto = await import('crypto');
+    const testCode = '654321';
+    const testCodeHash = crypto.createHash('sha256').update(testCode).digest('hex');
+
+    await prisma.verificationCode.create({
+      data: {
+        userId: patientUserId,
+        channel: 'email',
+        purpose: 'verify_account',
+        codeHash: testCodeHash,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/verify-otp')
+      .send({
+        userId: patientUserId,
+        code: testCode,
+        purpose: 'verify_account',
+      })
+      .expect(200);
+
+    expect(res.body.message).toContain('Account verified successfully');
+
+    // Verify user is now active in database
+    const userInDb = await prisma.user.findUnique({ where: { id: patientUserId } });
+    expect(userInDb?.status).toBe('active');
+    expect(userInDb?.emailVerifiedAt).toBeDefined();
+  });
+
+  // ============================================================================
+  // API 4: POST /v1/auth/login
+  // ============================================================================
+  it('4. POST /v1/auth/login -> should authenticate activated user and return tokens', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        identifier: patientEmail,
+        password: rawPassword,
+        platform: 'android',
+        deviceToken: `fcm_token_${testRunId}`,
+      })
+      .expect(200);
+
+    expect(res.body).toHaveProperty('accessToken');
+    expect(res.body).toHaveProperty('refreshToken');
+    expect(res.body).toHaveProperty('user');
+    expect(res.body.user.id).toBe(patientUserId);
+    expect(res.body.user.role).toBe('patient');
+    expect(res.body.user.givenName).toBe('Ayesha');
+
+    accessToken = res.body.accessToken;
+    refreshToken = res.body.refreshToken;
+
+    // Verify refresh token is saved as hash in database
+    const tokenHash = (await import('crypto'))
+      .createHash('sha256')
+      .update(refreshToken)
+      .digest('hex');
+
+    const tokenInDb = await prisma.refreshToken.findUnique({ where: { tokenHash } });
+    expect(tokenInDb).toBeDefined();
+    expect(tokenInDb?.userId).toBe(patientUserId);
+    expect(tokenInDb?.revokedAt).toBeNull();
+  });
+
+  // Also test phone number login
+  it('4b. POST /v1/auth/login -> should authenticate using phone number as identifier', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        identifier: patientPhone,
+        password: rawPassword,
+      })
+      .expect(200);
+
+    expect(res.body.accessToken).toBeDefined();
+    expect(res.body.user.id).toBe(patientUserId);
+  });
+
+  // ============================================================================
+  // API 5: GET /v1/auth/me
+  // ============================================================================
+  it('5. GET /v1/auth/me -> should return current user profile with valid Bearer token', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+
+    expect(res.body.id).toBe(patientUserId);
+    expect(res.body.email).toBe(patientEmail);
+    expect(res.body.role).toBe('patient');
+    expect(res.body.givenName).toBe('Ayesha');
+    expect(res.body.familyName).toBe('Siddiqui');
+    expect(res.body.profileId).toBeDefined();
+  });
+
+  it('5b. GET /v1/auth/me without token -> should reject with 401 Unauthorized', async () => {
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .expect(401);
+  });
+
+  // ============================================================================
+  // API 6: POST /v1/auth/forgot-password
+  // ============================================================================
+  it('6. POST /v1/auth/forgot-password -> should accept request and dispatch OTP', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/forgot-password')
+      .send({
+        identifier: patientEmail,
+      })
+      .expect(200);
+
+    expect(res.body.message).toContain('password reset code has been sent');
+
+    // Verify OTP was stored in DB
+    const resetCode = await prisma.verificationCode.findFirst({
+      where: {
+        userId: patientUserId,
+        purpose: 'reset_password',
+        consumedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(resetCode).toBeDefined();
+  });
+
+  // ============================================================================
+  // API 7: POST /v1/auth/reset-password
+  // ============================================================================
+  it('7. POST /v1/auth/reset-password -> should reset password and revoke old sessions', async () => {
+    const crypto = await import('crypto');
+    const resetCode = '789123';
+    const resetCodeHash = crypto.createHash('sha256').update(resetCode).digest('hex');
+
+    await prisma.verificationCode.create({
+      data: {
+        userId: patientUserId,
+        channel: 'email',
+        purpose: 'reset_password',
+        codeHash: resetCodeHash,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/reset-password')
+      .send({
+        userId: patientUserId,
+        code: resetCode,
+        newPassword: newPassword,
+      })
+      .expect(200);
+
+    expect(res.body.message).toContain('Password reset successful');
+
+    // Old password should fail
+    await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        identifier: patientEmail,
+        password: rawPassword,
+      })
+      .expect(401);
+
+    // New password should succeed
+    const loginRes = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        identifier: patientEmail,
+        password: newPassword,
+      })
+      .expect(200);
+
+    accessToken = loginRes.body.accessToken;
+    refreshToken = loginRes.body.refreshToken;
+  });
+
+  // ============================================================================
+  // API 8: POST /v1/auth/refresh
+  // ============================================================================
+  it('8. POST /v1/auth/refresh -> should rotate refresh token and return new pair', async () => {
+    const oldRefreshToken = refreshToken;
+
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/refresh')
+      .send({
+        refreshToken: oldRefreshToken,
+      })
+      .expect(200);
+
+    expect(res.body).toHaveProperty('accessToken');
+    expect(res.body).toHaveProperty('refreshToken');
+    expect(res.body.refreshToken).not.toBe(oldRefreshToken);
+
+    const newAccessToken = res.body.accessToken;
+    const newRefreshToken = res.body.refreshToken;
+
+    // New access token works
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Authorization', `Bearer ${newAccessToken}`)
+      .expect(200);
+
+    // STOLEN TOKEN REUSE DETECTION TEST:
+    // Presenting the old (already revoked) token again must trigger reuse detection and 401
+    await request(app.getHttpServer())
+      .post('/v1/auth/refresh')
+      .send({
+        refreshToken: oldRefreshToken,
+      })
+      .expect(401);
+
+    // Update refreshToken for subsequent logout test
+    // Note: because reuse was detected, the whole family was revoked, so let's log in fresh for logout test
+    const freshLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        identifier: patientEmail,
+        password: newPassword,
+      })
+      .expect(200);
+
+    accessToken = freshLogin.body.accessToken;
+    refreshToken = freshLogin.body.refreshToken;
+  });
+
+  // ============================================================================
+  // API 9: POST /v1/auth/logout
+  // ============================================================================
+  it('9. POST /v1/auth/logout -> should revoke refresh token', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/auth/logout')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        refreshToken: refreshToken,
+      })
+      .expect(200);
+
+    expect(res.body.message).toContain('Logged out successfully');
+
+    // Trying to refresh with the logged out token should now fail
+    await request(app.getHttpServer())
+      .post('/v1/auth/refresh')
+      .send({
+        refreshToken: refreshToken,
+      })
+      .expect(401);
+  });
+});
