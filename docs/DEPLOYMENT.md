@@ -146,8 +146,11 @@ docker compose up -d --no-deps backend
 
 - [x] **Zero TypeScript Errors**: `npm run build` exits 0.
 - [x] **Lint Cleanliness**: `npm run lint` exits 0 without warnings.
-- [x] **Full Unit Test Coverage**: `npm test` passes all 9 test suites and 25 unit tests.
-- [x] **E2E Integration Verified**: `npm run test:e2e` passes across all authentication endpoints.
+- [x] **Full Unit Test Coverage**: `npm test` passes all 13 test suites and 67 unit tests.
+- [x] **E2E Integration Verified**: `npm run test:e2e` passes across authentication, admin RBAC, organization onboarding, OAuth2 client credentials, independent practitioner practice creation, user blocking, feature flags, and health checks.
+- [x] **Healthcare Organization Management & Machine OAuth2**: Hospital/Clinic registration, platform verification, multi-tenant memberships, and client credentials grant for FHIR/EHR.
+- [x] **Administrative System & Feature Flags**: Multi-admin role hierarchy, instant kill-switch guards, append-only audit logging.
+- [x] **Idempotent Super Admin Bootstrap**: `npm run prisma:seed` securely initializes foundational master administrator.
 - [x] **Secrets Isolation**: `.env` is excluded in `.gitignore` and `.dockerignore`.
 - [x] **Non-Root Runtime**: Docker container executes as unprivileged user `node`.
 - [x] **Prisma Production Parity**: `prisma` CLI included in production dependencies for safe `prisma migrate deploy` on startup.

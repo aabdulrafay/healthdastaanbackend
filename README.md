@@ -24,9 +24,11 @@ This repository hosts the backend system designed as a high-performance **Modula
      │   HealthDastaan Backend (NestJS)  │
      │      (Port 3000 / Prefix: /v1)    │
      │ ┌───────────────────────────────┐ │
-     │ │ Modules (auth, phr, consent,  │ │
-     │ │ appointments, mental-health,  │ │
-     │ │ notifications, health)        │ │
+     │ │ Modules (auth, admin, audit,  │ │
+     │ │ feature-flags, organizations, │ │
+     │ │ phr, consent, appointments,   │ │
+     │ │ mental-health, notifications, │ │
+     │ │ health)                       │ │
      │ └───────────────────────────────┘ │
      └───────┬───────────────────┬───────┘
              │                   │
@@ -42,6 +44,17 @@ This repository hosts the backend system designed as a high-performance **Modula
                                │  (Port 11434)    │
                                └──────────────────┘
 ```
+
+---
+
+## 📚 Core Documentation Index
+
+- **[System Architecture & Current State](docs/Backend_Full_Details&CurrentState.md)**: Full architecture breakdown, 42-table schema catalog, dual-role system, multi-admin RBAC, and deployment state.
+- **[Hospital & Clinic APIs](docs/API/HOSPITAL_AND_CLINIC_APIS.md)**: Healthcare organization registration, platform approval, facility members, and OAuth2 Client Credentials machine-to-machine integrations.
+- **[Authentication APIs](docs/API/AUTH_APIS.md)**: Patient and practitioner registration, dual-role linking, OTP verification, login, token family rotation, and session management.
+- **[Admin & API Control APIs](docs/API/ADMIN_AND_CONTROL_APIS.md)**: User status control (block/suspend), multi-admin management, dynamic feature flags (HTTP 503), and audit log querying.
+- **[Web & Mobile Validation Specification](docs/Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**: Field-by-field validation matrix with copy-paste ready Next.js (Zod) schemas and Flutter (Dart) validators.
+- **[Production Deployment Guide](docs/DEPLOYMENT.md)**: Environment configuration, Docker multi-stage build, Neon PostgreSQL migrations, and CI/CD operations.
 
 ---
 
@@ -178,6 +191,9 @@ npm ci
 
 # Run database migrations
 npm run db:migrate
+
+# Seed master super admin & foundational records
+npm run prisma:seed
 
 # Start backend in watch mode
 npm run start:dev

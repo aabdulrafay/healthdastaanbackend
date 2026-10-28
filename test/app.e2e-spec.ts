@@ -14,6 +14,11 @@ describe('HealthController (e2e)', () => {
     isHealthy: jest.fn().mockResolvedValue(true),
     $connect: jest.fn().mockResolvedValue(undefined),
     $disconnect: jest.fn().mockResolvedValue(undefined),
+    systemFeatureFlag: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+    },
   };
 
   beforeAll(async () => {

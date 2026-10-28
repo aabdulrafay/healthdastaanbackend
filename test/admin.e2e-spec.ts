@@ -1,0 +1,347 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request from 'supertest';
+import * as bcrypt from 'bcrypt';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/database/prisma.service';
+import { UserRole, UserStatus, AdminRole } from '@prisma/client';
+
+jest.setTimeout(60000);
+
+describe('Admin & Feature Flags System (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+
+  const testRunId = Date.now().toString().slice(-6);
+  const superAdminEmail = `superadmin_${testRunId}@test.com`;
+  const supportAdminEmail = `supportadmin_${testRunId}@test.com`;
+  const testUserEmail = `targetuser_${testRunId}@test.com`;
+  const password = 'SuperSecurePass123!';
+
+  let superAdminUserId: string;
+  let superAdminToken: string;
+  let supportAdminUserId: string;
+  let supportAdminToken: string;
+  let targetUserId: string;
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+
+    prisma = app.get<PrismaService>(PrismaService);
+
+    // Create a seed Super Admin in DB for E2E tests
+    const passwordHash = await bcrypt.hash(password, 10);
+    const superUser = await prisma.user.create({
+      data: {
+        email: superAdminEmail,
+        passwordHash,
+        role: UserRole.admin,
+        status: UserStatus.active,
+        nationalityCode: 'PK',
+        adminProfile: {
+          create: {
+            isSuperAdmin: true,
+            roles: [
+              AdminRole.super_admin,
+              AdminRole.support_admin,
+              AdminRole.api_control_admin,
+              AdminRole.compliance_admin,
+            ],
+            department: 'Master Security',
+          },
+        },
+      },
+    });
+    superAdminUserId = superUser.id;
+
+    // Create a target regular user
+    const targetUser = await prisma.user.create({
+      data: {
+        email: testUserEmail,
+        passwordHash,
+        role: UserRole.patient,
+        status: UserStatus.active,
+        nationalityCode: 'PK',
+      },
+    });
+    targetUserId = targetUser.id;
+
+    // Login as Super Admin
+    const loginRes = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        identifier: superAdminEmail,
+        password,
+      });
+
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.user.roles).toContain('super_admin');
+    superAdminToken = loginRes.body.accessToken;
+  });
+
+  afterAll(async () => {
+    try {
+      if (supportAdminUserId) {
+        await prisma.refreshToken.deleteMany({ where: { userId: supportAdminUserId } });
+        await prisma.adminProfile.deleteMany({ where: { userId: supportAdminUserId } });
+        await prisma.user.deleteMany({ where: { id: supportAdminUserId } });
+      }
+      if (targetUserId) {
+        await prisma.refreshToken.deleteMany({ where: { userId: targetUserId } });
+        await prisma.user.deleteMany({ where: { id: targetUserId } });
+      }
+      if (superAdminUserId) {
+        await prisma.refreshToken.deleteMany({ where: { userId: superAdminUserId } });
+        await prisma.adminProfile.deleteMany({ where: { userId: superAdminUserId } });
+        await prisma.user.deleteMany({ where: { id: superAdminUserId } });
+      }
+      // Re-enable auth.login flag if altered
+      await prisma.systemFeatureFlag.updateMany({
+        where: { key: 'auth.forgot_password' },
+        data: { isEnabled: true, disabledReason: null },
+      });
+      await app.close();
+    } catch {
+      // ignore cleanup errors
+    }
+  });
+
+  describe('Admin Authentication & Self Profile', () => {
+    it('GET /v1/auth/me should return admin identity and roles', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/auth/me')
+        .set('Authorization', `Bearer ${superAdminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.email).toBe(superAdminEmail);
+      expect(res.body.roles).toContain('super_admin');
+    });
+  });
+
+  describe('Feature Flags Management & Guard Enforcement', () => {
+    it('GET /v1/admin/feature-flags should list system flags', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/feature-flags')
+        .set('Authorization', `Bearer ${superAdminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body)).toBe(true);
+      expect(res.body.some((f: any) => f.key === 'auth.forgot_password')).toBe(true);
+    });
+
+    it('PATCH /v1/admin/feature-flags/:key should reject disabling flag without a reason', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/v1/admin/feature-flags/auth.forgot_password')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          isEnabled: false,
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('reason');
+    });
+
+    it('PATCH /v1/admin/feature-flags/:key should disable a flag', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/v1/admin/feature-flags/auth.forgot_password')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          isEnabled: false,
+          reason: 'Emergency maintenance on mail gateway',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.isEnabled).toBe(false);
+      expect(res.body.disabledReason).toContain('maintenance');
+    });
+
+    it('POST /v1/auth/forgot-password should return 503 when feature is disabled', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/forgot-password')
+        .send({
+          identifier: testUserEmail,
+        });
+
+      expect(res.status).toBe(503);
+      expect(res.body.message).toContain('Emergency maintenance on mail gateway');
+    });
+
+    it('PATCH /v1/admin/feature-flags/:key should re-enable the flag', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/v1/admin/feature-flags/auth.forgot_password')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          isEnabled: true,
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.isEnabled).toBe(true);
+    });
+  });
+
+  describe('User Status Management (Block / Suspend / Activate)', () => {
+    it('GET /v1/admin/users/:id should reject invalid non-UUID parameter', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/users/not-a-valid-uuid')
+        .set('Authorization', `Bearer ${superAdminToken}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('uuid');
+    });
+
+    it('PATCH /v1/admin/users/:id/status should reject blocking without reason', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/admin/users/${targetUserId}/status`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          status: 'blocked',
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('reason');
+    });
+
+    it('PATCH /v1/admin/users/:id/status should block a user', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/admin/users/${targetUserId}/status`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          status: 'blocked',
+          reason: 'Terms violation (suspicious activities detected)',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.user.status).toBe('blocked');
+      expect(res.body.user.blockedReason).toBe('Terms violation (suspicious activities detected)');
+    });
+
+    it('POST /v1/auth/login should reject login for blocked user', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .send({
+          identifier: testUserEmail,
+          password,
+        });
+
+      expect(res.status).toBe(403);
+      expect(res.body.message).toContain('Account has been blocked');
+    });
+
+    it('PATCH /v1/admin/users/:id/status should unblock and re-activate user', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/admin/users/${targetUserId}/status`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          status: 'active',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.user.status).toBe('active');
+      expect(res.body.user.blockedReason).toBeNull();
+    });
+
+    it('POST /v1/auth/login should now succeed for re-activated user', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .send({
+          identifier: testUserEmail,
+          password,
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.accessToken).toBeDefined();
+    });
+  });
+
+  describe('Admin Privilege & Role Control', () => {
+    it('POST /v1/admin/admins should allow super_admin to create privileged admin', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/admin/admins')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          email: supportAdminEmail,
+          password,
+          fullName: 'Support Representative',
+          roles: ['support_admin'],
+          department: 'Customer Care',
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.email).toBe(supportAdminEmail);
+      expect(res.body.adminProfile.roles).toContain('support_admin');
+      supportAdminUserId = res.body.id;
+    });
+
+    it('Non-super admin cannot access /v1/admin/admins', async () => {
+      // Login as support admin
+      const loginRes = await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .send({
+          identifier: supportAdminEmail,
+          password,
+        });
+
+      expect(loginRes.status).toBe(200);
+      supportAdminToken = loginRes.body.accessToken;
+
+      // Try creating another admin with support_admin token
+      const res = await request(app.getHttpServer())
+        .post('/v1/admin/admins')
+        .set('Authorization', `Bearer ${supportAdminToken}`)
+        .send({
+          email: `attacker_${testRunId}@test.com`,
+          password,
+          fullName: 'Fake Admin',
+          roles: ['super_admin'],
+        });
+
+      expect(res.status).toBe(403);
+    });
+
+    it('DELETE /v1/admin/admins/:id prevents self-deletion', async () => {
+      const res = await request(app.getHttpServer())
+        .delete(`/v1/admin/admins/${superAdminUserId}`)
+        .set('Authorization', `Bearer ${superAdminToken}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('cannot delete their own account');
+    });
+  });
+
+  describe('Audit Logging Verification', () => {
+    it('GET /v1/admin/audit-logs should retrieve recorded admin actions', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/audit-logs?limit=10')
+        .set('Authorization', `Bearer ${superAdminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.items).toBeDefined();
+      expect(Array.isArray(res.body.items)).toBe(true);
+
+      const actionCodes = res.body.items.map((i: any) => i.actionCode);
+      // We performed USER_BLOCKED, FEATURE_FLAG_DISABLED, ADMIN_CREATED during this test suite
+      expect(
+        actionCodes.some(
+          (code: string) =>
+            code === 'USER_BLOCKED' ||
+            code === 'FEATURE_FLAG_DISABLED' ||
+            code === 'ADMIN_CREATED',
+        ),
+      ).toBe(true);
+    });
+  });
+});
+

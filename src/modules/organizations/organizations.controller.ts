@@ -1,0 +1,126 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Body,
+  Param,
+  Query,
+  Req,
+  HttpStatus,
+  UseGuards,
+  HttpCode,
+  ParseUUIDPipe,
+} from '@nestjs/common';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiParam,
+  ApiQuery,
+} from '@nestjs/swagger';
+import { Request } from 'express';
+import { OrganizationsService } from './organizations.service';
+import {
+  RegisterOrganizationDto,
+  CreateApiClientDto,
+} from './dto';
+import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
+import { RequireFeatureFlag } from '../feature-flags/feature-flag.decorator';
+
+@ApiTags('Organizations')
+@Controller('organizations')
+export class OrganizationsController {
+  constructor(private readonly orgService: OrganizationsService) {}
+
+  private getClientIp(req: Request): string | undefined {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string') {
+      return forwarded.split(',')[0].trim();
+    }
+    return req.ip;
+  }
+
+  // ============================================================================
+  // 1. Organization Registration (Public)
+  // ============================================================================
+
+  @Post('register')
+  @UseGuards(FeatureFlagsGuard)
+  @RequireFeatureFlag('organizations.register')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Register a new healthcare organization (Hospital / Clinic / Laboratory)',
+    description:
+      'Creates a pending organization, registers its primary owner/administrator, and dispatches a verification code. Platform admin approval is required before full activation.',
+  })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Organization successfully registered' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation failed' })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'Official email or admin email/phone already registered' })
+  async registerOrganization(
+    @Body() dto: RegisterOrganizationDto,
+    @Req() req: Request,
+  ) {
+    return this.orgService.registerOrganization(dto, this.getClientIp(req));
+  }
+
+  // ============================================================================
+  // 2. Organization API Clients Management (Owner / Admin Only)
+  // ============================================================================
+
+  @Get('me/api-clients')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @ApiOperation({
+    summary: 'List API clients belonging to the authenticated user’s organization',
+  })
+  @ApiQuery({ name: 'organizationId', required: false, description: 'Optional organization UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'List of active/revoked API clients' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Not a member of the organization' })
+  async listApiClients(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('organizationId') organizationId?: string,
+  ) {
+    return this.orgService.listApiClients(user.id, organizationId);
+  }
+
+  @Post('me/api-clients')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create a new OAuth2 API Client for EHR / FHIR machine-to-machine integration',
+    description:
+      'Generates clientId and a raw clientSecret. The clientSecret is shown only once upon creation and cannot be retrieved later.',
+  })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'API Client created with credentials' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Organization not in verified status' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Requires owner or admin role in organization' })
+  async createApiClient(
+    @Body() dto: CreateApiClientDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.createApiClient(user.id, dto, this.getClientIp(req));
+  }
+
+  @Delete('me/api-clients/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'Revoke an organization API client credential' })
+  @ApiParam({ name: 'id', description: 'API Client UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'API Client revoked' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'API Client not found' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Insufficient permissions' })
+  async deleteApiClient(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.deleteApiClient(user.id, id, this.getClientIp(req));
+  }
+}
+
