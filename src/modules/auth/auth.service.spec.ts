@@ -65,7 +65,19 @@ describe('AuthService', () => {
 
   beforeEach(async () => {
     const mockRepo: Partial<jest.Mocked<AuthRepository>> = {
-      transaction: jest.fn().mockImplementation((cb) => cb({})),
+      transaction: jest.fn().mockImplementation((cb) =>
+        cb({
+          organization: {
+            create: jest.fn().mockResolvedValue({ id: 'org-id-123' }),
+          },
+          organizationMember: {
+            create: jest.fn().mockResolvedValue({ id: 'mem-id-123' }),
+          },
+          practitionerRole: {
+            create: jest.fn().mockResolvedValue({ id: 'role-id-123' }),
+          },
+        }),
+      ),
       findUserByEmail: jest.fn(),
       findUserByPhone: jest.fn(),
       findUserById: jest.fn(),

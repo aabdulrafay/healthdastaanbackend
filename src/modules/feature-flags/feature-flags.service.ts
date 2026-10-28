@@ -10,6 +10,7 @@ export const DEFAULT_FEATURE_FLAGS = [
   { key: 'auth.forgot_password', description: 'Forgot password reset requests' },
   { key: 'appointments.create', description: 'Appointment booking creation' },
   { key: 'phr.document_upload', description: 'Clinical document uploads' },
+  { key: 'organizations.register', description: 'Healthcare organization registration' },
 ];
 
 @Injectable()

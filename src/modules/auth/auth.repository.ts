@@ -5,6 +5,8 @@ import {
   Patient,
   Practitioner,
   AdminProfile,
+  OrganizationMember,
+  Organization,
   RefreshToken,
   VerificationCode,
   VerificationChannel,
@@ -17,6 +19,11 @@ export type UserWithProfiles = User & {
   patient: Patient | null;
   practitioner: Practitioner | null;
   adminProfile: AdminProfile | null;
+  organizationMembers?: Array<
+    OrganizationMember & {
+      organization: Organization;
+    }
+  >;
 };
 
 @Injectable()
@@ -45,6 +52,11 @@ export class AuthRepository {
         patient: true,
         practitioner: true,
         adminProfile: true,
+        organizationMembers: {
+          include: {
+            organization: true,
+          },
+        },
       },
     });
   }
@@ -61,6 +73,11 @@ export class AuthRepository {
         patient: true,
         practitioner: true,
         adminProfile: true,
+        organizationMembers: {
+          include: {
+            organization: true,
+          },
+        },
       },
     });
   }
@@ -75,6 +92,11 @@ export class AuthRepository {
         patient: true,
         practitioner: true,
         adminProfile: true,
+        organizationMembers: {
+          include: {
+            organization: true,
+          },
+        },
       },
     });
   }
