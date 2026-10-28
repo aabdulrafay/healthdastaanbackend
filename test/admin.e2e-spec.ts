@@ -142,6 +142,18 @@ describe('Admin & Feature Flags System (e2e)', () => {
       expect(res.body.some((f: any) => f.key === 'auth.forgot_password')).toBe(true);
     });
 
+    it('PATCH /v1/admin/feature-flags/:key should reject disabling flag without a reason', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/v1/admin/feature-flags/auth.forgot_password')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          isEnabled: false,
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('reason');
+    });
+
     it('PATCH /v1/admin/feature-flags/:key should disable a flag', async () => {
       const res = await request(app.getHttpServer())
         .patch('/v1/admin/feature-flags/auth.forgot_password')
@@ -181,6 +193,27 @@ describe('Admin & Feature Flags System (e2e)', () => {
   });
 
   describe('User Status Management (Block / Suspend / Activate)', () => {
+    it('GET /v1/admin/users/:id should reject invalid non-UUID parameter', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/users/not-a-valid-uuid')
+        .set('Authorization', `Bearer ${superAdminToken}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('uuid');
+    });
+
+    it('PATCH /v1/admin/users/:id/status should reject blocking without reason', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/admin/users/${targetUserId}/status`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          status: 'blocked',
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('reason');
+    });
+
     it('PATCH /v1/admin/users/:id/status should block a user', async () => {
       const res = await request(app.getHttpServer())
         .patch(`/v1/admin/users/${targetUserId}/status`)

@@ -577,3 +577,10 @@ All error responses from the backend adhere to this consistent JSON structure:
   "requestId": "4c947098-b861-463e-a16d-e9622d10034a"
 }
 ```
+
+---
+
+## 6. Frontend Form Validation Specification
+
+For complete field constraints, regex specifications, and ready-to-use **Zod (Web)** and **Dart (Flutter)** validation schemas, see:
+👉 **[Frontend Validation Specification](../Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**
