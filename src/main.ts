@@ -22,10 +22,61 @@ async function bootstrap() {
   ]);
 
   // Security Middleware
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
+
+  const defaultAllowedOrigins = [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'http://localhost:5173',
+    'https://healthdastaan.com',
+    'https://www.healthdastaan.com',
+    'https://admin.healthdastaan.com',
+  ];
+
+  const allowedOriginsSet = new Set([...defaultAllowedOrigins, ...corsOrigins]);
+  const allowAll = corsOrigins.includes('*');
+
   app.enableCors({
-    origin: corsOrigins,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      if (allowAll) {
+        return callback(null, true);
+      }
+
+      const isAllowed =
+        allowedOriginsSet.has(origin) ||
+        /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
+        /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin) ||
+        /^https:\/\/([a-z0-9-]+\.)*healthdastaan\.com$/.test(origin);
+
+      if (isAllowed) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Origin',
+      'X-Requested-With',
+      'Content-Type',
+      'Accept',
+      'Authorization',
+      'X-Request-Id',
+      'x-request-id',
+    ],
+    exposedHeaders: ['X-Request-Id', 'x-request-id'],
     credentials: true,
+    preflightContinue: false,
+    optionsSuccessStatus: 204,
   });
 
   // Global Prefix: URI versioning (/v1)
