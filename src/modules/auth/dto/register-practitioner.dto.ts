@@ -4,8 +4,10 @@ import {
   IsOptional,
   IsString,
   MinLength,
-  Matches,
   IsEnum,
+  IsDateString,
+  IsBoolean,
+  Length,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -34,9 +36,7 @@ export class RegisterPractitionerDto {
 
   @ApiPropertyOptional({ example: '+923001234567' })
   @IsOptional()
-  @Matches(/^\+92[0-9]{10}$/, {
-    message: 'Phone must be a valid Pakistani number (+923XXXXXXXXX)',
-  })
+  @IsString()
   phone?: string;
 
   @ApiProperty({ example: 'SecurePassword123!', minLength: 8 })
@@ -45,15 +45,41 @@ export class RegisterPractitionerDto {
   @MinLength(8)
   password: string;
 
-  @ApiProperty({ example: 'Ali' })
+  @ApiProperty({ example: 'PK', description: 'ISO 3166-1 alpha-2 country code' })
   @IsNotEmpty()
   @IsString()
-  givenName: string;
+  @Length(2, 2, { message: 'nationality_code must be a 2-letter ISO country code' })
+  nationality_code: string;
 
-  @ApiProperty({ example: 'Raza' })
-  @IsNotEmpty()
+  @ApiPropertyOptional({ example: 'PK', description: 'CamelCase alias for nationality_code' })
+  @IsOptional()
   @IsString()
-  familyName: string;
+  nationalityCode?: string;
+
+  @ApiPropertyOptional({ example: 'Dr. Ali Raza' })
+  @IsOptional()
+  @IsString()
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: 'Ali' })
+  @IsOptional()
+  @IsString()
+  givenName?: string;
+
+  @ApiPropertyOptional({ example: 'Raza' })
+  @IsOptional()
+  @IsString()
+  familyName?: string;
+
+  @ApiPropertyOptional({ example: '1985-06-20' })
+  @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string;
+
+  @ApiPropertyOptional({ example: '1985-06-20' })
+  @IsOptional()
+  @IsDateString()
+  dob?: string;
 
   @ApiPropertyOptional({
     enum: ['male', 'female', 'other', 'unknown'],
@@ -73,6 +99,18 @@ export class RegisterPractitionerDto {
   @IsString()
   registrationAuthority?: string;
 
+  @ApiPropertyOptional({ example: 'PK', default: 'PK', description: 'Country of license registration' })
+  @IsOptional()
+  @IsString()
+  @Length(2, 2)
+  registrationCountry?: string;
+
+  @ApiPropertyOptional({ example: 'PK', description: 'Backwards compatibility alias' })
+  @IsOptional()
+  @IsString()
+  @Length(2, 2)
+  registration_country?: string;
+
   @ApiProperty({
     enum: PractitionerCategoryDto,
     example: PractitionerCategoryDto.psychiatrist,
@@ -91,4 +129,25 @@ export class RegisterPractitionerDto {
   @IsOptional()
   @IsString()
   bio?: string;
+
+  @ApiPropertyOptional({
+    example: '42101-1234567-1',
+    description: 'National ID or Passport',
+  })
+  @IsOptional()
+  @IsString()
+  nationalId?: string;
+
+  @ApiPropertyOptional({
+    example: '42101-1234567-1',
+    description: 'Legacy alias for CNIC/National ID',
+  })
+  @IsOptional()
+  @IsString()
+  cnic?: string;
+
+  @ApiPropertyOptional({ example: true, default: true })
+  @IsOptional()
+  @IsBoolean()
+  acceptedTerms?: boolean;
 }

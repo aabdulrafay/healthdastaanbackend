@@ -19,14 +19,24 @@ export class RolesGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const user = request.user;
 
-    if (!user || !user.role) {
+    if (!user) {
+      throw new ForbiddenException('Access denied: user is not authenticated');
+    }
+
+    const userRoles: string[] = Array.isArray(user.roles)
+      ? user.roles
+      : user.role
+        ? [user.role]
+        : [];
+
+    if (userRoles.length === 0) {
       throw new ForbiddenException('Access denied: user role is not established');
     }
 
-    const hasRole = requiredRoles.includes(user.role);
+    const hasRole = requiredRoles.some((role) => userRoles.includes(role));
     if (!hasRole) {
       throw new ForbiddenException(
-        `Access denied: required role(s) [${requiredRoles.join(', ')}], user has role '${user.role}'`,
+        `Access denied: required role(s) [${requiredRoles.join(', ')}], user has role(s) [${userRoles.join(', ')}]`,
       );
     }
 

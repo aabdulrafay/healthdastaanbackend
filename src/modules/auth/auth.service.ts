@@ -18,6 +18,7 @@ import {
   DevicePlatform,
   PractitionerCategory,
   Gender,
+  IdentifierType,
 } from '@prisma/client';
 import { AuthRepository, UserWithProfiles } from './auth.repository';
 import {
@@ -55,70 +56,188 @@ export class AuthService {
       throw new BadRequestException('Either email or phone number must be provided');
     }
 
-    if (dto.email) {
-      const existing = await this.authRepository.findUserByEmail(dto.email);
-      if (existing) {
-        throw new ConflictException('An account with this email already exists');
+    const nationalityCode = (dto.nationality_code || dto.nationalityCode || 'PK').toUpperCase().slice(0, 2);
+    const nationalId = dto.nationalId || dto.cnic;
+    if (nationalId && nationalityCode === 'PK') {
+      const cnicRegex = /^\d{5}-?\d{7}-?\d{1}$/;
+      if (!cnicRegex.test(nationalId.trim())) {
+        throw new BadRequestException('Invalid Pakistani CNIC format. Expected format: 12345-1234567-1');
       }
     }
 
-    if (dto.phone) {
-      const existing = await this.authRepository.findUserByPhone(dto.phone);
-      if (existing) {
-        throw new ConflictException('An account with this phone number already exists');
-      }
+    const normalizedPhone = dto.phone ? this.normalizePhone(dto.phone, nationalityCode) : null;
+    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
+    const names = this.parseNames(dto);
+    const dob = dto.dateOfBirth ? new Date(dto.dateOfBirth) : (dto.dob ? new Date(dto.dob) : null);
+
+    // Check if user already exists
+    let existingUser: UserWithProfiles | null = null;
+    if (normalizedEmail) {
+      existingUser = await this.authRepository.findUserByEmail(normalizedEmail);
+    }
+    if (!existingUser && normalizedPhone) {
+      existingUser =
+        (await this.authRepository.findUserByPhone(normalizedPhone)) ||
+        (await this.authRepository.findUserByPhone(dto.phone!.trim()));
     }
 
+    // Role linking or conflict
+    if (existingUser) {
+      if (existingUser.patient) {
+        throw new ConflictException('This account is already registered as a patient');
+      }
+
+      // User exists as practitioner (or other role), linking patient role:
+      const isPasswordValid = await bcrypt.compare(dto.password, existingUser.passwordHash);
+      if (!isPasswordValid) {
+        throw new UnauthorizedException(
+          'Existing account password does not match. Please provide the correct password to link patient role.',
+        );
+      }
+
+      await this.authRepository.transaction(async (tx) => {
+        if (!existingUser.nationalityCode && nationalityCode) {
+          await this.authRepository.updateUser(existingUser.id, { nationalityCode }, tx);
+        }
+
+        const systemOrgId = await this.authRepository.findOrCreateSystemOrganization(tx);
+
+        const patient = await this.authRepository.createPatient(
+          {
+            userId: existingUser.id,
+            givenName: names.givenName,
+            familyName: names.familyName,
+            dob,
+            gender: (dto.gender as Gender) || Gender.unknown,
+            createdByOrganizationId: systemOrgId,
+          },
+          tx,
+        );
+
+        if (nationalId) {
+          const hashedId = this.hashNationalId(nationalId);
+          const isPk = nationalityCode === 'PK';
+          await this.authRepository.createPatientIdentifier(
+            {
+              patientId: patient.id,
+              organizationId: systemOrgId,
+              idType: isPk ? IdentifierType.cnic_hash : IdentifierType.passport,
+              system: isPk ? 'PK-CNIC' : 'PASSPORT',
+              value: hashedId,
+              verifiedStatus: 'unverified',
+            },
+            tx,
+          );
+        }
+
+        const phoneToStore = normalizedPhone || existingUser.phone;
+        if (phoneToStore) {
+          await this.authRepository.createPatientIdentifier(
+            {
+              patientId: patient.id,
+              organizationId: systemOrgId,
+              idType: IdentifierType.phone,
+              system: 'PHONE',
+              value: phoneToStore,
+              verifiedStatus: 'unverified',
+            },
+            tx,
+          );
+        }
+
+        const { code, codeHash } = this.generateOtp();
+        const channel: VerificationChannel = existingUser.email ? 'email' : 'phone';
+
+        await this.authRepository.createVerificationCode(
+          {
+            userId: existingUser.id,
+            channel,
+            purpose: 'verify_account',
+            codeHash,
+            expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          },
+          tx,
+        );
+
+        this.logger.log(
+          `[DEV OTP] Account verification OTP for role linking ${existingUser.email || existingUser.phone} (${existingUser.id}): ${code}`,
+        );
+      });
+
+      const updatedUser = await this.authRepository.findUserById(existingUser.id);
+      const roles = updatedUser ? this.getUserRoles(updatedUser) : ['practitioner', 'patient'];
+
+      return {
+        userId: existingUser.id,
+        roles,
+        message: 'Patient profile linked successfully. Please verify the 6-digit code sent to your email/phone.',
+        email: existingUser.email || undefined,
+        phone: existingUser.phone || undefined,
+      };
+    }
+
+    // New patient registration
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
     const user = await this.authRepository.transaction(async (tx) => {
-      // 1. Create User record
       const newUser = await this.authRepository.createUser(
         {
           role: 'patient',
-          email: dto.email ? dto.email.toLowerCase().trim() : null,
-          phone: dto.phone ? dto.phone.trim() : null,
+          email: normalizedEmail,
+          phone: normalizedPhone,
+          nationalityCode,
           passwordHash,
           status: 'pending_verification',
         },
         tx,
       );
 
-      // 2. Ensure System Organization exists for attribution
       const systemOrgId = await this.authRepository.findOrCreateSystemOrganization(tx);
 
-      // 3. Create Patient Profile
       const patient = await this.authRepository.createPatient(
         {
           userId: newUser.id,
-          givenName: dto.givenName.trim(),
-          familyName: dto.familyName.trim(),
-          dob: dto.dob ? new Date(dto.dob) : null,
+          givenName: names.givenName,
+          familyName: names.familyName,
+          dob,
           gender: (dto.gender as Gender) || Gender.unknown,
           createdByOrganizationId: systemOrgId,
         },
         tx,
       );
 
-      // 4. If CNIC is provided, store HMAC-SHA256 hashed value in patient_identifiers
-      if (dto.cnic) {
-        const cnicHmac = this.hashCnic(dto.cnic);
+      if (nationalId) {
+        const hashedId = this.hashNationalId(nationalId);
+        const isPk = nationalityCode === 'PK';
         await this.authRepository.createPatientIdentifier(
           {
             patientId: patient.id,
             organizationId: systemOrgId,
-            idType: 'cnic_hash',
-            system: 'urn:healthdastaan:identifier:cnic-hmac',
-            value: cnicHmac,
+            idType: isPk ? IdentifierType.cnic_hash : IdentifierType.passport,
+            system: isPk ? 'PK-CNIC' : 'PASSPORT',
+            value: hashedId,
             verifiedStatus: 'unverified',
           },
           tx,
         );
       }
 
-      // 5. Generate and store 6-digit OTP
+      if (normalizedPhone) {
+        await this.authRepository.createPatientIdentifier(
+          {
+            patientId: patient.id,
+            organizationId: systemOrgId,
+            idType: IdentifierType.phone,
+            system: 'PHONE',
+            value: normalizedPhone,
+            verifiedStatus: 'unverified',
+          },
+          tx,
+        );
+      }
+
       const { code, codeHash } = this.generateOtp();
-      const channel: VerificationChannel = dto.email ? 'email' : 'phone';
+      const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
 
       await this.authRepository.createVerificationCode(
         {
@@ -126,14 +245,13 @@ export class AuthService {
           channel,
           purpose: 'verify_account',
           codeHash,
-          expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
         },
         tx,
       );
 
-      // Log OTP in development for testing convenience
       this.logger.log(
-        `[DEV OTP] Account verification OTP for ${dto.email || dto.phone} (${newUser.id}): ${code}`,
+        `[DEV OTP] Account verification OTP for ${normalizedEmail || normalizedPhone} (${newUser.id}): ${code}`,
       );
 
       return newUser;
@@ -141,6 +259,7 @@ export class AuthService {
 
     return {
       userId: user.id,
+      roles: ['patient'],
       message: 'Account created successfully. Please verify the 6-digit code sent to your email/phone.',
       email: user.email || undefined,
       phone: user.phone || undefined,
@@ -155,55 +274,140 @@ export class AuthService {
       throw new BadRequestException('Either email or phone number must be provided');
     }
 
-    if (dto.email) {
-      const existing = await this.authRepository.findUserByEmail(dto.email);
-      if (existing) {
-        throw new ConflictException('An account with this email already exists');
+    const nationalityCode = (dto.nationality_code || dto.nationalityCode || 'PK').toUpperCase().slice(0, 2);
+    const regCountry = (
+      dto.registrationCountry ||
+      dto.registration_country ||
+      nationalityCode
+    ).toUpperCase().slice(0, 2);
+
+    const nationalId = dto.nationalId || dto.cnic;
+    if (nationalId && nationalityCode === 'PK') {
+      const cnicRegex = /^\d{5}-?\d{7}-?\d{1}$/;
+      if (!cnicRegex.test(nationalId.trim())) {
+        throw new BadRequestException('Invalid Pakistani CNIC format. Expected format: 12345-1234567-1');
       }
     }
 
-    if (dto.phone) {
-      const existing = await this.authRepository.findUserByPhone(dto.phone);
-      if (existing) {
-        throw new ConflictException('An account with this phone number already exists');
-      }
+    const normalizedPhone = dto.phone ? this.normalizePhone(dto.phone, nationalityCode) : null;
+    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
+    const names = this.parseNames(dto);
+
+    // Check if user already exists
+    let existingUser: UserWithProfiles | null = null;
+    if (normalizedEmail) {
+      existingUser = await this.authRepository.findUserByEmail(normalizedEmail);
+    }
+    if (!existingUser && normalizedPhone) {
+      existingUser =
+        (await this.authRepository.findUserByPhone(normalizedPhone)) ||
+        (await this.authRepository.findUserByPhone(dto.phone!.trim()));
     }
 
+    if (existingUser) {
+      if (existingUser.practitioner) {
+        throw new ConflictException('This account is already registered as a practitioner');
+      }
+
+      // User exists as patient, linking practitioner role:
+      const isPasswordValid = await bcrypt.compare(dto.password, existingUser.passwordHash);
+      if (!isPasswordValid) {
+        throw new UnauthorizedException(
+          'Existing account password does not match. Please provide the correct password to link practitioner role.',
+        );
+      }
+
+      await this.authRepository.transaction(async (tx) => {
+        if (!existingUser.nationalityCode && nationalityCode) {
+          await this.authRepository.updateUser(existingUser.id, { nationalityCode }, tx);
+        }
+
+        await this.authRepository.createPractitioner(
+          {
+            userId: existingUser.id,
+            givenName: names.givenName,
+            familyName: names.familyName,
+            gender: (dto.gender as Gender) || Gender.unknown,
+            registrationNumber: dto.registrationNumber.trim(),
+            registrationAuthority: dto.registrationAuthority?.trim() || 'PMDC',
+            category: dto.category as PractitionerCategory,
+            qualification: dto.qualification?.trim() || null,
+            bio: dto.bio?.trim() || null,
+            registrationCountry: regCountry,
+            verified: false,
+            verificationStatus: 'pending',
+          },
+          tx,
+        );
+
+        const { code, codeHash } = this.generateOtp();
+        const channel: VerificationChannel = existingUser.email ? 'email' : 'phone';
+
+        await this.authRepository.createVerificationCode(
+          {
+            userId: existingUser.id,
+            channel,
+            purpose: 'verify_account',
+            codeHash,
+            expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          },
+          tx,
+        );
+
+        this.logger.log(
+          `[DEV OTP] Practitioner verification OTP for role linking ${existingUser.email || existingUser.phone} (${existingUser.id}): ${code}`,
+        );
+      });
+
+      const updatedUser = await this.authRepository.findUserById(existingUser.id);
+      const roles = updatedUser ? this.getUserRoles(updatedUser) : ['patient', 'practitioner'];
+
+      return {
+        userId: existingUser.id,
+        roles,
+        message:
+          'Practitioner account linked. Please verify your OTP. License credentials will be reviewed by admin.',
+        email: existingUser.email || undefined,
+        phone: existingUser.phone || undefined,
+      };
+    }
+
+    // New practitioner registration
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
     const user = await this.authRepository.transaction(async (tx) => {
-      // 1. Create User record
       const newUser = await this.authRepository.createUser(
         {
           role: 'practitioner',
-          email: dto.email ? dto.email.toLowerCase().trim() : null,
-          phone: dto.phone ? dto.phone.trim() : null,
+          email: normalizedEmail,
+          phone: normalizedPhone,
+          nationalityCode,
           passwordHash,
           status: 'pending_verification',
         },
         tx,
       );
 
-      // 2. Create Practitioner profile
       await this.authRepository.createPractitioner(
         {
           userId: newUser.id,
-          givenName: dto.givenName.trim(),
-          familyName: dto.familyName.trim(),
+          givenName: names.givenName,
+          familyName: names.familyName,
           gender: (dto.gender as Gender) || Gender.unknown,
           registrationNumber: dto.registrationNumber.trim(),
           registrationAuthority: dto.registrationAuthority?.trim() || 'PMDC',
           category: dto.category as PractitionerCategory,
           qualification: dto.qualification?.trim() || null,
           bio: dto.bio?.trim() || null,
+          registrationCountry: regCountry,
+          verified: false,
           verificationStatus: 'pending',
         },
         tx,
       );
 
-      // 3. Generate and store OTP
       const { code, codeHash } = this.generateOtp();
-      const channel: VerificationChannel = dto.email ? 'email' : 'phone';
+      const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
 
       await this.authRepository.createVerificationCode(
         {
@@ -217,7 +421,7 @@ export class AuthService {
       );
 
       this.logger.log(
-        `[DEV OTP] Practitioner verification OTP for ${dto.email || dto.phone} (${newUser.id}): ${code}`,
+        `[DEV OTP] Practitioner verification OTP for ${normalizedEmail || normalizedPhone} (${newUser.id}): ${code}`,
       );
 
       return newUser;
@@ -225,6 +429,7 @@ export class AuthService {
 
     return {
       userId: user.id,
+      roles: ['practitioner'],
       message:
         'Practitioner account created. Please verify your OTP. License credentials will be reviewed by admin.',
       email: user.email || undefined,
@@ -243,7 +448,8 @@ export class AuthService {
     const isEmail = dto.identifier.includes('@');
     const user = isEmail
       ? await this.authRepository.findUserByEmail(dto.identifier)
-      : await this.authRepository.findUserByPhone(dto.identifier);
+      : (await this.authRepository.findUserByPhone(dto.identifier)) ||
+        (await this.authRepository.findUserByPhone(this.normalizePhone(dto.identifier) || ''));
 
     if (!user) {
       throw new UnauthorizedException('Invalid email/phone or password');
@@ -370,7 +576,8 @@ export class AuthService {
     const isEmail = dto.identifier.includes('@');
     const user = isEmail
       ? await this.authRepository.findUserByEmail(dto.identifier)
-      : await this.authRepository.findUserByPhone(dto.identifier);
+      : (await this.authRepository.findUserByPhone(dto.identifier)) ||
+        (await this.authRepository.findUserByPhone(this.normalizePhone(dto.identifier) || ''));
 
     // Prevent account enumeration: return success even if user does not exist
     if (!user) {
@@ -546,10 +753,116 @@ export class AuthService {
   // HELPER METHODS
   // ============================================================================
 
-  private generateAccessToken(user: UserWithProfiles | { id: string; role: string; email?: string | null; phone?: string | null }): string {
+  getUserRoles(user: { patient?: any | null; practitioner?: any | null; role?: string }): string[] {
+    const roles: string[] = [];
+    if (user.patient) roles.push('patient');
+    if (user.practitioner) roles.push('practitioner');
+    if (roles.length === 0 && user.role) roles.push(user.role);
+    return roles;
+  }
+
+  getUserFullName(user: {
+    patient?: { givenName?: string | null; familyName?: string | null } | null;
+    practitioner?: { givenName?: string | null; familyName?: string | null } | null;
+  }): string | null {
+    const p = user.patient || user.practitioner;
+    if (!p) return null;
+    const parts = [p.givenName, p.familyName].filter(Boolean);
+    return parts.length > 0 ? parts.join(' ').trim() : null;
+  }
+
+  private parseNames(dto: {
+    fullName?: string;
+    givenName?: string;
+    familyName?: string;
+  }): { givenName: string; familyName: string; fullName: string } {
+    let givenName = (dto.givenName || '').trim();
+    let familyName = (dto.familyName || '').trim();
+
+    if (dto.fullName && dto.fullName.trim()) {
+      const full = dto.fullName.trim();
+      if (!givenName && !familyName) {
+        const spaceIdx = full.indexOf(' ');
+        if (spaceIdx !== -1) {
+          givenName = full.slice(0, spaceIdx).trim();
+          familyName = full.slice(spaceIdx + 1).trim();
+        } else {
+          givenName = full;
+          familyName = '';
+        }
+      }
+    }
+
+    const fullName = [givenName, familyName].filter(Boolean).join(' ') || (dto.fullName ? dto.fullName.trim() : 'User');
+    if (!givenName) {
+      givenName = fullName;
+    }
+
+    return { givenName, familyName, fullName };
+  }
+
+  private normalizePhone(phone?: string | null, nationalityCode = 'PK'): string | null {
+    if (!phone) return null;
+    const trimmed = phone.trim();
+    if (!trimmed) return null;
+
+    if (trimmed.startsWith('+')) {
+      const clean = '+' + trimmed.slice(1).replace(/\D/g, '');
+      return clean.length >= 8 ? clean : trimmed;
+    }
+
+    if (trimmed.startsWith('00')) {
+      const clean = '+' + trimmed.slice(2).replace(/\D/g, '');
+      return clean.length >= 8 ? clean : trimmed;
+    }
+
+    const digits = trimmed.replace(/\D/g, '');
+    if (nationalityCode.toUpperCase() === 'PK') {
+      if (digits.startsWith('0') && digits.length === 11) {
+        return '+92' + digits.slice(1);
+      }
+      if (digits.startsWith('92') && (digits.length === 12 || digits.length === 11)) {
+        return '+' + digits;
+      }
+      if (digits.length === 10) {
+        return '+92' + digits;
+      }
+    }
+
+    return '+' + digits;
+  }
+
+  private hashNationalId(nationalId: string): string {
+    const secret =
+      this.configService.get<string>('app.security.cnicHmacSecret') ||
+      process.env.CNIC_HMAC_SECRET ||
+      'dev_cnic_hmac_secret_key_minimum_32_characters_long';
+
+    const normalized = nationalId.replace(/[\s-]/g, '').toUpperCase();
+    return crypto.createHmac('sha256', secret).update(normalized).digest('hex');
+  }
+
+  private hashCnic(cnic: string): string {
+    return this.hashNationalId(cnic);
+  }
+
+  private generateAccessToken(
+    user:
+      | UserWithProfiles
+      | {
+          id: string;
+          role?: string;
+          email?: string | null;
+          phone?: string | null;
+          patient?: any;
+          practitioner?: any;
+        },
+  ): string {
+    const roles = this.getUserRoles(user as any);
     const payload = {
       sub: user.id,
-      role: user.role,
+      roles,
+      role: roles[0] || (user as any).role || 'patient',
       email: user.email,
       phone: user.phone,
     };
@@ -604,27 +917,24 @@ export class AuthService {
     return crypto.createHash('sha256').update(input).digest('hex');
   }
 
-  private hashCnic(cnic: string): string {
-    const secret =
-      this.configService.get<string>('app.security.cnicHmacSecret') ||
-      process.env.CNIC_HMAC_SECRET ||
-      'dev_cnic_hmac_secret_key_minimum_32_characters_long';
-
-    // Normalize CNIC: remove hyphens and whitespace
-    const normalized = cnic.replace(/[^0-9]/g, '');
-    return crypto.createHmac('sha256', secret).update(normalized).digest('hex');
-  }
-
   private formatUserProfileSummary(user: UserWithProfiles): UserProfileSummaryDto {
+    const roles = this.getUserRoles(user);
+    const fullName = this.getUserFullName(user);
+
     return {
       id: user.id,
-      role: user.role,
+      roles,
+      role: roles[0] || user.role,
+      nationality_code: user.nationalityCode || null,
       status: user.status,
       email: user.email,
       phone: user.phone,
+      fullName,
       givenName: user.patient?.givenName || user.practitioner?.givenName || undefined,
       familyName: user.patient?.familyName || user.practitioner?.familyName || undefined,
       profileId: user.patient?.id || user.practitioner?.id || undefined,
+      patientId: user.patient?.id || undefined,
+      practitionerId: user.practitioner?.id || undefined,
     };
   }
 }
