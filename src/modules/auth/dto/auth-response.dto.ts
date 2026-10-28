@@ -1,5 +1,22 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+export class OrganizationMembershipSummaryDto {
+  @ApiProperty({ example: '11111111-2222-3333-4444-555555555555' })
+  id: string;
+
+  @ApiProperty({ example: 'Shifa International Hospital' })
+  name: string;
+
+  @ApiProperty({ example: 'hospital' })
+  typeCode: string;
+
+  @ApiProperty({ example: 'owner' })
+  role: string;
+
+  @ApiProperty({ example: 'verified' })
+  status: string;
+}
+
 export class UserProfileSummaryDto {
   @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001' })
   id: string;
@@ -39,6 +56,12 @@ export class UserProfileSummaryDto {
 
   @ApiPropertyOptional({ example: 'd0000000-0000-4000-8000-000000000001' })
   practitionerId?: string | null;
+
+  @ApiPropertyOptional({
+    type: [OrganizationMembershipSummaryDto],
+    description: 'Organizations user belongs to and their role in each',
+  })
+  organizations?: OrganizationMembershipSummaryDto[];
 }
 
 export class AuthResponseDto {

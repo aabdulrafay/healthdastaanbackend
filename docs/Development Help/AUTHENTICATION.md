@@ -37,7 +37,7 @@ This document provides the complete technical specification of all database mode
 | `users` | `phone` | `String` | Yes | Looked up if identifier is phone number (E.164 format). |
 | `users` | `password_hash` | `String` | No | Compared against incoming plaintext password. |
 | `users` | `nationality_code` | `String(2)` | Yes | ISO 3166-1 alpha-2 country code (e.g. `"PK"`, `"AE"`). |
-| `users` | `role` | `UserRole` enum | No | Base role. JWT claims and API responses return dynamic multi-role array `roles: string[]` (`['patient']`, `['practitioner']`, or `['patient', 'practitioner']`). |
+| `users` | `role` | `UserRole` enum | No | Base role (`patient`, `practitioner`, `org_staff`, `admin`). Dynamic multi-role array `roles: string[]` returns user's active profile capabilities. User facility memberships and staff roles are returned in `user.organizations: []`. |
 | `users` | `status` | `UserStatus` enum | No | Must be `active`. If `pending` or `pending_verification`, block and prompt for OTP. If `suspended` or `blocked`, reject with 403 Forbidden and return administrative `blockedReason`. |
 | `users` | `blocked_reason` | `String` | Yes | Administrative reason when an account is suspended or blocked. |
 | `users` | `blocked_at` | `Timestamptz` | Yes | Timestamp of when the account was blocked or suspended. |

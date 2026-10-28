@@ -45,6 +45,7 @@ enum OrganizationStatus {
   pending
   verified
   suspended
+  rejected
 }
 
 enum MemberStatus {
@@ -624,6 +625,7 @@ model Organization {
   contactEmail         String?            @map("contact_email")
   contactPhone         String?            @map("contact_phone")
   city                 String?            @map("city")
+  address              String?            @map("address")
   country              String             @default("PK") @map("country")
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)

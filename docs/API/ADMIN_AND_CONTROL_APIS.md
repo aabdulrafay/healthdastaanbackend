@@ -198,3 +198,17 @@ When an endpoint protected by `@RequireFeatureFlag('<flag.key>')` is invoked whi
   - `startDate` (ISO 8601 date)
   - `endDate` (ISO 8601 date)
 
+---
+
+## 6. Healthcare Organization Review & Approval Endpoints
+
+Platform administrators review, inspect, and approve registered healthcare facilities (Hospitals, Clinics, Laboratories). Full details are maintained in the **[Hospital and Clinic APIs Guide](./HOSPITAL_AND_CLINIC_APIS.md)**.
+
+### 6.1 Endpoints Summary
+| Method | Route | Authorized Roles | Description |
+|---|---|---|---|
+| `GET` | `/v1/admin/organizations` | `super_admin`, `verification_admin` | List facilities with pagination, status (`pending`, `verified`, `suspended`, `rejected`), and keyword search |
+| `GET` | `/v1/admin/organizations/:id` | `super_admin`, `verification_admin` | Inspect full facility record, staff members, and active API clients |
+| `PATCH` | `/v1/admin/organizations/:id/status` | `super_admin`, `verification_admin` | Approve (`verified`), `reject`, or `suspend` healthcare facility |
+
+

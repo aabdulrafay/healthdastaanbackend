@@ -132,6 +132,8 @@ The database schema is managed via Prisma migrations and is synchronized with **
 3. `20261027112746_constraints_indexes_triggers`: Check constraints, GIN JSON index, HNSW vector indexes, append-only triggers.
 4. `20261027113037_row_level_security`: Enforces tenant-based Row-Level Security with `NOBYPASSRLS`.
 5. `20261028072220_add_dual_role_and_nationality`: Adds `users.nationality_code`, `practitioners.registration_country`, and `practitioners.verified`.
+6. `20261028082044_add_admin_system_and_feature_flags`: Adds `AdminProfile`, `AdminRole`, `system_feature_flags`, and user suspension controls.
+7. `20261028122758_add_organization_address_and_rejected_status`: Adds `organizations.address` and `rejected` enum value to `OrganizationStatus`.
 
 ### 4.2 Unified 42-Table Catalog
 
@@ -280,6 +282,10 @@ Runs on merge to `main` or release tag (`v*`):
 - Dynamic Feature Flags & API Control System (`system_feature_flags` table + `FeatureFlagsGuard` returning 503).
 - Append-Only Audit Logging writing to PostgreSQL `audit_log` with trigger protection.
 - Complete `/v1/admin/*` administrative management endpoints.
+- Healthcare Organization (Hospital / Clinic / Laboratory) Registration with multi-admin review (`POST /v1/organizations/register`).
+- Organization membership management (`owner`, `admin`, `staff`) with memberships returned on login and `/auth/me`.
+- OAuth2 Client Credentials grant for system-to-system EHR/FHIR integration (`POST /v1/auth/client-credentials`).
+- Automated 1-person individual clinic practice creation for independent doctors satisfying the universal organization rule.
 - Token family rotation with stolen token replay protection.
 - Global exception filter, structured Pino logging, request ID tracing.
 - Interactive Swagger documentation at `/v1/docs`.
@@ -346,6 +352,65 @@ Runs on merge to `main` or release tag (`v*`):
 ### 11.2 Frontend Specifications
 Complete validation matrix, field-by-field rules, and copy-paste ready **Next.js (Zod)** and **Flutter (Dart)** validation code is maintained at:
 👉 **[Frontend Validation Specification](./Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**
+
+---
+
+## 12. Organizations & OAuth2 API Clients System Architecture
+
+### 12.1 Organization Registration & Verification Lifecycle
+- **Public Registration**: `POST /v1/organizations/register` accepts organization details (`name`, `type_code`: `hospital | clinic | laboratory | other`, `official_email`, `phone`, `address`, `registration_number`) and organization administrator details (`admin_full_name`, `admin_email`, `admin_phone`, `admin_password`, `nationality_code`).
+- **Initial State**: Organization is created with `status: 'pending'` and admin user is created with `role: 'org_staff'` and `status: 'pending_verification'`.
+- **Ownership Linking**: The administrator is linked in `organization_members` with `staffRole: 'owner'` and `status: 'active'`.
+- **OTP Verification**: A 6-digit OTP is generated and dispatched via the existing verification system.
+- **Platform Admin Gate**: The organization cannot create API clients or operate clinically until reviewed and approved (`status: 'verified'`) by an authorized platform administrator (`super_admin` or `verification_admin`).
+
+### 12.2 Organization Memberships
+- **Multi-Tenant Memberships**: A single user account can hold active memberships across multiple healthcare facilities with distinct staff roles (`owner`, `admin`, `staff`).
+- **Profile & Login Synchronization**: `POST /v1/auth/login` and `GET /v1/auth/me` return user organization memberships in the payload:
+  ```json
+  {
+    "user": {
+      "id": "...",
+      "roles": ["practitioner", "org_staff", "org_owner"],
+      "organizations": [
+        {
+          "id": "32f6a77c-f791-42a9-a357-71ed30b22ce4",
+          "name": "Shifa International Hospital",
+          "typeCode": "hospital",
+          "role": "owner",
+          "status": "verified"
+        }
+      ]
+    }
+  }
+  ```
+
+### 12.3 OAuth2 Client Credentials & System Integrations
+- **API Client Creation**: `POST /v1/organizations/me/api-clients` allows organization `owner` and `admin` members to generate secure machine-to-machine credentials for EHR, LIS, and HL7 FHIR integrations.
+- **Single Secret Exposure**: Returns raw `clientSecret` (`hd_sec_...`) once upon generation; stores only the `bcrypt` hash (`secret_hash`) in the database.
+- **Machine-to-Machine Grant**: `POST /v1/auth/client-credentials` exchanges `clientId` and `clientSecret` for an access token scoped for machine operations (`token_type: 'Bearer'`, valid 1 hour, verified organization guard).
+- **Audit Tracking**: All client creation, revocation, and token grants are written to the append-only `audit_log` with actor tracking.
+
+### 12.4 Independent Doctor Automatic One-Person Practice
+- **Universal Organization Rule**: "Every clinical record belongs to an organization."
+- **Automatic Scaffolding**: When a practitioner registers independently (not under an existing hospital), the system automatically provisions:
+  1. An individual clinic organization: `isIndividual: true`, `typeCode: 'clinic'`, `status: 'verified'`, named `Dr. <GivenName> <FamilyName> Practice`.
+  2. An `organization_members` link as `staffRole: 'owner'`.
+  3. A `practitioner_roles` entry binding the doctor's clinical category to their individual practice.
+
+### 12.5 Organization & API Client Endpoints Summary
+| Method | Route | Access Control | Description |
+|---|---|---|---|
+| `POST` | `/v1/organizations/register` | Public (Feature Flag: `organizations.register`) | Register healthcare facility & admin |
+| `GET` | `/v1/organizations/me/api-clients` | JWT (`owner`, `admin`, `staff`) | List facility API clients (secrets masked) |
+| `POST` | `/v1/organizations/me/api-clients` | JWT (`owner`, `admin`) | Create OAuth2 API client credentials |
+| `DELETE` | `/v1/organizations/me/api-clients/:id` | JWT (`owner`, `admin`) | Revoke facility API client credential |
+| `POST` | `/v1/auth/client-credentials` | Public (Client Credentials) | Exchange credentials for FHIR/EHR token |
+| `GET` | `/v1/admin/organizations` | `super_admin`, `verification_admin` | List facilities with status & search filters |
+| `GET` | `/v1/admin/organizations/:id` | `super_admin`, `verification_admin` | Inspect full facility details, members, & API clients |
+| `PATCH` | `/v1/admin/organizations/:id/status` | `super_admin`, `verification_admin` | Approve (`verified`), `reject`, or `suspend` |
+
+---
 
 ### 📋 Next Planned Modules for Implementation
 1. **PHR Module (FHIR R4 CRUD)**:
