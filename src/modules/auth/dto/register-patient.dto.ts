@@ -7,6 +7,8 @@ import {
   Matches,
   IsEnum,
   IsDateString,
+  IsBoolean,
+  Length,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -18,9 +20,7 @@ export class RegisterPatientDto {
 
   @ApiPropertyOptional({ example: '+923001234567' })
   @IsOptional()
-  @Matches(/^\+92[0-9]{10}$/, {
-    message: 'Phone must be a valid Pakistani number (+923XXXXXXXXX)',
-  })
+  @IsString()
   phone?: string;
 
   @ApiProperty({ example: 'SecurePassword123!', minLength: 8 })
@@ -29,15 +29,36 @@ export class RegisterPatientDto {
   @MinLength(8)
   password: string;
 
-  @ApiProperty({ example: 'Fatima' })
+  @ApiProperty({ example: 'PK', description: 'ISO 3166-1 alpha-2 country code' })
   @IsNotEmpty()
   @IsString()
-  givenName: string;
+  @Length(2, 2, { message: 'nationality_code must be a 2-letter ISO country code' })
+  nationality_code: string;
 
-  @ApiProperty({ example: 'Khan' })
-  @IsNotEmpty()
+  @ApiPropertyOptional({ example: 'PK', description: 'CamelCase alias for nationality_code' })
+  @IsOptional()
   @IsString()
-  familyName: string;
+  nationalityCode?: string;
+
+  @ApiPropertyOptional({ example: 'Fatima Khan' })
+  @IsOptional()
+  @IsString()
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: 'Fatima' })
+  @IsOptional()
+  @IsString()
+  givenName?: string;
+
+  @ApiPropertyOptional({ example: 'Khan' })
+  @IsOptional()
+  @IsString()
+  familyName?: string;
+
+  @ApiPropertyOptional({ example: '1995-08-14' })
+  @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string;
 
   @ApiPropertyOptional({ example: '1995-08-14' })
   @IsOptional()
@@ -54,11 +75,22 @@ export class RegisterPatientDto {
 
   @ApiPropertyOptional({
     example: '42101-1234567-1',
-    description: 'Raw CNIC (hashed before storage)',
+    description: 'National ID or CNIC for PK',
   })
   @IsOptional()
-  @Matches(/^[0-9]{5}-[0-9]{7}-[0-9]$/, {
-    message: 'CNIC must match XXXXX-XXXXXXX-X format',
+  @IsString()
+  nationalId?: string;
+
+  @ApiPropertyOptional({
+    example: '42101-1234567-1',
+    description: 'Backwards-compatible CNIC field',
   })
+  @IsOptional()
+  @IsString()
   cnic?: string;
+
+  @ApiPropertyOptional({ example: true, default: true })
+  @IsOptional()
+  @IsBoolean()
+  acceptedTerms?: boolean;
 }

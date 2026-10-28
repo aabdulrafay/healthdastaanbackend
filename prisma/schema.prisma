@@ -360,6 +360,7 @@ model User {
   phone              String?    @unique @map("phone")
   passwordHash       String     @map("password_hash")
   status             UserStatus @default(pending_verification) @map("status")
+  nationalityCode    String?    @map("nationality_code") @db.VarChar(2)
   locale             String     @default("en") @map("locale")
   timezone           String     @default("Asia/Karachi") @map("timezone")
   emailVerifiedAt    DateTime?  @map("email_verified_at") @db.Timestamptz(6)
@@ -666,6 +667,8 @@ model Practitioner {
   category              PractitionerCategory @map("category")
   qualification         String?              @map("qualification")
   bio                   String?              @map("bio")
+  registrationCountry   String?              @default("PK") @map("registration_country") @db.VarChar(2)
+  verified              Boolean              @default(false) @map("verified")
   verificationStatus    ApprovalStatus       @default(pending) @map("verification_status")
   verifiedByUserId      String?              @map("verified_by_user_id") @db.Uuid
   verifiedAt            DateTime?            @map("verified_at") @db.Timestamptz(6)
