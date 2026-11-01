@@ -197,6 +197,22 @@ This document tracks all foundational architecture, security, and engineering de
 
 ---
 
+### ADR-020: Mandatory Continuous Documentation & API Specification Synchronization
+- **Status**: Accepted & Enforced
+- **Context**: As the HealthDastaan backend evolves across clinical, administrative, FHIR, and security domains, developer drift between code, documentation, and client-facing API contracts creates integration bugs and security ambiguities.
+- **Decision**:
+  1. **System State File Synchronization**: Any commit that alters database models, Prisma migrations, module architecture, system configuration, dependencies, or test coverage MUST immediately update [`docs/Backend_Full_Details&CurrentState.md`](./Backend_Full_Details&CurrentState.md) reflecting the latest system state, schema count, migration registry, and metrics.
+  2. **API Catalog Synchronization**: Whenever an API endpoint is created, modified, deprecated, or removed, the corresponding markdown file under [`docs/API/`](./API/) (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`, etc.) MUST be created or updated synchronously with complete request schemas, headers, query parameters, status codes, and error envelopes.
+  3. **Documentation Currency**: All guides under `docs/` must remain accurate, reflecting the current codebase at all times.
+  4. **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
+     - Documentation files, sample payloads, markdown logs, curl snippets, and environment guides must NEVER contain real or sensitive API secrets, database passwords, JWT private/signing keys, HMAC peppers/salts, Cloudflare R2 tokens, or production API keys.
+     - Always use clearly identified mock placeholders (e.g. `<BEARER_ACCESS_TOKEN>`, `hd_sec_[REDACTED]`, `Bearer *****`, `SuperAdminSecret123!`).
+     - Any unintentional secret commit requires immediate key rotation and git history scrubbing.
+- **Consequences**: Guarantees that frontend teams (Flutter and Next.js) and third-party EHR integrators always have complete, accurate, and secure reference documentation while strictly protecting sensitive operational credentials.
+
+
+---
+
 ## Part 2: Architectural Decisions & Security Implementation Roadmap (ADR-BE Series)
 
 > **Document Type**: Architecture Decision Record (ADR) & Security Implementation Guide  

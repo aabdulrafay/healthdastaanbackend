@@ -190,7 +190,11 @@ Authorization: Bearer <SUPER_ADMIN_JWT>
     "reason": "IHRA healthcare provider license verified via official register."
   }
   ```
-  *(Status accepts: `verified`, `rejected`, `suspended`, or action aliases `approve`, `reject`, `suspend`)*
+  *(Status accepts: `verified`, `rejected`, `suspended`, `pending`, or action aliases `approve`, `reject`, `suspend`)*
+  > **Security & Validation Rules (ADR-BE-002)**:
+  > - `reason` is **required** and must be at least 5 characters long (max 500 characters).
+  > - **Cascade Token Revocation & Kill-Switch**: Setting status to `suspended` or `rejected` automatically invalidates all active OAuth2 client credentials (`status = 'revoked'`, `revokedAt = NOW()`) in `api_clients` for that facility.
+  > - Automatically logged to append-only `audit_log` under event code `ORGANIZATION_STATUS_UPDATED`.
 
 #### Response (`200 OK`)
 ```json
