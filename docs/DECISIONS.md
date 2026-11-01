@@ -4,7 +4,7 @@ This document tracks all foundational architecture, security, and engineering de
 
 ---
 
-## Part 1: Core Architecture Decisions (ADR-001 to ADR-019)
+## Part 1: Core Architecture Decisions (ADR-001 to ADR-022)
 
 ### ADR-001: Package Manager Selection
 - **Status**: Accepted
@@ -232,6 +232,31 @@ This document tracks all foundational architecture, security, and engineering de
 - **Consequences**: Guarantees predictable low-latency API response times, optimal database resource utilization under high user traffic, and rock-solid defense against corrupted or malicious client inputs.
 
 
+
+---
+
+### ADR-022: Mandatory Automated & E2E Testing Verification Upon API Creation or Modification
+- **Status**: Accepted & Enforced
+- **Context**: In a healthcare, clinical records, and hospital identity platform handling sensitive Personal Health Records (PHR), HL7 FHIR resources, and strict RBAC/ABAC access controls, any unverified modification to endpoints, schemas, or security guards can cause silent regressions, broken mobile/web client integrations, or unauthorized data access. Manual testing alone is prone to human error and cannot guarantee non-regression across complex relational domains.
+- **Decision**:
+  1. **Mandatory Testing Gate**:
+     - Whenever a new API endpoint is created or an existing endpoint is updated, refactored, or deprecated, it is MANDATORY to write or update automated unit and E2E tests covering its full lifecycle before submitting code or deploying.
+     - No endpoint change is considered complete, verified, or shippable without passing automated tests.
+  2. **Multi-Tier Testing Hierarchy**:
+     - **Unit Testing (`*.spec.ts`)**:
+       - Test isolated domain service logic, repository queries, DTO transformations, validation decorators, negative authorization branches, and error cases using mocks.
+       - Command: `npm test` or `npx jest <path/to/spec.ts>`.
+     - **Integration & End-to-End Testing (`*.e2e-spec.ts`)**:
+       - Test full HTTP wire execution via `supertest` against a running NestJS application and real or test PostgreSQL database.
+       - Must verify request headers, CORS, authentication/authorization guards (`JwtAuthGuard`, `RolesGuard`, `FeatureFlagsGuard`), DTO input whitelisting, HTTP status codes, and unified JSON response envelopes (`statusCode`, `data` or `errorCode`, `requestId`).
+       - Command: `npx jest --config ./test/jest-e2e.json <path/to/e2e-spec.ts> --runInBand`.
+     - **Compilation & Build Gate**:
+       - Must verify complete TypeScript compilation with zero errors (`npm run build`).
+  3. **Regression & Backward Compatibility Verification**:
+     - Any modification to DTOs, response schemas, or database tables must execute existing test suites across all related modules to guarantee zero backward-compatibility breaks for web (`admin.healthdastaan.com`, `healthdastaan.com`) and mobile clients.
+  4. **Fail-Closed Verification Policy**:
+     - Pull requests, commits, and releases that add or alter API endpoints without corresponding test coverage or with failing tests MUST be rejected.
+- **Consequences**: Eliminates regressions, guarantees rock-solid reliability across Flutter and Next.js clients, ensures continuous compliance with healthcare security baselines, and provides absolute confidence in production deployment safety.
 
 ---
 
@@ -616,3 +641,6 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-BE-012** | Structured Logging Redaction & Sanitization | **P2** | `src/common/interceptors/sanitize-log.interceptor.ts` | **Complete** | `security-interceptors.spec.ts` |
 | **ADR-BE-013** | Immutable Append-Only Audit Trail | **P1** | `prisma/migrations/20261027112746_constraints_indexes_triggers` | **Complete** | PostgreSQL DB triggers |
 | **ADR-BE-014** | Vulnerability Scanning & Alpine Container | **P1** | `Dockerfile`, CI pipeline | **Complete** | Build & pipeline gates |
+| **ADR-020** | Mandatory Documentation Synchronization & Zero Secrets | **P0** | `docs/Backend_Full_Details&CurrentState.md`, `docs/API/` | **Complete** | Automated secret audit & doc verification |
+| **ADR-021** | Algorithmic Efficiency & Mandatory Server-Side Validation | **P0** | Global pipes, guards, repositories, caching | **Complete** | Code complexity analysis & unit specs |
+| **ADR-022** | Mandatory Automated & E2E Testing Verification Upon API Changes | **P0** | All modules `*.spec.ts`, `test/*.e2e-spec.ts` | **Complete** | Jest test runner (`npm test`, `npm run test:e2e`) |
