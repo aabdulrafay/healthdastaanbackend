@@ -251,7 +251,7 @@ E2E Integration Tests (npm run test:e2e):
 
 ---
 
-## 9. System Governance, Scalability & Security Mandates (ADR-020 & ADR-021)
+## 9. System Governance, Scalability & Security Mandates (ADR-020, ADR-021 & ADR-022)
 
 ### 9.1 Continuous Documentation & API Secrets Policy (ADR-020)
 - **Mandatory Documentation Synchronization**:
@@ -265,6 +265,16 @@ E2E Integration Tests (npm run test:e2e):
 - **Algorithmic Complexity**: Prioritize $O(1)$ HashSets/HashMaps and $O(n \log n)$ algorithms over nested loops; keep hot authentication and feature-flag paths in zero-latency memory.
 - **High-Traffic Optimization**: Mandatory indexing on foreign keys and filter fields; avoid $N+1$ queries using Prisma `include` with selective field projection (`select: { id: true, name: true }`); mandatory pagination (`page`, `limit \le 100`) on all listing endpoints.
 - **Zero Client Trust & Mandatory Server-Side Validation**: Client validation in Flutter/Next.js is purely ergonomic. The backend validates 100% of all DTOs, parameters, regex patterns, cross-field invariants, and role permissions server-side, failing closed immediately on invalid input.
+
+---
+
+### 9.3 Mandatory Automated & E2E Testing Verification (ADR-022)
+- **Mandatory Testing Gate**: Whenever an API endpoint is created, modified, or updated, comprehensive automated unit (`*.spec.ts`) and end-to-end (`*.e2e-spec.ts`) tests MUST be executed and pass before merging or releasing.
+- **Multi-Tier Test Verification**:
+  - Unit tests verify service logic, DTO validation, edge cases, and error branches.
+  - E2E tests (`supertest`) verify the full HTTP request-response cycle, authentication guards, DTO whitelisting, and response envelopes.
+  - Zero TypeScript build errors (`npm run build`).
+- **Regression Prevention**: Guaranteed zero breaking changes or regressions across web (`admin.healthdastaan.com`, `healthdastaan.com`) and mobile applications.
 
 ---
 
