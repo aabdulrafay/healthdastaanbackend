@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Controller,
   Post,
@@ -100,6 +101,7 @@ export class AuthController {
   // ============================================================================
   @Post('login')
   @RequireFeatureFlag('auth.login')
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate user with email/phone and password (Web & Mobile)' })
   @ApiResponse({

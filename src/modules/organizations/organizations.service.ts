@@ -171,11 +171,21 @@ export class OrganizationsService {
       targetStatus = OrganizationStatus.rejected;
     } else if (lowerStatus === 'suspend' || lowerStatus === 'suspended') {
       targetStatus = OrganizationStatus.suspended;
+    } else if (lowerStatus === 'pending') {
+      targetStatus = OrganizationStatus.pending;
     } else {
       throw new BadRequestException(`Invalid status value: ${dto.status}`);
     }
 
     const updated = await this.orgRepository.updateOrganizationStatus(id, targetStatus);
+
+    // ADR-BE-002: Cascade Token Revocation & Kill-Switch on Suspension or Rejection
+    if (targetStatus === OrganizationStatus.suspended || targetStatus === OrganizationStatus.rejected) {
+      await this.orgRepository.revokeAllApiClientsForOrg(id);
+      this.logger.warn(
+        `[Organizations] Revoked active API clients for ${targetStatus} organization ${id}`,
+      );
+    }
 
     await this.auditService.log({
       actorUserId: adminUserId,

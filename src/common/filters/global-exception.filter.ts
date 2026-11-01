@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import { ErrorResponseDto } from '../dto/api-response.dto';
 
 const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
@@ -65,8 +66,40 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           message = resp.message;
         }
       }
+    } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+      // ADR-BE-004: Anti-Enumeration & database error mapping
+      switch (exception.code) {
+        case 'P2002':
+          statusCode = HttpStatus.CONFLICT;
+          errorCode = 'CONFLICT';
+          message = 'A record with this identifier already exists';
+          break;
+        case 'P2025':
+          statusCode = HttpStatus.NOT_FOUND;
+          errorCode = 'NOT_FOUND';
+          message = 'Record not found';
+          break;
+        case 'P2003':
+          statusCode = HttpStatus.BAD_REQUEST;
+          errorCode = 'BAD_REQUEST';
+          message = 'Invalid reference or foreign key relationship';
+          break;
+        default:
+          statusCode = HttpStatus.BAD_REQUEST;
+          errorCode = 'DATABASE_ERROR';
+          message =
+            process.env.NODE_ENV === 'production'
+              ? 'A database error occurred'
+              : exception.message || 'A database error occurred';
+          break;
+      }
     } else if (exception instanceof Error) {
-      message = exception.message || message;
+      // In production, mask generic errors to prevent information disclosure
+      if (process.env.NODE_ENV === 'production') {
+        message = 'An unexpected internal error occurred';
+      } else {
+        message = exception.message || message;
+      }
     }
 
     // Structured logging: log error details with requestId, NO secrets or bodies logged

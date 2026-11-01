@@ -37,6 +37,10 @@ import {
   UserProfileSummaryDto,
 } from './dto';
 
+
+// Precomputed valid bcrypt hash for constant-time comparison when user does not exist (ADR-BE-004)
+const DUMMY_BCRYPT_HASH = '$2b$10$APkl1P680V3.8zX8heHQYeyo8hKqy.EYDOeWvkUanHx1FqRRWZ3QC';
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -528,7 +532,9 @@ export class AuthService {
         (await this.authRepository.findUserByPhone(this.normalizePhone(dto.identifier) || ''));
 
     if (!user) {
-      throw new UnauthorizedException('Invalid email/phone or password');
+      // Timing equalization against user enumeration (ADR-BE-004)
+      await bcrypt.compare(dto.password, DUMMY_BCRYPT_HASH);
+      throw new UnauthorizedException('Invalid email or password');
     }
 
     // Check account lockout
@@ -564,7 +570,7 @@ export class AuthService {
     const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isPasswordValid) {
       await this.authRepository.incrementFailedLogin(user.id);
-      throw new UnauthorizedException('Invalid email/phone or password');
+      throw new UnauthorizedException('Invalid email or password');
     }
 
     // Check pending verification

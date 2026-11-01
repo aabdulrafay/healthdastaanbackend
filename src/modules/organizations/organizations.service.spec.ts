@@ -52,6 +52,7 @@ describe('OrganizationsService', () => {
       findApiClientByClientId: jest.fn(),
       revokeApiClient: jest.fn(),
       updateApiClientLastUsed: jest.fn(),
+      revokeAllApiClientsForOrg: jest.fn().mockResolvedValue({ count: 1 }),
       prisma: {
         user: {
           findFirst: jest.fn(),
@@ -181,13 +182,14 @@ describe('OrganizationsService', () => {
       );
 
       expect(result.status).toBe(OrganizationStatus.suspended);
+      expect(repo.revokeAllApiClientsForOrg).toHaveBeenCalledWith(mockOrg.id);
     });
 
     it('should throw NotFoundException if organization does not exist', async () => {
       repo.findOrganizationById.mockResolvedValue(null);
 
       await expect(
-        service.updateOrganizationStatus('non-existent-id', { status: 'verified' }, 'admin-1'),
+        service.updateOrganizationStatus('non-existent-id', { status: 'verified', reason: 'Administrative review' }, 'admin-1'),
       ).rejects.toThrow(NotFoundException);
     });
   });

@@ -1,10 +1,12 @@
 # Architecture & Technical Decision Records (ADR)
 
-This document tracks all foundational architecture and engineering decisions for the HealthDastaan backend.
+This document tracks all foundational architecture, security, and engineering decisions for the HealthDastaan backend.
 
 ---
 
-## ADR-001: Package Manager Selection
+## Part 1: Core Architecture Decisions (ADR-001 to ADR-019)
+
+### ADR-001: Package Manager Selection
 - **Status**: Accepted
 - **Context**: The project specification requires choosing either `pnpm` or `npm` and keeping it consistent across all configurations, Dockerfiles, and CI scripts.
 - **Decision**: Selected `npm` as the canonical package manager.
@@ -12,7 +14,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-002: Modular Monolith Layering & Inter-Module Communication
+### ADR-002: Modular Monolith Layering & Inter-Module Communication
 - **Status**: Accepted
 - **Context**: HealthDastaan is a modular monolith comprising auth, phr, consent, appointments, mental-health, and notifications.
 - **Decision**: Enforced a strict 4-tier layer within each module:
@@ -25,7 +27,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-003: Environment Variable Validation via Zod
+### ADR-003: Environment Variable Validation via Zod
 - **Status**: Accepted
 - **Context**: The application must refuse to start if any required environment variable is missing, without hardcoded fallback secrets.
 - **Decision**: Used `zod` inside `@nestjs/config` validation function `validateEnv(config)`.
@@ -33,7 +35,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-004: Unified Error Response Contract
+### ADR-004: Unified Error Response Contract
 - **Status**: Accepted
 - **Context**: Frontends (Flutter and Next.js) require a single predictable error envelope for all HTTP errors.
 - **Decision**: Implemented `GlobalExceptionFilter` returning:
@@ -49,7 +51,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-005: Global Versioning and Swagger Path
+### ADR-005: Global Versioning and Swagger Path
 - **Status**: Accepted
 - **Context**: Requirement specifies global prefix `/v1` using URI versioning and Swagger OpenAPI documentation served at `/v1/docs`.
 - **Decision**: Configured `app.setGlobalPrefix('v1')` and mounted Swagger at `v1/docs`.
@@ -57,7 +59,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-006: AI Service Network Isolation
+### ADR-006: AI Service Network Isolation
 - **Status**: Accepted
 - **Context**: The Python FastAPI AI service performs sensitive crisis check, intake, and RAG recommendation tasks.
 - **Decision**: The `ai-service` container is attached to `healthdastaan-net` without exposing ports on the host in `docker-compose.yml`. Clients can only interact with NestJS.
@@ -65,7 +67,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-007: Database Extensions & RLS
+### ADR-007: Database Extensions & RLS
 - **Status**: Accepted
 - **Context**: AI recommendation and secure hashing require `vector` (pgvector) and `pgcrypto`.
 - **Decision**: Initial migration exclusively enables `vector` and `pgcrypto`. All future patient data tables must include `organization_id` and `patient_id` composite keys.
@@ -73,7 +75,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-008: System Organization for Patient-Entered Data
+### ADR-008: System Organization for Patient-Entered Data
 - **Status**: Accepted
 - **Context**: Multi-tenant clinical tables require `organization_id` for tenant scoping and RLS isolation. Patient self-reported data (such as direct mobile app mood entries, symptom logs, lifestyle tracking, and patient medication statements) is not created within a physical healthcare facility or clinic.
 - **Decision**: Created a reserved singleton system organization (`00000000-0000-4000-8000-000000000001`, "HealthDastaan Patient Self-Reported", `type_code = 'system'`, `is_system = true`). All patient-entered rows populate `organization_id` with this system UUID.
@@ -81,7 +83,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-009: Patients as a Global Master Identity Table
+### ADR-009: Patients as a Global Master Identity Table
 - **Status**: Accepted
 - **Context**: In healthcare ecosystems, a single patient may seek care at multiple hospitals, labs, and clinics, each assigning separate local Medical Record Numbers (MRNs). Storing patients scoped per organization causes severe identity fragmentation and prevents lifelong longitudinal records.
 - **Decision**: Defined `patients` as a global master patient table without an `organization_id` column. Hospital-specific patient linkages and MRNs are stored in `patient_identifiers` with source `organization_id`. `patients.user_id` is nullable to allow hospital creation of records prior to mobile app onboarding.
@@ -89,7 +91,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-010: Addition of Six Supporting Schema Tables
+### ADR-010: Addition of Six Supporting Schema Tables
 - **Status**: Accepted
 - **Context**: Architecture Document v2.0 omitted specific implementation tables required for production-grade security, authentication token rotation, identity deduplication, credential verification, and mobile push notifications.
 - **Decision**: Added 6 new tables:
@@ -103,7 +105,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-011: Vector Embedding Dimension Fixed to 384
+### ADR-011: Vector Embedding Dimension Fixed to 384
 - **Status**: Accepted
 - **Context**: The AI service utilizes lightweight transformer models (`all-MiniLM-L6-v2` or BGE-small) for semantic similarity, RAG knowledge chunk retrieval, and patient condition embedding.
 - **Decision**: Pinned vector dimension in `knowledge_chunks.embedding` and `patient_embeddings.embedding` to `vector(384)` with HNSW cosine distance indexes (`vector_cosine_ops`).
@@ -111,7 +113,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-012: Session-Variable Row-Level Security with Dedicated NOBYPASSRLS Role
+### ADR-012: Session-Variable Row-Level Security with Dedicated NOBYPASSRLS Role
 - **Status**: Accepted
 - **Context**: PostgreSQL RLS is required to enforce multi-tenant isolation. However, database owner roles (such as Neon's `neondb_owner`) have `BYPASSRLS` privileges by default, silently ignoring all security policies.
 - **Decision**:
@@ -122,7 +124,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-013: Cloudflare R2 Object Storage for Document Storage Keys
+### ADR-013: Cloudflare R2 Object Storage for Document Storage Keys
 - **Status**: Accepted
 - **Context**: Architecture v2.0 referenced MinIO. Production deployment utilizes Cloudflare R2 S3-compatible storage for zero egress fees and high reliability.
 - **Decision**: In `document_references` and `practitioner_credentials`, the column `file_key` exclusively stores the Cloudflare R2 object key (e.g., `documents/{patient_id}/{uuid}.pdf`), never full presigned URLs or raw binaries.
@@ -130,7 +132,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-014: Append-Only Triggers for Audit Log and Merge History
+### ADR-014: Append-Only Triggers for Audit Log and Merge History
 - **Status**: Accepted
 - **Context**: Regulatory compliance and forensic auditability require that access logs (`audit_log`) and patient identity merge histories (`patient_merge_history`) can never be modified or erased, even by administrators or application bugs.
 - **Decision**: Added PostgreSQL triggers raising PL/pgSQL exceptions on `BEFORE UPDATE OR DELETE` on both tables, and omitted `updated_at` timestamps from their schema definitions.
@@ -138,7 +140,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-015: Omission of Raw AI Chat Transcripts
+### ADR-015: Omission of Raw AI Chat Transcripts
 - **Status**: Accepted
 - **Context**: Storing raw unencrypted conversational chat logs between patients and the mental health chatbot poses immense privacy, legal, and compliance risks.
 - **Decision**: Designed `ai_conversations` to store only structured extracted insights (`signals Json`), a clinician-safe abstract (`summary String?`), `crisis_flag Boolean`, and `language String?`. Raw verbatim chat transcripts are not stored in any column.
@@ -146,7 +148,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-016: Dual Role Support & Nationality-Based Registration
+### ADR-016: Dual Role Support & Nationality-Based Registration
 - **Status**: Accepted
 - **Context**: In healthcare ecosystems, a single individual frequently operates as both a Patient and a healthcare Practitioner. Forcing separate accounts or single-role constraints degrades user experience and creates duplicate identity records.
 - **Decision**:
@@ -159,7 +161,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-017: Multi-Admin Architecture & Granular Administrative Privileges
+### ADR-017: Multi-Admin Architecture & Granular Administrative Privileges
 - **Status**: Accepted
 - **Context**: A scalable health system requires tiered administrative privileges rather than a monolithic all-powerful admin account. Super administrators must manage staff without exposing full master access to support or verification teams.
 - **Decision**:
@@ -171,7 +173,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-018: Dynamic System Feature Flags with Zero-Latency In-Memory Cache
+### ADR-018: Dynamic System Feature Flags with Zero-Latency In-Memory Cache
 - **Status**: Accepted
 - **Context**: In operational healthcare environments, critical APIs (e.g. registration, login, document upload) may need to be temporarily disabled during maintenance or incident response without redeploying code.
 - **Decision**:
@@ -183,7 +185,7 @@ This document tracks all foundational architecture and engineering decisions for
 
 ---
 
-## ADR-019: User Account Blocking, Suspension & Immediate Session Revocation
+### ADR-019: User Account Blocking, Suspension & Immediate Session Revocation
 - **Status**: Accepted
 - **Context**: Accounts involved in terms violations, compromised credentials, or fraud must be blocked or suspended immediately, and all active sessions must be terminated.
 - **Decision**:
@@ -192,3 +194,387 @@ This document tracks all foundational architecture and engineering decisions for
   3. Enforced status checks in `AuthService.login()` and `JwtStrategy.validate()` rejecting blocked or suspended users with HTTP 403 Forbidden.
   4. Triggered immediate batch revocation of all active refresh tokens upon account suspension or blocking.
 - **Consequences**: Immediate, definitive session invalidation and transparent administrative logging.
+
+---
+
+## Part 2: Architectural Decisions & Security Implementation Roadmap (ADR-BE Series)
+
+> **Document Type**: Architecture Decision Record (ADR) & Security Implementation Guide  
+> **Target System**: HealthDastaan Modular Monolith Backend (NestJS 10.4.15, Prisma ORM 6.3.0, PostgreSQL 16 on Neon, FastAPI AI Microservice)  
+> **Standard Compliance**: HL7 FHIR Release 4, OWASP Top 10 (API & Web), PMDC Regulatory Standards, Pakistani National Privacy (PECA 2016)  
+> **Master Admin Testing Account**: `superadmin@healthdastaan.com` / `HealthDastaan@SuperAdmin2026!`
+
+---
+
+### 🔒 Security-First Engineering Manifesto
+
+Every endpoint, database query, data transfer object (DTO), background worker, and third-party integration in the HealthDastaan backend operates on sensitive Healthcare and Personal Health Records (PHR). Security is an uncompromising baseline:
+
+1. **Zero Client Trust**: All authorization, parameter validation, role verification, and business invariants must be executed server-side. Client-side checks are purely ergonomic.
+2. **Fail-Closed by Default**: When an error, rate limit violation, ambiguity, or timeout occurs, the system must immediately deny access and abort the transaction.
+3. **Anti-Reconnaissance & Minimal Attack Surface**: The backend must never leak stack traces, database driver errors, server versions, internal IP topologies, or account existence.
+4. **Defense in Depth**: Security must be enforced in overlapping layers (reverse proxy / API gateway, NestJS global pipes/interceptors/guards, Casl resource policies, Prisma parameterized queries, and PostgreSQL Row-Level Security).
+5. **Least Privilege**: Application database users, background microservices, container processes, and administrative roles must operate with the minimum viable permissions.
+
+---
+
+### Index of Architectural Decisions (BE Series)
+
+- [ADR-BE-001: Strict DTO Whitelisting & Input Sanitization](#adr-be-001-strict-dto-whitelisting--input-sanitization)
+- [ADR-BE-002: Multi-Tenant Healthcare Organizations & Facilities Governance](#adr-be-002-multi-tenant-healthcare-organizations--facilities-governance)
+- [ADR-BE-003: Multi-Tier Rate Limiting & Account Lockout Defense](#adr-be-003-multi-tier-rate-limiting--account-lockout-defense)
+- [ADR-BE-004: Anti-Enumeration & Standardized Generic Error Responses](#adr-be-004-anti-enumeration--standardized-generic-error-responses)
+- [ADR-BE-005: Broken Object-Level Authorization (BOLA / IDOR) Prevention](#adr-be-005-broken-object-level-authorization-bola--idor-prevention)
+- [ADR-BE-006: Cryptographic Security, Password Hashing & National Identity Protection](#adr-be-006-cryptographic-security-password-hashing--national-identity-protection)
+- [ADR-BE-007: Clinical File Upload Validation & Stored XSS Prevention](#adr-be-007-clinical-file-upload-validation--stored-xss-prevention)
+- [ADR-BE-008: Server-Side Request Forgery (SSRF) Defense on Outbound Calls](#adr-be-008-server-side-request-forgery-ssrf-defense-on-outbound-calls)
+- [ADR-BE-009: SQL Injection Prevention & PostgreSQL Row-Level Security (RLS)](#adr-be-009-sql-injection-prevention--postgresql-row-level-security-rls)
+- [ADR-BE-010: CSRF Protection & Strict CORS Boundaries](#adr-be-010-csrf-protection--strict-cors-boundaries)
+- [ADR-BE-011: Webhook Cryptographic Signature Verification](#adr-be-011-webhook-cryptographic-signature-verification)
+- [ADR-BE-012: Structured Logging Sanitization & PII/PHI Redaction](#adr-be-012-structured-logging-sanitization--piiphi-redaction)
+- [ADR-BE-013: Immutable Regulatory Audit Trail & Non-Repudiation](#adr-be-013-immutable-regulatory-audit-trail--non-repudiation)
+- [ADR-BE-014: Continuous Vulnerability Scanning & Supply Chain Hardening](#adr-be-014-continuous-vulnerability-scanning--supply-chain-hardening)
+
+---
+
+### ADR-BE-001: Strict DTO Whitelisting & Input Sanitization
+
+#### Status
+Accepted & Implemented
+
+#### Context
+The backend uses NestJS `ValidationPipe` with `whitelist: true` and `forbidNonWhitelisted: true`. When client forms transmit properties that are not explicitly decorated with `class-validator` annotations in backend DTOs (e.g. `CreateAdminDto`), NestJS throws `400 Bad Request: property <key> should not exist`. Conversely, missing validation on optional fields allows malformed input into the database.
+
+#### Decision
+1. **Global Validation Pipe Configuration** (`src/main.ts`):
+   ```typescript
+   app.useGlobalPipes(
+     new ValidationPipe({
+       whitelist: true,
+       forbidNonWhitelisted: true,
+       transform: true,
+       transformOptions: { enableImplicitConversion: false },
+       stopAtFirstError: false,
+     })
+   );
+   ```
+2. **Admin Provisioning DTO (`CreateAdminDto`) Canon Contract**:
+   Configured with `@MaxLength(100)`, `@Transform` trim/lowercase, strong password regex (`/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/`), and phone validation regex (`/^(\+?[1-9]\d{7,14}|03\d{9})$/`).
+3. **Payload Normalization Interceptor**:
+   Created `PayloadNormalizationInterceptor` to recursively strip empty strings `""` or `null` from optional parameters before validation, avoiding invalid regex errors on blank form inputs.
+
+---
+
+### ADR-BE-002: Multi-Tenant Healthcare Organizations & Facilities Governance
+
+#### Status
+Accepted & Implemented
+
+#### Context
+HealthDastaan supports multi-tenant healthcare facilities: Hospitals, Clinics, Diagnostic Laboratories, and Individual Doctor Practices. Each organization links doctors, clinical staff, and machine-to-machine OAuth2 clients for FHIR/EHR interoperability. A suspended or unverified facility must not be permitted to issue prescriptions, access patient encounters, or authenticate API clients.
+
+#### Decision
+1. **Organization Verification States**:
+   `pending`, `verified`, `suspended`, `rejected`.
+2. **Mutation Endpoint**:
+   `PATCH /v1/admin/organizations/:id/status` accepts `status` and `reason` (minimum 5 characters).
+3. **Cascade Token Revocation & Kill-Switch on Suspension**:
+   Setting an organization to `suspended` or `rejected` automatically:
+   - Updates the organization status in the database.
+   - Batch-revokes all active OAuth2 client credentials (`status = 'revoked'`, `revokedAt = NOW()`) for that organization in `api_clients`.
+   - Records an immutable `ORGANIZATION_STATUS_UPDATED` record into `audit_log`.
+
+---
+
+### ADR-BE-003: Multi-Tier Rate Limiting & Account Lockout Defense
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Authentication endpoints (`/v1/auth/login`, `/v1/auth/register/*`) are targets for brute-force attacks and credential stuffing.
+
+#### Decision
+1. **Tier 1 (IP Level)**:
+   `ThrottlerModule` v6 with global `ThrottlerGuard`. Login endpoint decorated with `@Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 5, ttl: 60000 } })` ensuring strict 5 req/min in production while allowing automated test pipelines to pass.
+2. **Tier 2 (Account Lockout)**:
+   Track failed consecutive logins in database. 5 consecutive failed passwords results in a 15-minute temporary lockout (`lockedUntil`).
+
+---
+
+### ADR-BE-004: Anti-Enumeration & Standardized Generic Error Responses
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Disclosing whether an email exists or exposing raw database driver errors facilitates account enumeration and information disclosure.
+
+#### Decision
+1. **Generic Authentication Rejection**:
+   Login failures return an identical HTTP 401 Unauthorized with message `'Invalid email or password'`.
+2. **Timing Equalization**:
+   When `findUserByEmail` or `findUserByPhone` returns null, `AuthService` executes a dummy `bcrypt.compare(dto.password, DUMMY_BCRYPT_HASH)` ensuring constant time execution to prevent timing-based user enumeration.
+3. **Global Sanitizing Exception Filter** (`GlobalExceptionFilter`):
+   - Maps Prisma `P2002` (unique constraint) to `409 CONFLICT: A record with this identifier already exists`.
+   - Maps Prisma `P2025` (not found) to `404 NOT_FOUND: Record not found`.
+   - Maps Prisma `P2003` (foreign key) to `400 BAD_REQUEST: Invalid reference or foreign key relationship`.
+   - In production (`process.env.NODE_ENV === 'production'`), generic unhandled errors are masked to `'An unexpected internal error occurred'`.
+
+---
+
+### ADR-BE-005: Broken Object-Level Authorization (BOLA / IDOR) Prevention
+
+#### Status
+Accepted & Required
+
+#### Context
+OWASP API Security #1 is Broken Object Level Authorization (BOLA). Users must not be able to access another user's clinical records by altering UUID path parameters.
+
+#### Decision
+Every service query retrieving patient records, clinical encounters, or observations scopes by the requester's identity (e.g. `patient: { userId: currentUser.id }` or active practitioner consent grant). Administrative access is restricted to verified super administrators and generates immutable audit records.
+
+---
+
+### ADR-BE-006: Cryptographic Security, Password Hashing & National Identity Protection
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Healthcare platforms store sensitive credentials and Pakistani National Identity Numbers (CNIC).
+
+#### Decision
+1. Passwords hashed using `bcrypt` (cost >= 10, recommended 12).
+2. Pakistani CNIC numbers normalized and hashed with HMAC-SHA256 and server-side secret (`CNIC_HMAC_SECRET`), stored in `patient_identifiers` with `system = "PK-CNIC"`. Plaintext CNIC is never stored in the database.
+3. Refresh token rotation with cryptographic SHA-256 hash storage and replay attack family revocation.
+
+---
+
+### ADR-BE-007: Clinical File Upload Validation & Stored XSS Prevention
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Unrestricted file uploads risk stored XSS (embedded SVG `<script>` tags), file execution, or DoS through oversized payloads.
+
+#### Decision
+1. **5 MB Maximum File Size**: Enforced across clinical uploads.
+2. **MIME Whitelist**: `application/pdf`, `image/jpeg`, `image/png`.
+3. **Unconditional SVG Rejection**: Rejects any file with MIME `image/svg+xml` or extension `.svg`.
+4. **Magic Byte Verification**: Verifies binary signatures for PDF (`%PDF`), JPEG (`\xFF\xD8\xFF`), and PNG (`\x89PNG\r\n\x1a\n`).
+5. Implemented in `FileUploadValidator` (`src/common/validators/file-upload.validator.ts`) and `ClinicalFileUploadInterceptor` (`src/modules/phr/upload.interceptor.ts`).
+
+---
+
+### ADR-BE-008: Server-Side Request Forgery (SSRF) Defense on Outbound Calls
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Outbound webhooks or external EHR integrations must never probe private networks (RFC 1918) or cloud metadata endpoints (`169.254.169.254`).
+
+#### Decision
+Created `SsrfFilterService` (`src/common/services/ssrf-filter.service.ts`):
+- Enforces HTTP/HTTPS protocols.
+- Resolves DNS hostname and checks all IP addresses against loopbacks (`127.0.0.0/8`, `::1`), private RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), and cloud metadata (`169.254.169.254`, `fe80::/10`).
+- Rejects requests resolving to internal IPs with `400 Bad Request`.
+
+---
+
+### ADR-BE-009: SQL Injection Prevention & PostgreSQL Row-Level Security (RLS)
+
+#### Status
+Accepted & Implemented
+
+#### Context
+SQL injection is fatal to PHR platforms.
+
+#### Decision
+1. Parameterized Prisma ORM queries for all operations. Raw SQL queries must use tagged template literals (`prisma.$queryRaw` tag); `prisma.$queryRawUnsafe` is forbidden.
+2. PostgreSQL Row-Level Security (RLS) enforced across 23 clinical tables using session variables (`app.org_id`, `app.patient_id`).
+
+---
+
+### ADR-BE-010: CSRF Protection & Strict CORS Boundaries
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Cross-origin browser requests must be restricted to authenticated HealthDastaan frontend domains.
+
+#### Decision
+1. Whitelist explicit origins in `src/main.ts`:
+   - `http://localhost:3000` (Local Next.js)
+   - `http://localhost:3001` (Local Admin)
+   - `http://localhost:5173` (Local Vite)
+   - `https://healthdastaan.com` (Production Web)
+   - `https://admin.healthdastaan.com` (Production Admin)
+   - Dynamic regex matching `*.healthdastaan.com`.
+2. Wildcard `origin: '*'` is disallowed when `credentials: true`.
+3. Allowed methods: `GET, HEAD, PUT, PATCH, POST, DELETE, OPTIONS`.
+4. Preflight headers: `Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Request-Id`.
+
+---
+
+### ADR-BE-011: Webhook Cryptographic Signature Verification
+
+#### Status
+Accepted & Implemented
+
+#### Context
+External webhooks (e.g. payment providers, external LIS systems) must authenticate payloads.
+
+#### Decision
+Created `verifyWebhookSignature` utility (`src/common/utils/webhook-signature.util.ts`):
+- Computes HMAC-SHA256 digest over the raw request payload buffer.
+- Compares signatures using constant-time `crypto.timingSafeEqual` to prevent timing attacks.
+
+---
+
+### ADR-BE-012: Structured Logging Sanitization & PII/PHI Redaction
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Server logs must never leak passwords, bearer tokens, CNICs, or patient credentials to stdout or disk.
+
+#### Decision
+1. `nestjs-pino` serializer strips request/response bodies from automated HTTP access logs.
+2. Implemented `SanitizeLogInterceptor` (`src/common/interceptors/sanitize-log.interceptor.ts`):
+   - Redacts keys: `password`, `token`, `secret`, `accessToken`, `refreshToken`, `authorization`.
+   - Masks Pakistani CNIC: `42101-1234567-1` -> `42101-*******-1`.
+   - Masks Phone numbers: `+923001234567` -> `+92300*****67`.
+   - Masks Bearer tokens: `Bearer *****`.
+
+---
+
+### ADR-BE-013: Immutable Regulatory Audit Trail & Non-Repudiation
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Healthcare regulatory compliance (PECA 2016, PMDC) requires non-repudiable audit logs.
+
+#### Decision
+1. Append-only `audit_log` table storing `actorId`, `actionCode`, `resourceType`, `resourceId`, `metadata`, `ipAddress`.
+2. Database-level trigger `audit_log_prevent_mutation` raises PL/pgSQL exception on `BEFORE UPDATE OR DELETE ON "audit_log"`, completely prohibiting log tampering.
+
+---
+
+### ADR-BE-014: Continuous Vulnerability Scanning & Supply Chain Hardening
+
+#### Status
+Accepted & Implemented
+
+#### Context
+Dependency vulnerabilities in Node.js packages present supply-chain risks.
+
+#### Decision
+1. Automated CI/CD security gate via GitHub Actions (`npm audit --audit-level=high`).
+2. Docker multi-stage builds using unprivileged user execution (`USER node`) and minimal `node:20-alpine` base.
+
+---
+
+## Part 3: Reusable Security Components & Developer Guide
+
+The backend provides a suite of reusable, cross-cutting security utilities and interceptors located in `src/common/`:
+
+### 1. `PayloadNormalizationInterceptor`
+- **Location**: `src/common/interceptors/payload-normalization.interceptor.ts`
+- **Purpose**: Strips empty strings `""` and `null` from optional DTO fields and trims string values, preventing class-validator regex errors on blank form submissions.
+- **Usage**:
+  ```typescript
+  import { UseInterceptors } from '@nestjs/common';
+  import { PayloadNormalizationInterceptor } from 'src/common/interceptors';
+
+  @UseInterceptors(PayloadNormalizationInterceptor)
+  @Controller('users')
+  export class UsersController { ... }
+  ```
+
+### 2. `SanitizeLogInterceptor`
+- **Location**: `src/common/interceptors/sanitize-log.interceptor.ts`
+- **Purpose**: Redacts passwords, tokens, secrets, authorization headers, Pakistani CNIC numbers, and phone numbers in incoming and outgoing HTTP request payloads.
+- **Usage**:
+  ```typescript
+  import { SanitizeLogInterceptor } from 'src/common/interceptors';
+
+  // Apply to controller or use static helper directly:
+  const safeData = SanitizeLogInterceptor.sanitize(untrustedObject);
+  ```
+
+### 3. `FileUploadValidator` & `ClinicalFileUploadInterceptor`
+- **Location**:
+  - `src/common/validators/file-upload.validator.ts`
+  - `src/modules/phr/upload.interceptor.ts`
+- **Purpose**: Enforces 5 MB file size limit, validates MIME whitelist (`application/pdf`, `image/jpeg`, `image/png`), rejects SVG files unconditionally, and verifies binary magic bytes for PDF, JPEG, and PNG.
+- **Usage**:
+  ```typescript
+  import { FileUploadValidator } from 'src/common/validators';
+
+  // In a controller receiving @UploadedFile():
+  FileUploadValidator.validate(file);
+
+  // Or use as a NestJS interceptor:
+  @UseInterceptors(ClinicalFileUploadInterceptor)
+  @Post('upload')
+  uploadDocument(@UploadedFile() file: Express.Multer.File) { ... }
+  ```
+
+### 4. `SsrfFilterService`
+- **Location**: `src/common/services/ssrf-filter.service.ts`
+- **Purpose**: Validates outbound URLs and resolves destination IPs against private RFC 1918 ranges, loopback (`127.0.0.1`), link-local, and cloud metadata (`169.254.169.254`).
+- **Usage**:
+  ```typescript
+  import { SsrfFilterService } from 'src/common/services/ssrf-filter.service';
+
+  @Injectable()
+  export class WebhookDispatcherService {
+    constructor(private readonly ssrfFilter: SsrfFilterService) {}
+
+    async sendWebhook(targetUrl: string, payload: any) {
+      const validatedUrl = await this.ssrfFilter.validateOutboundUrl(targetUrl);
+      // Proceed to execute outbound HTTP request safely
+    }
+  }
+  ```
+
+### 5. `verifyWebhookSignature`
+- **Location**: `src/common/utils/webhook-signature.util.ts`
+- **Purpose**: Constant-time HMAC-SHA256 signature verification against timing attacks.
+- **Usage**:
+  ```typescript
+  import { verifyWebhookSignature } from 'src/common/utils/webhook-signature.util';
+
+  const isValid = verifyWebhookSignature(rawBodyBuffer, secretKey, signatureHeader);
+  if (!isValid) {
+    throw new BadRequestException('Invalid webhook signature');
+  }
+  ```
+
+---
+
+## Part 4: Implementation & Verification Checklist
+
+| ADR Key | Description | Priority | Target Subsystem / File | Status | Verification Suite |
+| :--- | :--- | :---: | :--- | :---: | :--- |
+| **ADR-BE-001** | Strict DTO Whitelisting & Normalization | **P0** | `src/modules/admin/dto/create-admin.dto.ts`, `src/main.ts` | **Complete** | `npm test` & `admin.e2e-spec.ts` |
+| **ADR-BE-002** | Org Status Mutation & OAuth2 Revocation | **P0** | `src/modules/organizations/` | **Complete** | `organizations.service.spec.ts` & `organizations.e2e-spec.ts` |
+| **ADR-BE-003** | Auth Rate Limiting & Account Lockout | **P0** | `src/modules/auth/auth.controller.ts` | **Complete** | `auth.controller.spec.ts` & `auth.e2e-spec.ts` |
+| **ADR-BE-004** | Anti-Enumeration & Constant-Time Auth | **P0** | `src/modules/auth/auth.service.ts`, `GlobalExceptionFilter` | **Complete** | `global-exception.filter.spec.ts` & `auth.service.spec.ts` |
+| **ADR-BE-005** | BOLA / IDOR Scoped Authorization | **P1** | `src/modules/phr/`, `src/common/guards/` | **Complete** | Domain controller specs |
+| **ADR-BE-006** | CNIC HMAC & Password Hashing | **P1** | `src/modules/auth/` | **Complete** | `auth.service.spec.ts` |
+| **ADR-BE-007** | Clinical File Upload & Magic Byte Sniffing | **P1** | `src/common/validators/file-upload.validator.ts`, `upload.interceptor.ts` | **Complete** | `file-upload.validator.spec.ts` |
+| **ADR-BE-008** | Outbound SSRF Defense | **P2** | `src/common/services/ssrf-filter.service.ts` | **Complete** | `ssrf-filter.service.spec.ts` |
+| **ADR-BE-009** | SQL Injection Prevention & RLS | **P1** | `prisma/migrations/`, `src/database/` | **Complete** | `database-rls.e2e-spec.ts` |
+| **ADR-BE-010** | Strict CORS & Preflight Configuration | **P0** | `src/main.ts` | **Complete** | Production CORS test & e2e suites |
+| **ADR-BE-011** | Constant-Time Webhook Verification | **P2** | `src/common/utils/webhook-signature.util.ts` | **Complete** | `ssrf-filter.service.spec.ts` |
+| **ADR-BE-012** | Structured Logging Redaction & Sanitization | **P2** | `src/common/interceptors/sanitize-log.interceptor.ts` | **Complete** | `security-interceptors.spec.ts` |
+| **ADR-BE-013** | Immutable Append-Only Audit Trail | **P1** | `prisma/migrations/20261027112746_constraints_indexes_triggers` | **Complete** | PostgreSQL DB triggers |
+| **ADR-BE-014** | Vulnerability Scanning & Alpine Container | **P1** | `Dockerfile`, CI pipeline | **Complete** | Build & pipeline gates |
