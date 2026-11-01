@@ -107,9 +107,14 @@
   "fullName": "Zainab Ahmed",
   "roles": ["support_admin", "verification_admin"],
   "isSuperAdmin": false,
-  "department": "User Operations"
+  "department": "User Operations",
+  "phone": "+923001234567"
 }
 ```
+> **Validation Rules (ADR-BE-001)**:
+> - `password`: Must be 8+ characters and contain at least one uppercase letter, one lowercase letter, one digit, and one special character (`@$!%*?&`).
+> - `phone` (optional): Must be a valid E.164 or Pakistani local format (e.g. `+923001234567` or `03001234567`).
+> - `email` & `fullName`: Automatically trimmed and normalized.
 
 ### 3.3 Update Administrator Privileges
 - **Method / Route**: `PATCH /v1/admin/admins/:id`
