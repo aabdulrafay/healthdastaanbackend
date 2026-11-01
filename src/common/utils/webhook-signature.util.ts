@@ -29,3 +29,4 @@ export function verifyWebhookSignature(
 
   return crypto.timingSafeEqual(computedBuffer, providedBuffer);
 }
+

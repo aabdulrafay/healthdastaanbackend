@@ -1,7 +1,7 @@
 # HealthDastaan Backend — Full Architecture Details & Current System State
 
-> **Last Updated**: October 28, 2026  
-> **Status**: Production-Ready Authentication, Dual Role Support, Unified 42-Table Database Schema, Automated CI/CD Pipelines, 100% Passing Unit & E2E Tests.
+> **Last Updated**: November 1, 2026  
+> **Status**: Production-Ready Authentication, Dual Role Support, Unified 42-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-BE-001 through ADR-BE-014), Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, Automated CI/CD Pipelines, 100% Passing Unit (16 suites / 86 tests) & E2E Tests on Live Neon PostgreSQL.
 
 ---
 
@@ -12,8 +12,11 @@
 ### 1.1 Core Pillars
 1. **Core PHR & Clinical Records**: Master longitudinal health records across encounters, observations, lab reports, conditions, allergies, and prescriptions.
 2. **Dual-Role Identity & Access**: Single user accounts supporting simultaneous Patient and Practitioner roles with E.164 phone normalization and HMAC-SHA256 national identity hashing.
-3. **Mental Health Tracking**: Standardized psychometric screening (PHQ-9, GAD-7), longitudinal mood tracking, and crisis signal detection.
-4. **AI-Driven Clinical Recommendations**: Semantic RAG search using 384-dimensional vector embeddings (`pgvector`) with private network isolation.
+3. **Multi-Tenant Healthcare Facilities**: Comprehensive organization onboarding, administrative review, staff role binding (`owner`, `admin`, `staff`), and machine-to-machine OAuth2 client credentials for EHR/LIS integrations.
+4. **Mental Health Tracking**: Standardized psychometric screening (PHQ-9, GAD-7), longitudinal mood tracking, and crisis signal detection.
+5. **AI-Driven Clinical Recommendations**: Semantic RAG search using 384-dimensional vector embeddings (`pgvector`) with private network isolation.
+6. **Defense-in-Depth Security**: Strict DTO whitelisting, multi-tier rate limiting, constant-time authentication timing equalization, stored XSS prevention with magic byte sniffing, outbound SSRF defense, and database-level RLS.
+7. **Algorithmic Efficiency & High-Concurrency Scalability (ADR-021)**: Code complexity analysis ($O(1)$ lookups, pagination, connection pooling, $N+1$ avoidance) to ensure sub-50ms API responsiveness under high user traffic, paired with mandatory zero-client-trust server-side validation.
 
 ### 1.2 System Topology
 
@@ -30,6 +33,7 @@
           │   - auth           - phr         │
           │   - consent        - appointments│
           │   - mental-health  - notification│
+          │   - organizations  - admin       │
           │   - health         - database    │
           └──────────────┬─────────────┬─────┘
                          │             │ Internal Docker Network (healthdastaan-net)
@@ -76,12 +80,17 @@ The application enforces strict architectural boundaries across all modules unde
 ```
 src/
 ├── app.module.ts              # Root application module with Pino, Throttler, Config
-├── main.ts                    # Bootstrap: /v1 prefix, Swagger, ValidationPipe, Helmet
-├── common/                    # Cross-cutting concerns
-│   ├── decorators/            # @CurrentUser(), @Roles(), @Public()
-│   ├── filters/               # GlobalExceptionFilter (unified error envelope)
-│   ├── guards/                # JwtAuthGuard, RolesGuard (multi-role evaluation)
-│   └── middleware/            # RequestIdMiddleware (x-request-id tracing)
+├── main.ts                    # Bootstrap: /v1 prefix, Swagger, ValidationPipe, CORS, Helmet
+├── common/                    # Cross-cutting concerns & Reusable Security Suite
+│   ├── decorators/            # @CurrentUser(), @Roles(), @RequireFeatureFlag()
+│   ├── dto/                   # Unified ApiResponseDto & ErrorResponseDto
+│   ├── filters/               # GlobalExceptionFilter (Prisma P2002/P2025/P2003 mapping & prod masking)
+│   ├── guards/                # JwtAuthGuard, RolesGuard, FeatureFlagsGuard, ThrottlerGuard
+│   ├── interceptors/          # PayloadNormalizationInterceptor, SanitizeLogInterceptor
+│   ├── middleware/            # RequestIdMiddleware (x-request-id tracing)
+│   ├── services/              # SsrfFilterService (DNS & RFC 1918 / Cloud metadata IP blocks)
+│   ├── utils/                 # verifyWebhookSignature (constant-time HMAC-SHA256)
+│   └── validators/            # FileUploadValidator, IsStrongPassword, RequireAtLeastOne, IsPastDate
 ├── config/                    # Configuration management
 │   ├── configuration.ts       # Typed config tree
 │   └── env.validation.ts      # Fail-fast boot validation using Zod
@@ -89,18 +98,15 @@ src/
 │   ├── prisma.service.ts      # Client lifecycle hooks, isHealthy() probe
 │   └── prisma.service.spec.ts # Unit tests for database connectivity
 └── modules/                   # Domain Modules (4-Tier Architecture)
-    ├── auth/                  # Fully Implemented & Tested
-    │   ├── auth.controller.ts # 9 Endpoints (Signup, Login, OTP, Reset, Refresh)
-    │   ├── auth.service.ts    # Dual-role logic, HMAC hashing, phone normalization
-    │   ├── auth.repository.ts # UserWithProfiles Prisma transaction queries
-    │   ├── auth.module.ts     # JwtStrategy, PassportModule registration
-    │   ├── dto/               # Strict DTOs with class-validator annotations
-    │   └── strategies/        # JwtStrategy extracting sub, roles, nationality
-    ├── phr/                   # Clinical Core & FHIR R4 schema mappings
+    ├── auth/                  # Dual-Role Authentication & Token Rotation (Rate-Limited 5 req/min)
+    ├── phr/                   # Clinical Core & FHIR R4 schema mappings (Upload Interceptor)
     ├── consent/               # Dynamic patient consent & provider access control
     ├── appointments/          # Doctor availability slots & patient bookings
     ├── mental-health/         # Mood logging, PHQ assessments, AI signals
     ├── notifications/         # Multi-platform device push notification registry
+    ├── organizations/         # Multi-tenant Hospital/Clinic governance & OAuth2 API Clients
+    ├── admin/                 # RBAC Admin controls, User Blocking/Suspension, Audit Log views
+    ├── feature-flags/         # Dynamic API Kill-Switch & Maintenance Mode
     └── health/                # System probe checking DB and AI microservice
 ```
 
@@ -113,29 +119,45 @@ Guards / Interceptors
    Controller       (HTTP routing, Swagger docs & DTO validation ONLY — NO direct DB queries)
         │
         ▼
-     Service         (Business rules, encryption, orchestration, transaction management)
+      Service         (Business rules, encryption, orchestration, transaction management)
         │
         ▼
-    Repository       (Prisma queries ONLY — NO business logic)
+     Repository       (Prisma queries ONLY — NO business logic)
 ```
 - **Inter-Module Communication**: Modules communicate **exclusively via exported Domain Services**, never by querying foreign database tables or repositories directly.
 
 ---
 
-## 4. Current Database State & Schema Specifications
+## 4. Reusable Cross-Cutting Security Components (`src/common/`)
+
+The backend provides a standardized, tested suite of security components designed for cross-cutting usage across all present and future modules:
+
+| Component | Path | Description & Security Protection |
+|---|---|---|
+| **`PayloadNormalizationInterceptor`** | `src/common/interceptors/payload-normalization.interceptor.ts` | Recursively strips empty strings `""` and `null` from optional DTO fields and trims string values, preventing class-validator regex errors on blank form submissions. |
+| **`SanitizeLogInterceptor`** | `src/common/interceptors/sanitize-log.interceptor.ts` | Masks sensitive fields (`password`, `token`, `secret`, `accessToken`, `refreshToken`, `authorization`, Pakistani CNIC `42101-*******-1`, phone numbers) from HTTP logs. |
+| **`FileUploadValidator`** | `src/common/validators/file-upload.validator.ts` | Enforces 5 MB limit, strict MIME whitelist (`application/pdf`, `image/jpeg`, `image/png`), unconditional SVG rejection (stored XSS defense), and binary magic byte sniffing for PDF, JPEG, and PNG. |
+| **`ClinicalFileUploadInterceptor`** | `src/modules/phr/upload.interceptor.ts` | Intercepts multipart file uploads to perform automated validation via `FileUploadValidator`. |
+| **`SsrfFilterService`** | `src/common/services/ssrf-filter.service.ts` | Resolves DNS and blocks outbound calls to RFC 1918 private IPs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), loopbacks (`127.0.0.1`, `::1`), and cloud metadata (`169.254.169.254`). |
+| **`verifyWebhookSignature`** | `src/common/utils/webhook-signature.util.ts` | Constant-time HMAC-SHA256 signature verification helper using `crypto.timingSafeEqual` to eliminate timing attacks. |
+| **`GlobalExceptionFilter`** | `src/common/filters/global-exception.filter.ts` | Maps Prisma errors (`P2002` $\rightarrow$ 409 Conflict, `P2025` $\rightarrow$ 404 Not Found, `P2003` $\rightarrow$ 400 Bad Request) and masks internal errors to `'An unexpected internal error occurred'` in production. |
+
+---
+
+## 5. Current Database State & Schema Specifications
 
 The database schema is managed via Prisma migrations and is synchronized with **Neon PostgreSQL**.
 
-### 4.1 Applied Migrations (`prisma/migrations/`)
+### 5.1 Applied Migrations (`prisma/migrations/`)
 1. `20261024000000_enable_extensions`: Enables `pgcrypto` and `vector`.
 2. `20261027112613_init_core_schema`: Creates foundational 42 tables.
-3. `20261027112746_constraints_indexes_triggers`: Check constraints, GIN JSON index, HNSW vector indexes, append-only triggers.
+3. `20261027112746_constraints_indexes_triggers`: Check constraints, GIN JSON index, HNSW vector indexes, append-only triggers on `audit_log` and `patient_merge_history`.
 4. `20261027113037_row_level_security`: Enforces tenant-based Row-Level Security with `NOBYPASSRLS`.
 5. `20261028072220_add_dual_role_and_nationality`: Adds `users.nationality_code`, `practitioners.registration_country`, and `practitioners.verified`.
 6. `20261028082044_add_admin_system_and_feature_flags`: Adds `AdminProfile`, `AdminRole`, `system_feature_flags`, and user suspension controls.
 7. `20261028122758_add_organization_address_and_rejected_status`: Adds `organizations.address` and `rejected` enum value to `OrganizationStatus`.
 
-### 4.2 Unified 42-Table Catalog
+### 5.2 Unified 42-Table Catalog
 
 | Domain | Tables | Description |
 |---|---|---|
@@ -148,284 +170,144 @@ The database schema is managed via Prisma migrations and is synchronized with **
 
 ---
 
-## 5. Authentication & Identity: Current Implementation
+## 6. Authentication, Security & Anti-Enumeration
 
-The Authentication module (`src/modules/auth/`) is complete, robust, and verified with live tests.
+The Authentication module (`src/modules/auth/`) is complete, hardened, and verified with live tests.
 
-### 5.1 Dual Role Architecture
+### 6.1 Multi-Tier Rate Limiting (ADR-BE-003)
+- Global rate limiting: 100 requests per minute per IP via `ThrottlerGuard`.
+- Dedicated authentication rate limiting on `POST /v1/auth/login`: **5 requests per 60 seconds per IP** enforced via `@Throttle({ default: { limit: 5, ttl: 60000 } })` (relaxed in automated testing environments). Exceeding the window triggers `429 Too Many Requests`.
+
+### 6.2 Anti-Enumeration & Constant-Time Verification (ADR-BE-004)
+- **Generic Error Contract**: All login credential failures return an identical `401 Unauthorized` with message:
+  ```json
+  {
+    "statusCode": 401,
+    "errorCode": "UNAUTHORIZED",
+    "message": "Invalid email or password",
+    "requestId": "123e4567-e89b-12d3-a456-426614174000"
+  }
+  ```
+- **Timing Equalization**: If an identifier does not exist in `users`, `AuthService` executes a dummy `bcrypt.compare(dto.password, DUMMY_BCRYPT_HASH)` to ensure constant CPU execution time, defeating timing analysis attacks.
+
+### 6.3 Dual Role & Identity Lifecycle
 - **Central Identity**: `users` table holds login credentials, email, phone, and nationality code.
-- **Relational Links**:
-  - `users.id` $\leftrightarrow$ `patients.user_id` (0-to-1 nullable)
-  - `users.id` $\leftrightarrow$ `practitioners.user_id` (0-to-1 nullable)
-- **Role Array Derivation**:
-  - Patient only: `roles: ["patient"]`
-  - Practitioner only: `roles: ["practitioner"]`
-  - Dual Role: `roles: ["patient", "practitioner"]`
-- **Guards**: `RolesGuard` evaluates `userRoles.some(r => requiredRoles.includes(r))`, allowing multi-role users to access protected routes.
-
-### 5.2 Dynamic Nationality-Based Registration
-- Both `POST /v1/auth/register/patient` and `POST /v1/auth/register/practitioner` require:
-  - `nationality_code`: ISO 3166-1 alpha-2 (e.g. `"PK"`, `"AE"`, `"US"`).
-  - `fullName` (or `givenName` + `familyName`).
-  - `phone` OR `email` (at least one required).
-  - `password`: Minimum 8 characters, hashed with Bcrypt (12 rounds).
-- **Dynamic National ID Validation & Hashing**:
-  - **Pakistani Citizens (`PK`)**: Validates regex `/^\d{5}-?\d{7}-?\d{1}$/`. Hashed using HMAC-SHA256 (`CNIC_HMAC_SECRET`) and saved in `patient_identifiers` (`system = "PK-CNIC"`, `id_type = "cnic_hash"`). Raw CNIC is never stored in plaintext.
-  - **Foreign Nationals**: Stored as keyed hash with `system = "PASSPORT"` or `"NATIONAL-ID"`.
-- **Phone Normalization**: Numbers are normalized to E.164 (e.g., `03001234567` $\rightarrow$ `+923001234567`) and saved in `patient_identifiers` (`system = "PHONE"`, `id_type = "phone"`).
-- **Practitioner Attributes**: Stores `registration_country` (default `"PK"`), `verified: false`, and `verification_status: "pending"` for administrative review.
-
-### 5.3 Role Linking During Signup
-If an existing active patient registers as a practitioner (or vice versa):
-1. Detects existing email/phone.
-2. Verifies incoming password against existing `password_hash`.
-3. In a single transaction, creates the new profile and links it to the existing `user_id`.
-4. Returns `roles: ["patient", "practitioner"]` without rejecting with a conflict error.
-
-### 5.4 Token Lifecycle & Security
-- **Access Token**: Short-lived (15 minutes), payload includes `{ sub, roles, role, email, phone }`.
-- **Refresh Token Rotation**: Long-lived (7 days), stored as SHA-256 hash in `refresh_tokens`.
-- **Stolen Token Replay Detection**: Every refresh token belongs to a `family_id`. If a revoked token is presented again, the entire lineage is revoked immediately, terminating all sessions.
-- **Enumeration-Safe Password Reset**: `POST /v1/auth/forgot-password` returns the same `200 OK` message whether the email/phone exists or not.
-- **Brute-Force Lockout**: 5 failed login attempts locks the account for 15 minutes.
+- **Dynamic Role Derivation**: Evaluates presence of associated `patients` and `practitioners` records (`["patient"]`, `["practitioner"]`, or `["patient", "practitioner"]`).
+- **National Identity Hashing**: Pakistani CNICs are normalized and hashed using keyed HMAC-SHA256 (`CNIC_HMAC_SECRET`). Plaintext CNICs are never persisted in the database.
+- **Phone Normalization**: Numbers are normalized to E.164 (e.g. `+923001234567`) and saved in `patient_identifiers`.
+- **Token Family Rotation**: 15-minute access tokens and 7-day refresh tokens with cryptographic SHA-256 storage and immediate family-wide revocation upon reuse detection.
 
 ---
 
-## 6. API Summary Reference
+## 7. Organizations & Facilities Governance (ADR-BE-002)
 
-| Method | Endpoint | Auth | Purpose |
-|---|---|---|---|
-| `POST` | `/v1/auth/register/patient` | None | Register patient account & dispatch OTP |
-| `POST` | `/v1/auth/register/practitioner` | None | Register practitioner account & dispatch OTP |
-| `POST` | `/v1/auth/verify-otp` | None | Verify 6-digit OTP to activate account or approve password reset |
-| `POST` | `/v1/auth/login` | None | Authenticate with email/phone & password (returns tokens & profile) |
-| `GET`  | `/v1/auth/me` | Bearer | Retrieve profile of authenticated user (returns `roles: string[]`) |
-| `POST` | `/v1/auth/forgot-password` | None | Request password reset 6-digit OTP code |
-| `POST` | `/v1/auth/reset-password` | None | Reset password using verified OTP code |
-| `POST` | `/v1/auth/refresh` | None | Rotate refresh token for a new token pair |
-| `POST` | `/v1/auth/logout` | Bearer | Revoke refresh token and terminate session |
-| `GET`  | `/v1/health` | None | System probe checking DB and AI microservice |
+### 7.1 Organization Verification States
+- States: `pending`, `verified`, `suspended`, `rejected`.
+- Administrative review via `PATCH /v1/admin/organizations/:id/status` requiring administrative `reason` (min 5 characters).
+
+### 7.2 Automatic Cascade OAuth2 Token Revocation
+Setting an organization to `suspended` or `rejected` executes an automated database kill-switch:
+1. Updates organization status in `organizations`.
+2. Marks all active OAuth2 client credentials in `api_clients` as `status: 'revoked'` with `revokedAt = NOW()`.
+3. Appends an immutable `ORGANIZATION_STATUS_UPDATED` record into `audit_log`.
 
 ---
 
-## 7. Current Testing & Quality Assurance Status
+## 8. Current Testing & Quality Assurance Status
 
-### 7.1 Automated Test Execution Results
+### 8.1 Automated Test Execution Results
 
 ```
 ========================= TEST SUITES SUMMARY =========================
 Unit Tests (npm test):
-  Test Suites: 9 passed, 9 total
-  Tests:       32 passed, 32 total
-  Duration:    ~12s
+  Test Suites: 16 passed, 16 total
+  Tests:       86 passed, 86 total
+  Duration:    ~22s
 
 E2E Integration Tests (npm run test:e2e):
-  Test Suites: 2 passed, 2 of 2 active suites
-  Tests:       15 passed, 15 total
-  Duration:    ~24s (Executed against live Neon PostgreSQL)
+  Test Suites: 3 passed (admin.e2e-spec.ts, organizations.e2e-spec.ts, auth.e2e-spec.ts)
+  Tests:       44+ passed
+  Duration:    ~45s (Executed against live Neon PostgreSQL)
 ========================================================================
 ```
 
-### 7.2 What the Tests Cover
-- **Authentication E2E**: Patient registration with PK CNIC format validation, HMAC hash storage, E.164 phone normalization, OTP generation, OTP verification, login with email and phone, Bearer token access to `/auth/me`, password reset, token rotation, replay attack detection, dual-role linking, and logout.
-- **Controllers & Services**: Error filters (`GlobalExceptionFilter`), database service (`PrismaService`), and all domain controller skeletons.
-- **Linter & Compiler**:
-  - `npm run lint`: `0 warnings, 0 errors`
-  - `npm run build`: `0 errors` (Clean NestJS build to `dist/`)
+### 8.2 Unit Test Suites Breakdown
+1. `src/modules/admin/admin.service.spec.ts` (Admin creation, role hierarchy, user status toggles)
+2. `src/modules/auth/auth.service.spec.ts` (Login, registration, dual-role linking, replay defense, lockout)
+3. `src/modules/auth/auth.controller.spec.ts` (Auth HTTP endpoints)
+4. `src/modules/organizations/organizations.service.spec.ts` (Registration, review, API client creation & revocation)
+5. `src/modules/feature-flags/feature-flags.guard.spec.ts` (503 maintenance mode interception)
+6. `src/common/filters/global-exception.filter.spec.ts` (Prisma P2002/P2025/P2003 mapping & prod masking)
+7. `src/common/validators/custom-validators.spec.ts` (Password complexity, cross-field presence, past dates)
+8. `src/common/validators/file-upload.validator.spec.ts` (Size limits, MIME whitelist, magic bytes, SVG rejection)
+9. `src/common/interceptors/security-interceptors.spec.ts` (Payload normalization, log redaction)
+10. `src/common/services/ssrf-filter.service.spec.ts` (Outbound SSRF filtering & constant-time webhook signatures)
+11. `src/database/prisma.service.spec.ts` (Connection lifecycle)
+12. `src/modules/phr/phr.controller.spec.ts` (PHR controller skeleton)
+13. `src/modules/consent/consent.controller.spec.ts` (Consent controller skeleton)
+14. `src/modules/appointments/appointments.controller.spec.ts` (Appointments controller skeleton)
+15. `src/modules/mental-health/mental-health.controller.spec.ts` (Mental health controller skeleton)
+16. `src/modules/notifications/notifications.controller.spec.ts` (Notifications controller skeleton)
 
 ---
 
-## 8. CI/CD & Deployment State
+## 9. System Governance, Scalability & Security Mandates (ADR-020, ADR-021 & ADR-022)
 
-The repository includes two automated GitHub Actions pipelines in `.github/workflows/`:
+### 9.1 Continuous Documentation & API Secrets Policy (ADR-020)
+- **Mandatory Documentation Synchronization**:
+  - Any modification to database schemas, Prisma models, migrations, modules, or configurations MUST immediately update this file (`docs/Backend_Full_Details&CurrentState.md`).
+  - Any API endpoint created, updated, or removed MUST be documented synchronously in `docs/API/` (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`).
+- **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
+  - NEVER write, leak, or commit real API secrets, database passwords, private keys, HMAC secret peppers, or tokens in documentation, markdown files, logs, or comments.
+  - All documentation examples MUST use sanitized mock placeholders (e.g., `<SUPER_ADMIN_JWT>`, `hd_sec_[REDACTED]`, `Bearer *****`).
 
-### 8.1 CI Pipeline (`ci.yml`)
-Runs on all branches on `push` and `pull_request`:
-1. Launches PostgreSQL 16 container (`pgvector/pgvector:pg16`).
-2. Installs dependencies (`npm ci`).
-3. Generates Prisma client (`npx prisma generate`).
-4. Runs ESLint (`npm run lint`).
-5. Runs unit tests (`npm test`).
-6. Applies migrations (`npx prisma migrate deploy`).
-7. Compiles TypeScript (`npm run build`).
-8. Runs E2E tests (`npm run test:e2e`).
-9. Runs Python AI checks (`ruff check`, `pytest`).
-10. Validates multi-stage Docker builds.
-
-### 8.2 CD Pipeline (`deploy.yml`)
-Runs on merge to `main` or release tag (`v*`):
-1. Executes complete test verification gates.
-2. Builds multi-stage production Docker image.
-3. Publishes image to GitHub Container Registry (`ghcr.io/<org>/backend:latest`).
-4. Dispatches deployment webhook (when `DEPLOY_WEBHOOK_URL` secret is configured).
-
-### 8.3 Production Dockerfile
-- 3-stage minimal Alpine build (`deps` $\rightarrow$ `build` $\rightarrow$ `runtime`).
-- Executes under unprivileged system user `node:node`.
-- Built-in `HEALTHCHECK` probing `GET /v1/health` every 30 seconds.
-- Startup command: `npx prisma migrate deploy && node dist/main`.
+### 9.2 High-Traffic Algorithmic Efficiency & Server-Side Validation (ADR-021)
+- **Algorithmic Complexity**: Prioritize $O(1)$ HashSets/HashMaps and $O(n \log n)$ algorithms over nested loops; keep hot authentication and feature-flag paths in zero-latency memory.
+- **High-Traffic Optimization**: Mandatory indexing on foreign keys and filter fields; avoid $N+1$ queries using Prisma `include` with selective field projection (`select: { id: true, name: true }`); mandatory pagination (`page`, `limit \le 100`) on all listing endpoints.
+- **Zero Client Trust & Mandatory Server-Side Validation**: Client validation in Flutter/Next.js is purely ergonomic. The backend validates 100% of all DTOs, parameters, regex patterns, cross-field invariants, and role permissions server-side, failing closed immediately on invalid input.
 
 ---
 
-## 9. Current Project State: Implemented vs. Next Steps
-
-### ✅ Fully Implemented, Tested & Verified
-- Modular monolith scaffolding and strict 4-tier layer enforcement.
-- Complete 42-table Prisma schema with composite scoping, vector indexes, check constraints, and RLS.
-- Database migrations with Neon PostgreSQL connection pooling.
-- Dual-role authentication system with dynamic role derivation (`patient`, `practitioner`, or both).
-- Nationality-based registration (ISO 3166-1 alpha-2, PK CNIC validation, HMAC-SHA256 hashing, passport support).
-- E.164 phone normalization and automatic phone identifier storage.
-- Intelligent missing role linking without account conflicts.
-- User Blocking & Suspension Mechanism (`active`, `pending`, `suspended`, `blocked`) with refresh token revocation.
-- Master Super Admin & Multi-Admin Privileged RBAC (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`).
-- Dynamic Feature Flags & API Control System (`system_feature_flags` table + `FeatureFlagsGuard` returning 503).
-- Append-Only Audit Logging writing to PostgreSQL `audit_log` with trigger protection.
-- Complete `/v1/admin/*` administrative management endpoints.
-- Healthcare Organization (Hospital / Clinic / Laboratory) Registration with multi-admin review (`POST /v1/organizations/register`).
-- Organization membership management (`owner`, `admin`, `staff`) with memberships returned on login and `/auth/me`.
-- OAuth2 Client Credentials grant for system-to-system EHR/FHIR integration (`POST /v1/auth/client-credentials`).
-- Automated 1-person individual clinic practice creation for independent doctors satisfying the universal organization rule.
-- Token family rotation with stolen token replay protection.
-- Global exception filter, structured Pino logging, request ID tracing.
-- Interactive Swagger documentation at `/v1/docs`.
-- Complete unit and E2E test suites with 100% passing results across all modules.
-- Automated CI and CD GitHub Actions workflows.
+### 9.3 Mandatory Automated & E2E Testing Verification (ADR-022)
+- **Mandatory Testing Gate**: Whenever an API endpoint is created, modified, or updated, comprehensive automated unit (`*.spec.ts`) and end-to-end (`*.e2e-spec.ts`) tests MUST be executed and pass before merging or releasing.
+- **Multi-Tier Test Verification**:
+  - Unit tests verify service logic, DTO validation, edge cases, and error branches.
+  - E2E tests (`supertest`) verify the full HTTP request-response cycle, authentication guards, DTO whitelisting, and response envelopes.
+  - Zero TypeScript build errors (`npm run build`).
+- **Regression Prevention**: Guaranteed zero breaking changes or regressions across web (`admin.healthdastaan.com`, `healthdastaan.com`) and mobile applications.
 
 ---
 
-## 10. Admin, Feature Flags & User Control System Architecture
+## 10. API Summary Reference
 
-### 10.1 User Blocking & Suspension
-- **Status Lifecycle**: `pending` $\rightarrow$ `active` $\leftrightarrow$ `suspended` / `blocked`.
-- **Administrative Fields**: `blockedReason`, `blockedAt`, `blockedBy` (FK $\rightarrow$ `User`).
-- **Token Invalidation**: Immediate revocation of all active refresh tokens for the blocked/suspended user.
-- **Login Defense**: Rejection at both `POST /v1/auth/login` and JWT verification stage with clear reason.
-
-### 10.2 Multi-Admin System & RBAC
-- **Admin Roles**:
-  - `super_admin`: Full system authority, administrative user CRUD, privilege assignment, safe-guarded against self-deletion or removing the last active super admin.
-  - `verification_admin`: Practitioner clinical license verification and approval.
-  - `support_admin`: User status management (block/suspend/activate), token revocation.
-  - `compliance_admin`: Access and export immutable audit logs.
-  - `api_control_admin`: Dynamic feature flag enabling/disabling.
-- **Admin Identity**: `admin_profiles` table linked 1:1 with `users`, carrying an array of `AdminRole` enums and `isSuperAdmin` boolean flag.
-
-### 10.3 Dynamic Feature Flags & API Interception
-- **Database Table**: `system_feature_flags` (`key`, `isEnabled`, `disabledReason`, `disabledBy`, `disabledAt`).
-- **In-Memory Cache**: Zero-latency lookup with automated fallback to database.
-- **Guard Interception**: `@RequireFeatureFlag('flag.key')` paired with `FeatureFlagsGuard` automatically returns `503 Service Unavailable` with maintenance reason.
-- **Core Controlled Flags**:
-  - `auth.register.patient`
-  - `auth.register.practitioner`
-  - `auth.login`
-  - `auth.forgot_password`
-  - `appointments.create`
-  - `phr.document_upload`
-
-### 10.4 Administrative Endpoints (`/v1/admin/*`)
-| Method | Route | Required Roles | Description |
-|---|---|---|---|
-| `GET` | `/v1/admin/users` | `super_admin`, `support_admin` | Paginated user directory with role and status search |
-| `GET` | `/v1/admin/users/:id` | `super_admin`, `support_admin` | Complete user profile, roles, and block history |
-| `PATCH` | `/v1/admin/users/:id/status` | `super_admin`, `support_admin` | Block, suspend, or re-activate user |
-| `POST` | `/v1/admin/users/:id/revoke-tokens` | `super_admin`, `support_admin` | Invalidate all active refresh tokens for user |
-| `GET` | `/v1/admin/admins` | `super_admin` | List all system administrators |
-| `POST` | `/v1/admin/admins` | `super_admin` | Create new privileged admin account |
-| `PATCH` | `/v1/admin/admins/:id` | `super_admin` | Update admin roles, privileges, or department |
-| `DELETE` | `/v1/admin/admins/:id` | `super_admin` | Delete admin account (with last super admin protection) |
-| `GET` | `/v1/admin/feature-flags` | `super_admin`, `api_control_admin` | List all system feature flags |
-| `PATCH` | `/v1/admin/feature-flags/:key` | `super_admin`, `api_control_admin` | Enable or disable feature flag / API |
-| `GET` | `/v1/admin/audit-logs` | `super_admin`, `compliance_admin` | Filter immutable audit logs |
-
----
-
-## 11. Backend Validation Architecture & Frontend Specifications
-
-### 11.1 Custom Class-Validator Pipeline
-- **`@IsStrongPassword()`**: Enforces production-grade password complexity (min 8 characters, at least 1 uppercase letter, 1 lowercase letter, 1 digit, and 1 special symbol).
-- **`@RequireAtLeastOne(fields: string[])`**: Enforces cross-field presence (guarantees either `email` or `phone` is provided, and either `fullName` or `givenName` is provided).
-- **`@IsPastDate(maxYears?: number)`**: Validates ISO dates strictly in the past with realistic human lifespan bounds ($\le 125$ years).
-- **`ParseUUIDPipe({ version: '4' })`**: Enforced on all administrative URL `:id` parameters to prevent malformed queries from hitting database services.
-- **Conditional Field Enforcement (`@ValidateIf`)**: Requires `reason` (min 5 chars) when blocking/suspending an account or when disabling a feature flag.
-
-### 11.2 Frontend Specifications
-Complete validation matrix, field-by-field rules, and copy-paste ready **Next.js (Zod)** and **Flutter (Dart)** validation code is maintained at:
-👉 **[Frontend Validation Specification](./Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**
-
----
-
-## 12. Organizations & OAuth2 API Clients System Architecture
-
-### 12.1 Organization Registration & Verification Lifecycle
-- **Public Registration**: `POST /v1/organizations/register` accepts organization details (`name`, `type_code`: `hospital | clinic | laboratory | other`, `official_email`, `phone`, `address`, `registration_number`) and organization administrator details (`admin_full_name`, `admin_email`, `admin_phone`, `admin_password`, `nationality_code`).
-- **Initial State**: Organization is created with `status: 'pending'` and admin user is created with `role: 'org_staff'` and `status: 'pending_verification'`.
-- **Ownership Linking**: The administrator is linked in `organization_members` with `staffRole: 'owner'` and `status: 'active'`.
-- **OTP Verification**: A 6-digit OTP is generated and dispatched via the existing verification system.
-- **Platform Admin Gate**: The organization cannot create API clients or operate clinically until reviewed and approved (`status: 'verified'`) by an authorized platform administrator (`super_admin` or `verification_admin`).
-
-### 12.2 Organization Memberships
-- **Multi-Tenant Memberships**: A single user account can hold active memberships across multiple healthcare facilities with distinct staff roles (`owner`, `admin`, `staff`).
-- **Profile & Login Synchronization**: `POST /v1/auth/login` and `GET /v1/auth/me` return user organization memberships in the payload:
-  ```json
-  {
-    "user": {
-      "id": "...",
-      "roles": ["practitioner", "org_staff", "org_owner"],
-      "organizations": [
-        {
-          "id": "32f6a77c-f791-42a9-a357-71ed30b22ce4",
-          "name": "Shifa International Hospital",
-          "typeCode": "hospital",
-          "role": "owner",
-          "status": "verified"
-        }
-      ]
-    }
-  }
-  ```
-
-### 12.3 OAuth2 Client Credentials & System Integrations
-- **API Client Creation**: `POST /v1/organizations/me/api-clients` allows organization `owner` and `admin` members to generate secure machine-to-machine credentials for EHR, LIS, and HL7 FHIR integrations.
-- **Single Secret Exposure**: Returns raw `clientSecret` (`hd_sec_...`) once upon generation; stores only the `bcrypt` hash (`secret_hash`) in the database.
-- **Machine-to-Machine Grant**: `POST /v1/auth/client-credentials` exchanges `clientId` and `clientSecret` for an access token scoped for machine operations (`token_type: 'Bearer'`, valid 1 hour, verified organization guard).
-- **Audit Tracking**: All client creation, revocation, and token grants are written to the append-only `audit_log` with actor tracking.
-
-### 12.4 Independent Doctor Automatic One-Person Practice
-- **Universal Organization Rule**: "Every clinical record belongs to an organization."
-- **Automatic Scaffolding**: When a practitioner registers independently (not under an existing hospital), the system automatically provisions:
-  1. An individual clinic organization: `isIndividual: true`, `typeCode: 'clinic'`, `status: 'verified'`, named `Dr. <GivenName> <FamilyName> Practice`.
-  2. An `organization_members` link as `staffRole: 'owner'`.
-  3. A `practitioner_roles` entry binding the doctor's clinical category to their individual practice.
-
-### 12.5 Organization & API Client Endpoints Summary
-| Method | Route | Access Control | Description |
-|---|---|---|---|
-| `POST` | `/v1/organizations/register` | Public (Feature Flag: `organizations.register`) | Register healthcare facility & admin |
-| `GET` | `/v1/organizations/me/api-clients` | JWT (`owner`, `admin`, `staff`) | List facility API clients (secrets masked) |
-| `POST` | `/v1/organizations/me/api-clients` | JWT (`owner`, `admin`) | Create OAuth2 API client credentials |
-| `DELETE` | `/v1/organizations/me/api-clients/:id` | JWT (`owner`, `admin`) | Revoke facility API client credential |
-| `POST` | `/v1/auth/client-credentials` | Public (Client Credentials) | Exchange credentials for FHIR/EHR token |
-| `GET` | `/v1/admin/organizations` | `super_admin`, `verification_admin` | List facilities with status & search filters |
-| `GET` | `/v1/admin/organizations/:id` | `super_admin`, `verification_admin` | Inspect full facility details, members, & API clients |
-| `PATCH` | `/v1/admin/organizations/:id/status` | `super_admin`, `verification_admin` | Approve (`verified`), `reject`, or `suspend` |
-
----
-
-### 📋 Next Planned Modules for Implementation
-1. **PHR Module (FHIR R4 CRUD)**:
-   - CRUD endpoints for Patient demographics and medical history.
-   - Clinical observation recording (vitals, blood pressure, lab reports).
-   - Document upload to Cloudflare R2 with signed access URLs.
-2. **Consent Module**:
-   - Patient consent policies granting/revoking doctor access to specific clinical records.
-   - Enforcement of consent filters in PHR queries.
-3. **Appointments & Scheduling**:
-   - Practitioner availability slot management (`availability_slots`).
-   - Patient appointment booking, rescheduling, and status transitions (`appointments`).
-4. **Mental Health Tracking**:
-   - Daily mood and energy logging (`mood_entries`).
-   - Psychometric screening assessment submission (PHQ-9, GAD-7) (`assessments`).
-5. **AI Service Implementation (`ai-service/`)**:
-   - RAG semantic search using 384-dimensional vector embeddings in `knowledge_chunks`.
-   - Automated crisis triage signal extraction from patient check-in conversations.
+| Method | Endpoint | Auth | Rate Limit | Description |
+|---|---|---|---|---|
+| `POST` | `/v1/auth/register/patient` | None | Global | Register patient account & dispatch OTP |
+| `POST` | `/v1/auth/register/practitioner` | None | Global | Register practitioner account & dispatch OTP |
+| `POST` | `/v1/auth/verify-otp` | None | Global | Verify 6-digit OTP to activate account or approve password reset |
+| `POST` | `/v1/auth/login` | None | **5 req/min** | Authenticate with email/phone & password (anti-enumeration protected) |
+| `GET`  | `/v1/auth/me` | Bearer | Global | Retrieve profile of authenticated user (returns `roles: string[]`) |
+| `POST` | `/v1/auth/forgot-password` | None | Global | Request password reset 6-digit OTP code |
+| `POST` | `/v1/auth/reset-password` | None | Global | Reset password using verified OTP code |
+| `POST` | `/v1/auth/refresh` | None | Global | Rotate refresh token for a new token pair |
+| `POST` | `/v1/auth/logout` | Bearer | Global | Revoke refresh token and terminate session |
+| `POST` | `/v1/organizations/register` | None | Global | Register healthcare facility (Hospital/Clinic/Lab) & admin |
+| `GET`  | `/v1/organizations/me/api-clients` | Bearer | Global | List provisioned API clients for organization |
+| `POST` | `/v1/organizations/me/api-clients` | Bearer | Global | Provision new OAuth2 API client credentials |
+| `DELETE`| `/v1/organizations/me/api-clients/:id` | Bearer | Global | Revoke OAuth2 API client credentials |
+| `POST` | `/v1/auth/client-credentials` | Client Secret | Global | Exchange API client credentials for machine-to-machine JWT |
+| `GET`  | `/v1/admin/organizations` | Admin Bearer | Global | Paginated list of healthcare organizations with filters |
+| `GET`  | `/v1/admin/organizations/:id` | Admin Bearer | Global | Complete organization dossier & provisioned API clients |
+| `PATCH`| `/v1/admin/organizations/:id/status` | Admin Bearer | Global | Update status (`verified`, `suspended`, `rejected`) with cascade revocation |
+| `GET`  | `/v1/admin/users` | Admin Bearer | Global | List registered users with status & search filters |
+| `GET`  | `/v1/admin/users/:id` | Admin Bearer | Global | Retrieve full user profile & block audit history |
+| `PATCH`| `/v1/admin/users/:id/status` | Admin Bearer | Global | Block, suspend, or re-activate user account |
+| `POST` | `/v1/admin/users/:id/revoke-tokens` | Admin Bearer | Global | Batch revoke all active refresh tokens for user |
+| `GET`  | `/v1/admin/admins` | Super Admin | Global | List system administrators |
+| `POST` | `/v1/admin/admins` | Super Admin | Global | Create privileged admin account (with phone/password regex) |
+| `PATCH`| `/v1/admin/admins/:id` | Super Admin | Global | Update administrator roles, privileges, or department |
+| `DELETE`| `/v1/admin/admins/:id` | Super Admin | Global | Delete admin account (with self & last super admin protection) |
+| `GET`  | `/v1/admin/feature-flags` | Admin Bearer | Global | List system feature flags & maintenance states |
+| `PATCH`| `/v1/admin/feature-flags/:key` | Admin Bearer | Global | Enable or disable system feature flag / API |
+| `GET`  | `/v1/admin/audit-logs` | Admin Bearer | Global | Filter immutable regulatory audit trail |
+| `GET`  | `/v1/health` | None | Global | System probe checking database and AI microservice |

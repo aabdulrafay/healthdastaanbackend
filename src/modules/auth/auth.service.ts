@@ -526,10 +526,13 @@ export class AuthService {
     userAgent?: string,
   ): Promise<AuthResponseDto> {
     const isEmail = dto.identifier.includes('@');
+    const normalizedPhone = !isEmail ? this.normalizePhone(dto.identifier) : null;
     const user = isEmail
       ? await this.authRepository.findUserByEmail(dto.identifier)
-      : (await this.authRepository.findUserByPhone(dto.identifier)) ||
-        (await this.authRepository.findUserByPhone(this.normalizePhone(dto.identifier) || ''));
+      : (await this.authRepository.findUserByPhone(normalizedPhone || dto.identifier)) ||
+        (normalizedPhone && normalizedPhone !== dto.identifier.trim()
+          ? await this.authRepository.findUserByPhone(dto.identifier)
+          : null);
 
     if (!user) {
       // Timing equalization against user enumeration (ADR-BE-004)
@@ -667,10 +670,13 @@ export class AuthService {
   // ============================================================================
   async forgotPassword(dto: ForgotPasswordDto): Promise<MessageResponseDto> {
     const isEmail = dto.identifier.includes('@');
+    const normalizedPhone = !isEmail ? this.normalizePhone(dto.identifier) : null;
     const user = isEmail
       ? await this.authRepository.findUserByEmail(dto.identifier)
-      : (await this.authRepository.findUserByPhone(dto.identifier)) ||
-        (await this.authRepository.findUserByPhone(this.normalizePhone(dto.identifier) || ''));
+      : (await this.authRepository.findUserByPhone(normalizedPhone || dto.identifier)) ||
+        (normalizedPhone && normalizedPhone !== dto.identifier.trim()
+          ? await this.authRepository.findUserByPhone(dto.identifier)
+          : null);
 
     // Prevent account enumeration: return success even if user does not exist
     if (!user) {
