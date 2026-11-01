@@ -4,7 +4,7 @@ This document tracks all foundational architecture, security, and engineering de
 
 ---
 
-## Part 1: Core Architecture Decisions (ADR-001 to ADR-019)
+## Part 1: Core Architecture Decisions (ADR-001 to ADR-022)
 
 ### ADR-001: Package Manager Selection
 - **Status**: Accepted
@@ -194,6 +194,69 @@ This document tracks all foundational architecture, security, and engineering de
   3. Enforced status checks in `AuthService.login()` and `JwtStrategy.validate()` rejecting blocked or suspended users with HTTP 403 Forbidden.
   4. Triggered immediate batch revocation of all active refresh tokens upon account suspension or blocking.
 - **Consequences**: Immediate, definitive session invalidation and transparent administrative logging.
+
+---
+
+### ADR-020: Mandatory Continuous Documentation & API Specification Synchronization
+- **Status**: Accepted & Enforced
+- **Context**: As the HealthDastaan backend evolves across clinical, administrative, FHIR, and security domains, developer drift between code, documentation, and client-facing API contracts creates integration bugs and security ambiguities.
+- **Decision**:
+  1. **System State File Synchronization**: Any commit that alters database models, Prisma migrations, module architecture, system configuration, dependencies, or test coverage MUST immediately update [`docs/Backend_Full_Details&CurrentState.md`](./Backend_Full_Details&CurrentState.md) reflecting the latest system state, schema count, migration registry, and metrics.
+  2. **API Catalog Synchronization**: Whenever an API endpoint is created, modified, deprecated, or removed, the corresponding markdown file under [`docs/API/`](./API/) (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`, etc.) MUST be created or updated synchronously with complete request schemas, headers, query parameters, status codes, and error envelopes.
+  3. **Documentation Currency**: All guides under `docs/` must remain accurate, reflecting the current codebase at all times.
+  4. **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
+     - Documentation files, sample payloads, markdown logs, curl snippets, and environment guides must NEVER contain real or sensitive API secrets, database passwords, JWT private/signing keys, HMAC peppers/salts, Cloudflare R2 tokens, or production API keys.
+     - Always use clearly identified mock placeholders (e.g. `<BEARER_ACCESS_TOKEN>`, `hd_sec_[REDACTED]`, `Bearer *****`, `SuperAdminSecret123!`).
+     - Any unintentional secret commit requires immediate key rotation and git history scrubbing.
+- **Consequences**: Guarantees that frontend teams (Flutter and Next.js) and third-party EHR integrators always have complete, accurate, and secure reference documentation while strictly protecting sensitive operational credentials.
+
+---
+
+### ADR-021: Algorithmic Efficiency, High-Concurrency Scalability & Mandatory Server-Side Validation
+- **Status**: Accepted & Enforced
+- **Context**: In digital health platforms serving concurrent patients, clinicians, and multi-facility hospital networks, API responsiveness directly affects healthcare delivery. Suboptimal algorithms ($O(n^2)$), unindexed queries, $N+1$ relational fetches, or relying on client-side validation causes latency degradation, database connection exhaustion under high traffic, and critical security vulnerabilities.
+- **Decision**:
+  1. **Algorithmic Rigor & Complexity Analysis**:
+     - Every service method, loop, and data transformation must undergo computational complexity analysis. Developers must prioritize $O(1)$ constant-time lookups (via `Set`, `Map`, and indexed caches) and $O(n \log n)$ sorting over nested $O(n^2)$ iterations.
+     - Hot request paths (authentication, permission checks, feature flags) must utilize zero-latency in-memory lookups to minimize CPU cycles per request.
+  2. **High-Traffic Optimization & Database Scalability**:
+     - **Mandatory Indexing**: Composite indexes and foreign key indexes are required on all query filters (`organizationId`, `patientId`, `userId`, `status`, `createdAt`).
+     - **$N+1$ Prevention & Field Projection**: Use Prisma `include` and selective projection (`select: { id: true, name: true }`) to fetch only necessary columns, minimizing memory overhead and network payload size.
+     - **Mandatory Pagination**: All listing endpoints must enforce pagination (`page`, `limit` capped at 100) to protect database memory under peak load.
+     - **Connection Pooling**: Optimize connection pool sizing on Neon PostgreSQL to manage burst traffic gracefully without dropping connections.
+  3. **Mandatory Comprehensive Server-Side Validation**:
+     - **Zero Client Trust**: Client-side validation in Flutter and Next.js is strictly an ergonomic UX enhancement; the backend must NEVER trust incoming client payloads.
+     - **Strict DTO Validation**: Every request must pass NestJS `ValidationPipe` with `whitelist: true`, `forbidNonWhitelisted: true`, and `transform: true`, rejecting unwhitelisted properties and preventing mass-assignment attacks.
+     - **Business Invariant Enforcement**: Cross-field rules (`RequireAtLeastOne`), format regexes, past-date lifespans, and national identity checksums must be validated on the server before database operations.
+     - **Fail-Closed by Default**: Any invalid, malformed, or ambiguous input must immediately return an HTTP `400 Bad Request` or `403 Forbidden` without processing.
+- **Consequences**: Guarantees predictable low-latency API response times, optimal database resource utilization under high user traffic, and rock-solid defense against corrupted or malicious client inputs.
+
+
+
+---
+
+### ADR-022: Mandatory Automated & E2E Testing Verification Upon API Creation or Modification
+- **Status**: Accepted & Enforced
+- **Context**: In a healthcare, clinical records, and hospital identity platform handling sensitive Personal Health Records (PHR), HL7 FHIR resources, and strict RBAC/ABAC access controls, any unverified modification to endpoints, schemas, or security guards can cause silent regressions, broken mobile/web client integrations, or unauthorized data access. Manual testing alone is prone to human error and cannot guarantee non-regression across complex relational domains.
+- **Decision**:
+  1. **Mandatory Testing Gate**:
+     - Whenever a new API endpoint is created or an existing endpoint is updated, refactored, or deprecated, it is MANDATORY to write or update automated unit and E2E tests covering its full lifecycle before submitting code or deploying.
+     - No endpoint change is considered complete, verified, or shippable without passing automated tests.
+  2. **Multi-Tier Testing Hierarchy**:
+     - **Unit Testing (`*.spec.ts`)**:
+       - Test isolated domain service logic, repository queries, DTO transformations, validation decorators, negative authorization branches, and error cases using mocks.
+       - Command: `npm test` or `npx jest <path/to/spec.ts>`.
+     - **Integration & End-to-End Testing (`*.e2e-spec.ts`)**:
+       - Test full HTTP wire execution via `supertest` against a running NestJS application and real or test PostgreSQL database.
+       - Must verify request headers, CORS, authentication/authorization guards (`JwtAuthGuard`, `RolesGuard`, `FeatureFlagsGuard`), DTO input whitelisting, HTTP status codes, and unified JSON response envelopes (`statusCode`, `data` or `errorCode`, `requestId`).
+       - Command: `npx jest --config ./test/jest-e2e.json <path/to/e2e-spec.ts> --runInBand`.
+     - **Compilation & Build Gate**:
+       - Must verify complete TypeScript compilation with zero errors (`npm run build`).
+  3. **Regression & Backward Compatibility Verification**:
+     - Any modification to DTOs, response schemas, or database tables must execute existing test suites across all related modules to guarantee zero backward-compatibility breaks for web (`admin.healthdastaan.com`, `healthdastaan.com`) and mobile clients.
+  4. **Fail-Closed Verification Policy**:
+     - Pull requests, commits, and releases that add or alter API endpoints without corresponding test coverage or with failing tests MUST be rejected.
+- **Consequences**: Eliminates regressions, guarantees rock-solid reliability across Flutter and Next.js clients, ensures continuous compliance with healthcare security baselines, and provides absolute confidence in production deployment safety.
 
 ---
 
@@ -578,3 +641,6 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-BE-012** | Structured Logging Redaction & Sanitization | **P2** | `src/common/interceptors/sanitize-log.interceptor.ts` | **Complete** | `security-interceptors.spec.ts` |
 | **ADR-BE-013** | Immutable Append-Only Audit Trail | **P1** | `prisma/migrations/20261027112746_constraints_indexes_triggers` | **Complete** | PostgreSQL DB triggers |
 | **ADR-BE-014** | Vulnerability Scanning & Alpine Container | **P1** | `Dockerfile`, CI pipeline | **Complete** | Build & pipeline gates |
+| **ADR-020** | Mandatory Documentation Synchronization & Zero Secrets | **P0** | `docs/Backend_Full_Details&CurrentState.md`, `docs/API/` | **Complete** | Automated secret audit & doc verification |
+| **ADR-021** | Algorithmic Efficiency & Mandatory Server-Side Validation | **P0** | Global pipes, guards, repositories, caching | **Complete** | Code complexity analysis & unit specs |
+| **ADR-022** | Mandatory Automated & E2E Testing Verification Upon API Changes | **P0** | All modules `*.spec.ts`, `test/*.e2e-spec.ts` | **Complete** | Jest test runner (`npm test`, `npm run test:e2e`) |

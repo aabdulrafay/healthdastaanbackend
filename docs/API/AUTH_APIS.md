@@ -206,11 +206,12 @@ Verifies the 6-digit code sent via Email or SMS. When verified for `verify_accou
 
 ### 4. Login (Web & Mobile)
 
-Authenticates user credentials. Returns JWT access token (15-min lifespan) and long-lived refresh token (7-day lifespan).
+Authenticates user credentials. Returns JWT access token (15-min lifespan) and long-lived refresh token (7-day lifespan). Protected by dedicated IP-based rate limiting (5 req/60s) and constant-time dummy bcrypt verification to prevent user account enumeration.
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/login`
 - **Auth**: None
+- **Rate Limit**: 5 requests per 60 seconds per IP (`@Throttle`)
 
 #### Request Body
 ```json
@@ -251,11 +252,13 @@ Authenticates user credentials. Returns JWT access token (15-min lifespan) and l
 ```
 
 #### Error Responses
-- `401 Unauthorized`: Invalid email/phone or password.
+- `401 Unauthorized`: `"Invalid email or password"` (Standardized message for all authentication failures with timing equalization against enumeration).
 - `403 Forbidden`: 
   - `"Account is pending verification. Please verify the OTP code..."`
   - `"Account is temporarily locked due to multiple failed login attempts. Try again in X minute(s)."` (Triggered after 5 bad attempts).
-  - `"Account has been suspended."`
+  - `"Account has been suspended: <reason>"`
+  - `"Account has been blocked: <reason>"`
+- `429 Too Many Requests`: Triggered when exceeding 5 requests in a 60-second window per IP.
 
 ---
 
