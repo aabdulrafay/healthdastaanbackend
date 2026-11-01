@@ -1,47 +1,46 @@
 import {
+  IsString,
   IsEmail,
   IsNotEmpty,
-  IsOptional,
-  IsString,
   MinLength,
+  MaxLength,
   IsArray,
-  ArrayNotEmpty,
   IsEnum,
   IsBoolean,
+  IsOptional,
   Matches,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminRole } from '@prisma/client';
-import { IsStrongPassword } from 'src/common/validators';
 
 export class CreateAdminDto {
-  @ApiProperty({ example: 'admin.support@healthdastaan.com' })
-  @IsNotEmpty({ message: 'email is required' })
-  @IsEmail({}, { message: 'Please provide a valid admin email address' })
-  email: string;
+  @ApiProperty({ example: 'Zainab Ahmed' })
+  @IsString({ message: 'fullName must be a string' })
+  @IsNotEmpty({ message: 'fullName is required' })
+  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
+  @MaxLength(100, { message: 'fullName must not exceed 100 characters' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  fullName: string;
 
-  @ApiPropertyOptional({ example: '+923001112233' })
-  @IsOptional()
-  @IsString()
-  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
-    message: 'phone must be a valid E.164 or mobile format',
-  })
-  phone?: string;
+  @ApiProperty({ example: 'admin.support@healthdastaan.com' })
+  @IsEmail({}, { message: 'Please provide a valid admin email address' })
+  @IsNotEmpty({ message: 'email is required' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.toLowerCase().trim() : value))
+  email: string;
 
   @ApiProperty({
     example: 'SuperAdminSecret123!',
     minLength: 8,
-    description: 'Min 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special character',
+    description: 'Password must be 8+ chars with uppercase, lowercase, number, and symbol',
   })
+  @IsString({ message: 'password must be a string' })
   @IsNotEmpty({ message: 'password is required' })
-  @IsStrongPassword()
+  @MinLength(8, { message: 'password must be at least 8 characters long' })
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/, {
+    message: 'Password must be 8+ chars with uppercase, lowercase, number, and symbol',
+  })
   password: string;
-
-  @ApiProperty({ example: 'Zainab Ahmed' })
-  @IsNotEmpty({ message: 'fullName is required' })
-  @IsString()
-  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
-  fullName: string;
 
   @ApiProperty({
     enum: AdminRole,
@@ -50,18 +49,27 @@ export class CreateAdminDto {
     description: 'Specific admin roles / privileges',
   })
   @IsArray({ message: 'roles must be an array of admin roles' })
-  @ArrayNotEmpty({ message: 'At least one admin role must be specified' })
   @IsEnum(AdminRole, { each: true, message: 'Invalid admin role in array' })
   roles: AdminRole[];
 
   @ApiPropertyOptional({ example: false, default: false, description: 'Grants Master Admin powers' })
-  @IsOptional()
   @IsBoolean()
+  @IsOptional()
   isSuperAdmin?: boolean = false;
 
   @ApiPropertyOptional({ example: 'Clinical Compliance & Verification' })
+  @IsString({ message: 'department must be a string' })
   @IsOptional()
-  @IsString()
-  @MinLength(2, { message: 'department must be at least 2 characters long' })
+  @MaxLength(100, { message: 'department must not exceed 100 characters' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   department?: string;
+
+  @ApiPropertyOptional({ example: '+923001112233' })
+  @IsString({ message: 'phone must be a string' })
+  @IsOptional()
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
+    message:
+      'Phone number must be a valid E.164 or Pakistani local format (e.g. +923001234567 or 03001234567)',
+  })
+  phone?: string;
 }
