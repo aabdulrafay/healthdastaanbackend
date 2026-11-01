@@ -82,12 +82,14 @@ async function bootstrap() {
   // Global Prefix: URI versioning (/v1)
   app.setGlobalPrefix('v1');
 
-  // Global ValidationPipe: strict DTO validation
+  // Global ValidationPipe: strict DTO validation (ADR-BE-001)
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
+      transformOptions: { enableImplicitConversion: false },
+      stopAtFirstError: false,
     }),
   );
 
