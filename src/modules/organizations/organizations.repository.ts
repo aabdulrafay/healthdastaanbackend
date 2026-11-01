@@ -172,6 +172,19 @@ export class OrganizationsRepository {
     });
   }
 
+  async revokeAllApiClientsForOrg(organizationId: string) {
+    return this.prisma.apiClient.updateMany({
+      where: {
+        organizationId,
+        status: ApiClientStatus.active,
+      },
+      data: {
+        status: ApiClientStatus.revoked,
+        revokedAt: new Date(),
+      },
+    });
+  }
+
   async findUserMemberships(userId: string) {
     return this.prisma.organizationMember.findMany({
       where: {
