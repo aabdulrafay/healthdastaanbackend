@@ -210,6 +210,28 @@ This document tracks all foundational architecture, security, and engineering de
      - Any unintentional secret commit requires immediate key rotation and git history scrubbing.
 - **Consequences**: Guarantees that frontend teams (Flutter and Next.js) and third-party EHR integrators always have complete, accurate, and secure reference documentation while strictly protecting sensitive operational credentials.
 
+---
+
+### ADR-021: Algorithmic Efficiency, High-Concurrency Scalability & Mandatory Server-Side Validation
+- **Status**: Accepted & Enforced
+- **Context**: In digital health platforms serving concurrent patients, clinicians, and multi-facility hospital networks, API responsiveness directly affects healthcare delivery. Suboptimal algorithms ($O(n^2)$), unindexed queries, $N+1$ relational fetches, or relying on client-side validation causes latency degradation, database connection exhaustion under high traffic, and critical security vulnerabilities.
+- **Decision**:
+  1. **Algorithmic Rigor & Complexity Analysis**:
+     - Every service method, loop, and data transformation must undergo computational complexity analysis. Developers must prioritize $O(1)$ constant-time lookups (via `Set`, `Map`, and indexed caches) and $O(n \log n)$ sorting over nested $O(n^2)$ iterations.
+     - Hot request paths (authentication, permission checks, feature flags) must utilize zero-latency in-memory lookups to minimize CPU cycles per request.
+  2. **High-Traffic Optimization & Database Scalability**:
+     - **Mandatory Indexing**: Composite indexes and foreign key indexes are required on all query filters (`organizationId`, `patientId`, `userId`, `status`, `createdAt`).
+     - **$N+1$ Prevention & Field Projection**: Use Prisma `include` and selective projection (`select: { id: true, name: true }`) to fetch only necessary columns, minimizing memory overhead and network payload size.
+     - **Mandatory Pagination**: All listing endpoints must enforce pagination (`page`, `limit` capped at 100) to protect database memory under peak load.
+     - **Connection Pooling**: Optimize connection pool sizing on Neon PostgreSQL to manage burst traffic gracefully without dropping connections.
+  3. **Mandatory Comprehensive Server-Side Validation**:
+     - **Zero Client Trust**: Client-side validation in Flutter and Next.js is strictly an ergonomic UX enhancement; the backend must NEVER trust incoming client payloads.
+     - **Strict DTO Validation**: Every request must pass NestJS `ValidationPipe` with `whitelist: true`, `forbidNonWhitelisted: true`, and `transform: true`, rejecting unwhitelisted properties and preventing mass-assignment attacks.
+     - **Business Invariant Enforcement**: Cross-field rules (`RequireAtLeastOne`), format regexes, past-date lifespans, and national identity checksums must be validated on the server before database operations.
+     - **Fail-Closed by Default**: Any invalid, malformed, or ambiguous input must immediately return an HTTP `400 Bad Request` or `403 Forbidden` without processing.
+- **Consequences**: Guarantees predictable low-latency API response times, optimal database resource utilization under high user traffic, and rock-solid defense against corrupted or malicious client inputs.
+
+
 
 ---
 
