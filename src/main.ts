@@ -93,22 +93,28 @@ async function bootstrap() {
     }),
   );
 
-  // Swagger OpenAPI Documentation at /v1/docs
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('HealthDastaan API')
-    .setDescription(
-      'HealthDastaan Backend - Modular Monolith for Personal Health Records (FHIR R4), Mental Health & AI Recommender',
-    )
-    .setVersion('1.0.0')
-    .addBearerAuth()
-    .build();
+  // Swagger OpenAPI Documentation at /v1/docs (Hidden in production for security, unless explicitly enabled via ENABLE_SWAGGER=true)
+  const enableSwagger = configService.get<boolean>('app.enableSwagger', false);
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('v1/docs', app, document);
+  if (enableSwagger) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('HealthDastaan API')
+      .setDescription(
+        'HealthDastaan Backend - Modular Monolith for Personal Health Records (FHIR R4), Mental Health & AI Recommender',
+      )
+      .setVersion('1.0.0')
+      .addBearerAuth()
+      .build();
+
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('v1/docs', app, document);
+    pinoLogger.log(`Swagger OpenAPI documentation available at http://localhost:${port}/v1/docs`);
+  } else {
+    pinoLogger.log('Swagger documentation is disabled in production for security (anti-reconnaissance)');
+  }
 
   await app.listen(port);
   pinoLogger.log(`HealthDastaan backend running on port ${port} with prefix /v1`);
-  pinoLogger.log(`Swagger OpenAPI documentation available at http://localhost:${port}/v1/docs`);
 }
 
 bootstrap();
