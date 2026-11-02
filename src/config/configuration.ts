@@ -5,6 +5,7 @@ export default registerAs('app', () => ({
   port: parseInt(process.env.PORT || '3000', 10),
   appName: process.env.APP_NAME || 'HealthDastaanBackend',
   appVersion: process.env.APP_VERSION || '1.0.0',
+  enableSwagger: process.env.ENABLE_SWAGGER === 'true' || (process.env.NODE_ENV !== 'production' && process.env.ENABLE_SWAGGER !== 'false'),
   database: {
     url: process.env.DATABASE_URL,
     directUrl: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,

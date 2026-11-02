@@ -67,7 +67,7 @@
 | **Structured Logging** | **Pino (`nestjs-pino`)** | `9.6` | JSON logs with automated PII & secret redaction |
 | **Security & Guards** | **Helmet, Throttler, Bcrypt** | Latest | HTTP security headers, rate limiting, password hashing |
 | **Authentication** | **Passport JWT & Crypto** | `0.7` / `4.0` | Dual-role JWT access tokens, token family rotation |
-| **API Documentation** | **Swagger / OpenAPI** | `8.1.1` | Interactive documentation mounted at `/v1/docs` |
+| **API Documentation** | **Swagger / OpenAPI** | `8.1.1` | Interactive documentation mounted at `/v1/docs` (automatically disabled in production unless `ENABLE_SWAGGER=true`) |
 | **Containerization** | **Docker & Docker Compose** | Multi-stage | Non-root Alpine production images with health checks |
 | **CI/CD Automation** | **GitHub Actions** | v4 | Automated linting, tests, migrations & GHCR deploy |
 
