@@ -5,6 +5,7 @@ export const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   APP_NAME: z.string().default('HealthDastaanBackend'),
   APP_VERSION: z.string().default('1.0.0'),
+  ENABLE_SWAGGER: z.string().optional(),
 
   // Database (PostgreSQL / Neon)
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),

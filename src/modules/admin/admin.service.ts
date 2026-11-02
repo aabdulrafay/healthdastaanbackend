@@ -367,7 +367,16 @@ export class AdminService {
   private sanitizeUser(user: any) {
     if (!user) return null;
     const { passwordHash, ...safe } = user;
-    return safe;
+    const activeSessionsCount =
+      typeof user._count?.refreshTokens === 'number'
+        ? user._count.refreshTokens
+        : typeof user.activeSessionsCount === 'number'
+          ? user.activeSessionsCount
+          : 0;
+    return {
+      ...safe,
+      activeSessionsCount,
+    };
   }
 }
 

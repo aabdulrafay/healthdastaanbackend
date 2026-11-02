@@ -39,6 +39,16 @@ export class AdminRepository {
             role: true,
           },
         },
+        _count: {
+          select: {
+            refreshTokens: {
+              where: {
+                revokedAt: null,
+                expiresAt: { gt: new Date() },
+              },
+            },
+          },
+        },
       },
     });
   }
@@ -81,6 +91,16 @@ export class AdminRepository {
           patient: true,
           practitioner: true,
           adminProfile: true,
+          _count: {
+            select: {
+              refreshTokens: {
+                where: {
+                  revokedAt: null,
+                  expiresAt: { gt: new Date() },
+                },
+              },
+            },
+          },
         },
       }),
     ]);
