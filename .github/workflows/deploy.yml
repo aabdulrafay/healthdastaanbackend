@@ -156,10 +156,12 @@ jobs:
 
     steps:
       - name: Trigger Webhook Deployment (if configured)
-        if: "${{ secrets.DEPLOY_WEBHOOK_URL != '' }}"
+        env:
+          DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+        if: env.DEPLOY_WEBHOOK_URL != ''
         run: |
           echo "Dispatching deployment webhook..."
-          curl -X POST -f "${{ secrets.DEPLOY_WEBHOOK_URL }}" || exit 1
+          curl -X POST -f "$DEPLOY_WEBHOOK_URL" || exit 1
           echo "Deployment triggered successfully."
 
       - name: Deployment Instructions
