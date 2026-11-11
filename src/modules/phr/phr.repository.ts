@@ -1,9 +1,710 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
+import { DbContext } from 'src/database/db-context';
+import { Prisma } from '@prisma/client';
+import {
+  QueryEncountersDto,
+  QueryObservationsDto,
+  QueryConditionsDto,
+  QueryMedicationRequestsDto,
+  QueryMedicationStatementsDto,
+  QueryAllergiesDto,
+  QueryDocumentsDto,
+} from './dto';
 
 @Injectable()
 export class PhrRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Placeholder for future PHR & FHIR storage queries (ORM access only)
+  // ============================================================================
+  // 1. PATIENT PROFILE & IDENTIFIERS
+  // ============================================================================
+
+  async findPatientByUserId(userId: string) {
+    return this.prisma.patient.findUnique({
+      where: { userId },
+      include: {
+        identifiers: {
+          orderBy: { createdAt: 'desc' },
+        },
+        createdByOrganization: {
+          select: {
+            id: true,
+            name: true,
+            typeCode: true,
+          },
+        },
+      },
+    });
+  }
+
+  async findPatientById(id: string, ctx?: DbContext) {
+    const query = (tx: Prisma.TransactionClient | PrismaService) =>
+      tx.patient.findUnique({
+        where: { id },
+        include: {
+          identifiers: {
+            orderBy: { createdAt: 'desc' },
+          },
+          createdByOrganization: {
+            select: {
+              id: true,
+              name: true,
+              typeCode: true,
+            },
+          },
+        },
+      });
+
+    return ctx ? this.prisma.withContext(ctx, (tx) => query(tx)) : query(this.prisma);
+  }
+
+  async updatePatient(patientId: string, data: Prisma.PatientUpdateInput, ctx?: DbContext) {
+    const op = (tx: Prisma.TransactionClient | PrismaService) =>
+      tx.patient.update({
+        where: { id: patientId },
+        data,
+        include: {
+          identifiers: true,
+        },
+      });
+
+    return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : op(this.prisma);
+  }
+
+  async createPatientIdentifier(data: Prisma.PatientIdentifierUncheckedCreateInput, ctx?: DbContext) {
+    const op = (tx: Prisma.TransactionClient | PrismaService) =>
+      tx.patientIdentifier.create({
+        data,
+      });
+
+    return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : op(this.prisma);
+  }
+
+  async findPatientIdentifiers(patientId: string) {
+    return this.prisma.patientIdentifier.findMany({
+      where: { patientId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        organization: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+  }
+
+  // ============================================================================
+  // 2. ENCOUNTERS
+  // ============================================================================
+
+  async createEncounter(data: Prisma.EncounterUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.encounter.create({
+        data,
+        include: {
+          organization: { select: { id: true, name: true, typeCode: true } },
+          practitionerRole: {
+            include: {
+              practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
+            },
+          },
+        },
+      }),
+    );
+  }
+
+  async findEncounters(patientId: string, query: QueryEncountersDto, ctx: DbContext) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.EncounterWhereInput = {
+      patientId,
+    };
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    if (query.from || query.to) {
+      where.periodStart = {};
+      if (query.from) where.periodStart.gte = new Date(query.from);
+      if (query.to) where.periodStart.lte = new Date(query.to);
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.encounter.count({ where }),
+        tx.encounter.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { periodStart: 'desc' },
+          include: {
+            organization: { select: { id: true, name: true, typeCode: true } },
+            practitionerRole: {
+              include: {
+                practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
+              },
+            },
+            _count: {
+              select: {
+                observations: true,
+                conditions: true,
+                medicationRequests: true,
+                documentReferences: true,
+              },
+            },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    });
+  }
+
+  async findEncounterById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.encounter.findFirst({
+        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        include: {
+          organization: { select: { id: true, name: true, typeCode: true } },
+          practitionerRole: {
+            include: {
+              practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
+            },
+          },
+          observations: {
+            where: { isActive: true },
+            take: 10,
+            orderBy: { effectiveTime: 'desc' },
+          },
+          conditions: {
+            take: 10,
+            orderBy: { onsetDate: 'desc' },
+          },
+          medicationRequests: {
+            take: 10,
+            orderBy: { authoredOn: 'desc' },
+          },
+          documentReferences: {
+            where: { status: 'current' },
+            take: 10,
+            orderBy: { uploadedAt: 'desc' },
+          },
+        },
+      }),
+    );
+  }
+
+  async updateEncounter(id: string, data: Prisma.EncounterUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.encounter.update({
+        where: { id },
+        data,
+        include: {
+          organization: { select: { id: true, name: true } },
+        },
+      }),
+    );
+  }
+
+  // ============================================================================
+  // 3. OBSERVATIONS (Vitals & Labs)
+  // ============================================================================
+
+  async createObservation(data: Prisma.ObservationUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.observation.create({
+        data,
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true, periodStart: true } },
+        },
+      }),
+    );
+  }
+
+  async findObservations(patientId: string, query: QueryObservationsDto, ctx: DbContext) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ObservationWhereInput = {
+      patientId,
+      isActive: true,
+    };
+
+    if (query.category) {
+      where.category = query.category;
+    }
+
+    if (query.code) {
+      where.code = query.code;
+    }
+
+    if (query.from || query.to) {
+      where.effectiveTime = {};
+      if (query.from) where.effectiveTime.gte = new Date(query.from);
+      if (query.to) where.effectiveTime.lte = new Date(query.to);
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.observation.count({ where }),
+        tx.observation.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { effectiveTime: 'desc' },
+          include: {
+            organization: { select: { id: true, name: true } },
+            encounter: { select: { id: true, status: true } },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    });
+  }
+
+  async findObservationById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.observation.findFirst({
+        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true, periodStart: true } },
+          recordedByUser: { select: { id: true, email: true, role: true } },
+        },
+      }),
+    );
+  }
+
+  async updateObservation(id: string, data: Prisma.ObservationUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.observation.update({
+        where: { id },
+        data,
+      }),
+    );
+  }
+
+  // ============================================================================
+  // 4. CONDITIONS (Diagnoses & Problems)
+  // ============================================================================
+
+  async createCondition(data: Prisma.ConditionUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.condition.create({
+        data,
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true } },
+        },
+      }),
+    );
+  }
+
+  async findConditions(patientId: string, query: QueryConditionsDto, ctx: DbContext) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ConditionWhereInput = {
+      patientId,
+    };
+
+    if (query.clinicalStatus) {
+      where.clinicalStatus = query.clinicalStatus;
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.condition.count({ where }),
+        tx.condition.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { onsetDate: 'desc' },
+          include: {
+            organization: { select: { id: true, name: true } },
+            encounter: { select: { id: true, status: true } },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    });
+  }
+
+  async findConditionById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.condition.findFirst({
+        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true } },
+          recordedByUser: { select: { id: true, email: true, role: true } },
+        },
+      }),
+    );
+  }
+
+  async updateCondition(id: string, data: Prisma.ConditionUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.condition.update({
+        where: { id },
+        data,
+      }),
+    );
+  }
+
+  // ============================================================================
+  // 5. MEDICATION REQUESTS (Prescribed)
+  // ============================================================================
+
+  async createMedicationRequest(data: Prisma.MedicationRequestUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.medicationRequest.create({
+        data,
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true } },
+        },
+      }),
+    );
+  }
+
+  async findMedicationRequests(patientId: string, query: QueryMedicationRequestsDto, ctx: DbContext) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.MedicationRequestWhereInput = {
+      patientId,
+    };
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.medicationRequest.count({ where }),
+        tx.medicationRequest.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { authoredOn: 'desc' },
+          include: {
+            organization: { select: { id: true, name: true } },
+            encounter: { select: { id: true, status: true } },
+            requesterRole: {
+              include: {
+                practitioner: { select: { id: true, givenName: true, familyName: true } },
+              },
+            },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    });
+  }
+
+  async findMedicationRequestById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.medicationRequest.findFirst({
+        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true } },
+          requesterRole: {
+            include: {
+              practitioner: { select: { id: true, givenName: true, familyName: true } },
+            },
+          },
+        },
+      }),
+    );
+  }
+
+  async updateMedicationRequest(id: string, data: Prisma.MedicationRequestUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.medicationRequest.update({
+        where: { id },
+        data,
+      }),
+    );
+  }
+
+  // ============================================================================
+  // 6. MEDICATION STATEMENTS (Patient-Reported)
+  // ============================================================================
+
+  async createMedicationStatement(data: Prisma.MedicationStatementUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.medicationStatement.create({
+        data,
+        include: {
+          organization: { select: { id: true, name: true } },
+        },
+      }),
+    );
+  }
+
+  async findMedicationStatements(patientId: string, query: QueryMedicationStatementsDto, ctx: DbContext) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.MedicationStatementWhereInput = {
+      patientId,
+    };
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.medicationStatement.count({ where }),
+        tx.medicationStatement.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { effectiveStart: 'desc' },
+          include: {
+            organization: { select: { id: true, name: true } },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    });
+  }
+
+  async findMedicationStatementById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.medicationStatement.findFirst({
+        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        include: {
+          organization: { select: { id: true, name: true } },
+        },
+      }),
+    );
+  }
+
+  async updateMedicationStatement(id: string, data: Prisma.MedicationStatementUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.medicationStatement.update({
+        where: { id },
+        data,
+      }),
+    );
+  }
+
+  // ============================================================================
+  // 7. ALLERGY INTOLERANCES
+  // ============================================================================
+
+  async createAllergy(data: Prisma.AllergyIntoleranceUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.allergyIntolerance.create({
+        data,
+        include: {
+          organization: { select: { id: true, name: true } },
+        },
+      }),
+    );
+  }
+
+  async findAllergies(patientId: string, query: QueryAllergiesDto, ctx: DbContext) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.AllergyIntoleranceWhereInput = {
+      patientId,
+    };
+
+    if (query.clinicalStatus) {
+      where.clinicalStatus = query.clinicalStatus;
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.allergyIntolerance.count({ where }),
+        tx.allergyIntolerance.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { recordedDate: 'desc' },
+          include: {
+            organization: { select: { id: true, name: true } },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    });
+  }
+
+  async findAllergyById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.allergyIntolerance.findFirst({
+        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        include: {
+          organization: { select: { id: true, name: true } },
+        },
+      }),
+    );
+  }
+
+  async updateAllergy(id: string, data: Prisma.AllergyIntoleranceUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.allergyIntolerance.update({
+        where: { id },
+        data,
+      }),
+    );
+  }
+
+  // ============================================================================
+  // 8. DOCUMENT REFERENCES
+  // ============================================================================
+
+  async createDocumentReference(data: Prisma.DocumentReferenceUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.documentReference.create({
+        data,
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true } },
+        },
+      }),
+    );
+  }
+
+  async findDocumentReferences(patientId: string, query: QueryDocumentsDto, ctx: DbContext) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.DocumentReferenceWhereInput = {
+      patientId,
+    };
+
+    if (query.docType) {
+      where.docType = query.docType;
+    }
+
+    if (query.status) {
+      where.status = query.status;
+    } else {
+      // Default to current unless requested
+      where.status = 'current';
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.documentReference.count({ where }),
+        tx.documentReference.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { uploadedAt: 'desc' },
+          include: {
+            organization: { select: { id: true, name: true } },
+            encounter: { select: { id: true, status: true } },
+            uploadedByUser: { select: { id: true, email: true, role: true } },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
+      };
+    });
+  }
+
+  async findDocumentReferenceById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.documentReference.findFirst({
+        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true } },
+          uploadedByUser: { select: { id: true, email: true, role: true } },
+        },
+      }),
+    );
+  }
+
+  async updateDocumentReference(id: string, data: Prisma.DocumentReferenceUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.documentReference.update({
+        where: { id },
+        data,
+      }),
+    );
+  }
 }
