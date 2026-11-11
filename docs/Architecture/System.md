@@ -329,7 +329,8 @@ The AI tier operates as an isolated FastAPI microservice:
 - **Unprivileged Execution**: The application runs under an unprivileged user (`USER node`), preventing container breakout vulnerabilities.
 - **Production Asset Stripping**: Development dependencies, source TypeScript files, and test suites are stripped from the final production container layer.
 
-### 11.2 CI/CD Automation
+### 11.2 CI/CD & DevSecOps Automation
 - **GitHub Actions Workflows**:
-  - **`ci.yml`**: Runs on every push and pull request. Automates linting (`npm run lint`), unit tests (`npm test`), database migration tests (`prisma migrate deploy`), TypeScript compilation (`npm run build`), E2E integration tests against PostgreSQL (`npm run test:e2e`), and Docker image validation.
+  - **`ci.yml`**: Runs on every push and pull request. Automates critical CVE dependency audits (`npm audit --audit-level=critical`), linting (`npm run lint`), unit tests (`npm test`), database migration tests (`prisma migrate deploy`), TypeScript compilation (`npm run build`), E2E integration tests against PostgreSQL (`npm run test:e2e`), and Docker image validation.
+  - **`security.yml`**: Dedicated DevSecOps security analysis pipeline running on PRs, pushes, and automated weekly schedules. Performs Gitleaks secret & credential leak detection, GitHub CodeQL Static Application Security Testing (SAST) for TypeScript & Python, dependency vulnerability audits (SCA), and Trivy container vulnerability scanning.
   - **`deploy.yml`**: Deploys verified production containers to GitHub Container Registry (GHCR) upon release tags or merges to `main`.
