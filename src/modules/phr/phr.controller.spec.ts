@@ -1,21 +1,65 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PhrController } from './phr.controller';
 import { PhrService } from './phr.service';
-import { PhrRepository } from './phr.repository';
-import { PrismaService } from 'src/database/prisma.service';
+import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 
 describe('PhrController', () => {
   let controller: PhrController;
+  let service: jest.Mocked<PhrService>;
+
+  const mockUser: AuthenticatedUser = {
+    id: 'user-uuid-1',
+    roles: ['patient'],
+    status: 'active',
+    patientId: 'patient-uuid-1',
+  };
+
+  const mockReq: any = {
+    requestId: 'req-123',
+  };
 
   beforeEach(async () => {
+    service = {
+      getProfile: jest.fn(),
+      updateProfile: jest.fn(),
+      addIdentifier: jest.fn(),
+      listIdentifiers: jest.fn(),
+      createEncounter: jest.fn(),
+      listEncounters: jest.fn(),
+      getEncounter: jest.fn(),
+      updateEncounter: jest.fn(),
+      createObservation: jest.fn(),
+      listObservations: jest.fn(),
+      getObservation: jest.fn(),
+      updateObservation: jest.fn(),
+      createCondition: jest.fn(),
+      listConditions: jest.fn(),
+      getCondition: jest.fn(),
+      updateCondition: jest.fn(),
+      createMedicationRequest: jest.fn(),
+      listMedicationRequests: jest.fn(),
+      getMedicationRequest: jest.fn(),
+      updateMedicationRequest: jest.fn(),
+      createMedicationStatement: jest.fn(),
+      listMedicationStatements: jest.fn(),
+      getMedicationStatement: jest.fn(),
+      updateMedicationStatement: jest.fn(),
+      createAllergy: jest.fn(),
+      listAllergies: jest.fn(),
+      getAllergy: jest.fn(),
+      updateAllergy: jest.fn(),
+      uploadDocument: jest.fn(),
+      listDocuments: jest.fn(),
+      getDocument: jest.fn(),
+      updateDocument: jest.fn(),
+    } as any;
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [PhrController],
       providers: [
-        PhrService,
-        PhrRepository,
         {
-          provide: PrismaService,
-          useValue: {},
+          provide: PhrService,
+          useValue: service,
         },
       ],
     }).compile();
@@ -25,5 +69,66 @@ describe('PhrController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('getProfile', () => {
+    it('should return wrapped response with patient profile', async () => {
+      const mockProfile = { id: 'patient-1', givenName: 'Ali' };
+      service.getProfile.mockResolvedValue(mockProfile as any);
+
+      const res = await controller.getProfile(mockUser, mockReq);
+      expect(res).toEqual({
+        success: true,
+        data: mockProfile,
+        requestId: 'req-123',
+      });
+      expect(service.getProfile).toHaveBeenCalledWith(mockUser);
+    });
+  });
+
+  describe('listEncounters', () => {
+    it('should return paginated list response with meta', async () => {
+      const items = [{ id: 'enc-1' }];
+      const meta = {
+        page: 1,
+        limit: 20,
+        total: 1,
+        totalPages: 1,
+      };
+      service.listEncounters.mockResolvedValue({
+        items: items as any,
+        meta,
+      });
+
+      const res = await controller.listEncounters(mockUser, { page: 1, limit: 20 } as any, mockReq);
+      expect(res).toEqual({
+        success: true,
+        data: items,
+        meta,
+        requestId: 'req-123',
+      });
+    });
+  });
+
+  describe('createObservation', () => {
+    it('should pass dto to service and wrap result', async () => {
+      const obsDto = {
+        code: '8867-4',
+        codeSystem: 'http://loinc.org',
+        codeDisplay: 'Heart rate',
+        category: 'vital_signs' as any,
+        valueNumeric: 75,
+      };
+      const created = { id: 'obs-1', ...obsDto };
+      service.createObservation.mockResolvedValue(created as any);
+
+      const res = await controller.createObservation(mockUser, obsDto as any, mockReq);
+      expect(res).toEqual({
+        success: true,
+        data: created,
+        requestId: 'req-123',
+      });
+      expect(service.createObservation).toHaveBeenCalledWith(mockUser, obsDto);
+    });
   });
 });
