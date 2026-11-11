@@ -329,8 +329,13 @@ The AI tier operates as an isolated FastAPI microservice:
 - **Unprivileged Execution**: The application runs under an unprivileged user (`USER node`), preventing container breakout vulnerabilities.
 - **Production Asset Stripping**: Development dependencies, source TypeScript files, and test suites are stripped from the final production container layer.
 
-### 11.2 CI/CD & DevSecOps Automation
+### 11.2 CI/CD & DevSecOps Automation (Modular Single-Responsibility Pipelines)
 - **GitHub Actions Workflows**:
-  - **`ci.yml`**: Runs on every push and pull request. Automates critical CVE dependency audits (`npm audit --audit-level=critical`), linting (`npm run lint`), unit tests (`npm test`), database migration tests (`prisma migrate deploy`), TypeScript compilation (`npm run build`), E2E integration tests against PostgreSQL (`npm run test:e2e`), and Docker image validation.
-  - **`security.yml`**: Dedicated DevSecOps security analysis pipeline running on PRs, pushes, and automated weekly schedules. Performs Gitleaks secret & credential leak detection, GitHub CodeQL Static Application Security Testing (SAST) for TypeScript & Python, dependency vulnerability audits (SCA), and Trivy container vulnerability scanning.
+  - **`backend-ci.yml`**: Automates NestJS Backend checks: linting (`npm run lint`), unit tests (`npm test`), database migration tests (`prisma migrate deploy`), TypeScript compilation (`npm run build`), and E2E integration tests against PostgreSQL (`npm run test:e2e`).
+  - **`ai-service-ci.yml`**: Automates Python 3.12 AI microservice checks: Ruff linter (`ruff check`) and test suite (`pytest`).
+  - **`docker-build.yml`**: Verifies container buildability for both Backend and AI service images on every push and pull request.
+  - **`secret-scan.yml`**: Gitleaks secret and credential leak detection across commit history.
+  - **`codeql.yml`**: GitHub CodeQL Static Application Security Testing (SAST) for TypeScript/JavaScript and Python scanning for OWASP Top 10 vulnerabilities.
+  - **`dependency-audit.yml`**: Automated dependency security audits (`npm audit --audit-level=critical` and Python `pip-audit`).
+  - **`container-scan.yml`**: Container vulnerability scanner using AquaSecurity Trivy for OS and dependency CVEs.
   - **`deploy.yml`**: Deploys verified production containers to GitHub Container Registry (GHCR) upon release tags or merges to `main`.
