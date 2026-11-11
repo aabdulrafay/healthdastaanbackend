@@ -197,18 +197,22 @@ This document tracks all foundational architecture, security, and engineering de
 
 ---
 
-### ADR-020: Mandatory Continuous Documentation & API Specification Synchronization
+### ADR-020: Mandatory Continuous Documentation, Architecture & API Specification Synchronization
 - **Status**: Accepted & Enforced
-- **Context**: As the HealthDastaan backend evolves across clinical, administrative, FHIR, and security domains, developer drift between code, documentation, and client-facing API contracts creates integration bugs and security ambiguities.
+- **Context**: As the HealthDastaan backend evolves across clinical, administrative, FHIR, and security domains, developer drift between code, architecture blueprints, system state, and client-facing API contracts creates integration bugs and security ambiguities.
 - **Decision**:
   1. **System State File Synchronization**: Any commit that alters database models, Prisma migrations, module architecture, system configuration, dependencies, or test coverage MUST immediately update [`docs/Backend_Full_Details&CurrentState.md`](./Backend_Full_Details&CurrentState.md) reflecting the latest system state, schema count, migration registry, and metrics.
-  2. **API Catalog Synchronization**: Whenever an API endpoint is created, modified, deprecated, or removed, the corresponding markdown file under [`docs/API/`](./API/) (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`, etc.) MUST be created or updated synchronously with complete request schemas, headers, query parameters, status codes, and error envelopes.
-  3. **Documentation Currency**: All guides under `docs/` must remain accurate, reflecting the current codebase at all times.
-  4. **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
+  2. **Architecture Specification Synchronization**:
+     - **Database Architecture Blueprint**: Any modification to database models, Prisma schemas, migrations, table constraints, vector indexes, triggers, or Row-Level Security policies MUST immediately update [`docs/Architecture/Database.md`](./Architecture/Database.md), maintaining complete synchronization with the live database schema (current 44 models).
+     - **System Architecture Blueprint**: Any modification to system topology, module boundaries, network ingress/egress, security guards, interceptor pipelines, microservices, or authentication flows MUST immediately update [`docs/Architecture/System.md`](./Architecture/System.md).
+     - Both architecture documents must always reflect the current, as-built reality of the platform.
+  3. **API Catalog Synchronization**: Whenever an API endpoint is created, modified, deprecated, or removed, the corresponding markdown file under [`docs/API/`](./API/) (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`, etc.) MUST be created or updated synchronously with complete request schemas, headers, query parameters, status codes, and error envelopes.
+  4. **Documentation Currency**: All guides under `docs/` must remain accurate, reflecting the current codebase at all times.
+  5. **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
      - Documentation files, sample payloads, markdown logs, curl snippets, and environment guides must NEVER contain real or sensitive API secrets, database passwords, JWT private/signing keys, HMAC peppers/salts, Cloudflare R2 tokens, or production API keys.
      - Always use clearly identified mock placeholders (e.g. `<BEARER_ACCESS_TOKEN>`, `hd_sec_[REDACTED]`, `Bearer *****`, `SuperAdminSecret123!`).
      - Any unintentional secret commit requires immediate key rotation and git history scrubbing.
-- **Consequences**: Guarantees that frontend teams (Flutter and Next.js) and third-party EHR integrators always have complete, accurate, and secure reference documentation while strictly protecting sensitive operational credentials.
+- **Consequences**: Guarantees that developers, frontend teams (Flutter and Next.js), and third-party EHR integrators always have complete, accurate, synchronized, and secure reference documentation while strictly protecting sensitive operational credentials.
 
 ---
 
@@ -273,7 +277,7 @@ This document tracks all foundational architecture, security, and engineering de
 
 Every endpoint, database query, data transfer object (DTO), background worker, and third-party integration in the HealthDastaan backend operates on sensitive Healthcare and Personal Health Records (PHR). Security is an uncompromising baseline:
 
-1. **Zero Client Trust**: All authorization, parameter validation, role verification, and business invariants must be executed server-side. Client-side checks are purely ergonomic.
+1. **Zero Client Trust (Mandatory Complete Server-Side Verification)**: The backend strictly enforces zero trust on client applications (Flutter mobile, Next.js web, admin portal). All authorization, parameter validation, role permissions, DTO whitelisting, business invariants, and input sanitization MUST be executed and verified server-side. The backend must independently verify every single piece of incoming data and never assume client-side checks were performed. Client-side validation is purely an ergonomic UX enhancement.
 2. **Fail-Closed by Default**: When an error, rate limit violation, ambiguity, or timeout occurs, the system must immediately deny access and abort the transaction.
 3. **Anti-Reconnaissance & Minimal Attack Surface**: The backend must never leak stack traces, database driver errors, server versions, internal IP topologies, or account existence.
 4. **Defense in Depth**: Security must be enforced in overlapping layers (reverse proxy / API gateway, NestJS global pipes/interceptors/guards, Casl resource policies, Prisma parameterized queries, and PostgreSQL Row-Level Security).
