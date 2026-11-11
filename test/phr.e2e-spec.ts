@@ -4,10 +4,12 @@ import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import {
   UserRole,
   UserStatus,
   Gender,
+  OrganizationStatus,
   EncounterClass,
   EncounterStatus,
   ConditionClinicalStatus,
@@ -69,6 +71,26 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
     await app.init();
 
     prisma = app.get<PrismaService>(PrismaService);
+
+    // Ensure System Organization exists (required for default self-reported encounter references)
+    await prisma.organization.upsert({
+      where: { id: SYSTEM_ORGANIZATION_ID },
+      update: {
+        name: 'HealthDastaan Patient Self-Reported',
+        typeCode: 'system',
+        isSystem: true,
+        status: OrganizationStatus.verified,
+        country: 'PK',
+      },
+      create: {
+        id: SYSTEM_ORGANIZATION_ID,
+        name: 'HealthDastaan Patient Self-Reported',
+        typeCode: 'system',
+        isSystem: true,
+        status: OrganizationStatus.verified,
+        country: 'PK',
+      },
+    });
 
     const passwordHash = await bcrypt.hash(password, 10);
 
