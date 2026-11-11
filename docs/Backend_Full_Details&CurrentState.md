@@ -252,7 +252,7 @@ E2E Integration Tests (npm run test:e2e):
 
 ---
 
-## 9. System Governance, Scalability & Security Mandates (ADR-020, ADR-021 & ADR-022)
+## 9. System Governance, Scalability & Security Mandates (ADR-020 to ADR-030)
 
 ### 9.1 Continuous Documentation & API Secrets Policy (ADR-020)
 - **Mandatory Documentation Synchronization**:
@@ -279,6 +279,16 @@ E2E Integration Tests (npm run test:e2e):
   - E2E tests (`supertest`) verify the full HTTP request-response cycle, authentication guards, DTO whitelisting, and response envelopes.
   - Zero TypeScript build errors (`npm run build`).
 - **Regression Prevention**: Guaranteed zero breaking changes or regressions across web (`admin.healthdastaan.com`, `healthdastaan.com`) and mobile applications.
+
+### 9.4 Expanded Architecture Decision Catalog (ADR-023 to ADR-030)
+- **ADR-023**: Universal Zero-Client-Trust & Server-Authoritative Identity Principle (Mandatory server-side session resolution).
+- **ADR-024**: Cryptographic Refresh Token Rotation (RTR) & Stolen Token Family Invalidation.
+- **ADR-025**: Protected Health Information (PHI) & PII Zero-Leakage in Observability Pipelines.
+- **ADR-026**: Anti-Enumeration & Constant-Time Security Operations (Timing equalization & dummy bcrypt execution).
+- **ADR-027**: Direct-to-Storage Presigned Clinical Uploads & Streaming Gateway Bypass.
+- **ADR-028**: Lifelong Clinical Data Retention, Immutability & Audit-Backed Soft Deletions.
+- **ADR-029**: Database Connection Budgeting & Serverless Pooler Resilience.
+- **ADR-030**: HL7 FHIR R4 Idempotent Resource Federation & Cross-Institutional MRN Harmonization.
 
 ---
 

@@ -4,7 +4,7 @@ This document tracks all foundational architecture, security, and engineering de
 
 ---
 
-## Part 1: Core Architecture Decisions (ADR-001 to ADR-022)
+## Part 1: Core Architecture Decisions (ADR-001 to ADR-030)
 
 ### ADR-001: Package Manager Selection
 - **Status**: Accepted
@@ -261,6 +261,112 @@ This document tracks all foundational architecture, security, and engineering de
   4. **Fail-Closed Verification Policy**:
      - Pull requests, commits, and releases that add or alter API endpoints without corresponding test coverage or with failing tests MUST be rejected.
 - **Consequences**: Eliminates regressions, guarantees rock-solid reliability across Flutter and Next.js clients, ensures continuous compliance with healthcare security baselines, and provides absolute confidence in production deployment safety.
+
+---
+
+### ADR-023: Universal Zero-Client-Trust & Server-Authoritative Identity Principle
+- **Status**: Accepted & Enforced
+- **Context**: In healthcare client-server ecosystems involving Flutter mobile applications, Next.js web portals, administrative dashboards, and third-party hospital EHR integrators, attackers or tampered clients can manipulate request bodies, query strings, or headers to claim arbitrary patient IDs, elevated roles (e.g. `admin`, `practitioner`), or organization scopes. Relying on client-provided identity assertions creates Broken Object-Level Authorization (BOLA/IDOR) and privilege escalation vulnerabilities.
+- **Decision**:
+  1. **Server-Authoritative Identity**: The backend MUST NEVER trust identity claims submitted by the client in request bodies, query parameters, or unverified headers.
+  2. **Cryptographic Session Resolution**: All user identifiers (`userId`, `roles`, `patientId`, `practitionerId`, `organizationId`) MUST be extracted exclusively from verified cryptographic JWT session tokens and resolved against the live database directory.
+  3. **Mandatory Patient Scoping**: Every clinical endpoint (encounters, observations, conditions, medication requests, allergies, documents) must enforce `where: { id, patientId: ctx.patientId }` both at the repository query level and through database-level PostgreSQL Row-Level Security (`set_config('app.current_patient_id', ...)`).
+  4. **Strict Rejection of Spoofed Identifiers**: If a client attempts to supply a `patientId` that does not match their verified server context, the request must fail closed immediately (HTTP 403 Forbidden or 404 Not Found).
+- **Consequences**: Complete elimination of BOLA/IDOR vectors across all clinical and administrative domains; guarantees that patients can never access or mutate another patient's medical records.
+
+---
+
+### ADR-024: Cryptographic Refresh Token Rotation (RTR) & Stolen Token Family Invalidation
+- **Status**: Accepted & Enforced
+- **Context**: Long-lived sessions in mobile and web applications require refresh tokens. If a refresh token is stolen by an attacker, they can maintain persistent unauthorized access to sensitive PHR records. Standard OAuth 2.0 recommends single-use refresh token rotation with automated reuse detection.
+- **Decision**:
+  1. **SHA-256 Storage Hashing**: Refresh tokens are NEVER stored in plaintext in the database. Only their cryptographic hash (`tokenHash = sha256(rawToken)`) is persisted in `refresh_tokens`.
+  2. **Token Family Lineage Tracking**: Every issued token pair belongs to a `familyId`. When a refresh token is exchanged, it is marked as `revokedAt = NOW()` and linked to the successor token via `replacedById`.
+  3. **Automated Replay Attack Detection**: If a revoked refresh token is presented again, the authentication service immediately identifies a replay attack, issues a high-priority security alert, and executes an automated cascade kill-switch: revoking ALL active refresh tokens across the entire `familyId`, terminating all sessions in that lineage and forcing re-authentication.
+  4. **Single Device Revocation on Logout & Password Reset**: Logging out revokes the specific token; resetting a password revokes ALL active token families for that user across all devices.
+- **Consequences**: Complies with RFC 6749 and OWASP OAuth 2.0 Security Best Current Practice; bounds the compromise window of stolen tokens and provides immediate containment upon token replay.
+
+---
+
+### ADR-025: Protected Health Information (PHI) & PII Zero-Leakage in Observability Pipelines
+- **Status**: Accepted & Enforced
+- **Context**: Modern backend observability stacks (Pino structured logs, APM tools, Sentry exception trackers, HTTP access loggers) inadvertently capture request bodies, query strings, and headers. In a clinical PHR platform, leaking Pakistani CNIC numbers, passwords, JWT tokens, psychiatric screening results, or diagnostic findings into log aggregators violates international (HIPAA, GDPR) and local (PECA 2016) privacy laws.
+- **Decision**:
+  1. **Structured Log Sanitization**: Global logging pipelines (via `nestjs-pino` and `SanitizeLogInterceptor`) MUST automatically mask or redact sensitive fields before serialization:
+     - Authentication credentials: `password`, `token`, `secret`, `accessToken`, `refreshToken`, `authorization`, `x-api-key`, `cookie`.
+     - National & personal identifiers: Pakistani CNIC (formatted `42101-*******-1` or unformatted), phone numbers, passport tokens.
+     - Clinical & psychological payloads: Mental health mood entries, PHQ-9 answers, observation values, and diagnostic descriptions.
+  2. **Production Error Masking**: `GlobalExceptionFilter` must sanitize internal 500 error messages to generic text (`"An unexpected internal error occurred"`) in production environments, completely suppressing database driver errors, table names, SQL queries, and stack traces from HTTP responses.
+  3. **Zero Secrets in Documentation & Code**: No real passwords, database connection strings, or JWT private keys may ever be committed or included in markdown documentation, comments, or curl examples (enforced by ADR-020).
+- **Consequences**: Guarantees zero unintended leakage of Protected Health Information (PHI) or system credentials into third-party log aggregators, developer consoles, or HTTP response bodies.
+
+---
+
+### ADR-026: Anti-Enumeration & Constant-Time Security Operations
+- **Status**: Accepted & Enforced
+- **Context**: Attackers use authentication and account recovery endpoints to enumerate registered users (e.g. testing whether an email or phone exists based on differing error messages or response timing). In healthcare platforms, confirming whether a person has an account can reveal sensitive medical stigma or association with specialized clinics.
+- **Decision**:
+  1. **Generic Authentication Responses**: Endpoints `/v1/auth/login`, `/v1/auth/forgot-password`, and `/v1/auth/verify-otp` MUST return generic, non-revealing error messages (e.g. `"Invalid email or password"`, `"If the account exists, an OTP code has been dispatched"`).
+  2. **Constant-Time Bcrypt Execution**: When a login attempt targets a non-existent email or phone number, the backend executes `bcrypt.compare(dto.password, DUMMY_BCRYPT_HASH)` against a precomputed dummy hash, ensuring response duration is indistinguishable from a failed password attempt on a real account.
+  3. **Constant-Time Signature Comparisons**: All webhook HMAC signatures, token comparisons, and cryptographic hash checks MUST use `crypto.timingSafeEqual` to eliminate side-channel timing attack vectors.
+  4. **Brute Force Lockout**: Failed login attempts are incremented in the database (`failedLoginCount`). 5 consecutive failures trigger an automatic 15-minute account lock (`lockedUntil = NOW() + 15m`).
+- **Consequences**: Eliminates user enumeration and timing side-channels across all public ingress points, protecting user privacy and preventing automated credential stuffing attacks.
+
+---
+
+### ADR-027: Direct-to-Storage Presigned Clinical Uploads & Streaming Gateway Bypass
+- **Status**: Accepted & Enforced
+- **Context**: Clinical health records include large multi-megabyte binary documents: multi-page pathology PDFs, radiology scans (DICOM/JPEG), and diagnostic lab reports. Streaming large files through the Node.js API gateway consumes memory buffers, blocks the event loop, and introduces latency bottlenecks under high concurrent usage.
+- **Decision**:
+  1. **Dual Ingestion Architecture**:
+     - Standard clinical uploads ($\le 5\text{ MB}$): Mediated by `POST /v1/phr/documents` with strict multipart validation (`FileUploadValidator`) verifying file size, binary magic bytes (`%PDF`, JPEG/PNG headers), and unconditional SVG blocking.
+     - Large media & streaming scans ($> 5\text{ MB}$): Mediated by pre-signed, time-limited S3/Cloudflare R2 URLs (`GET /v1/phr/documents/:id/upload-url`, expiry $\le 15$ minutes) issued strictly after server-side authorization checks.
+  2. **Cryptographic Integrity Verification**: Every uploaded clinical document reference MUST store `checksumSha256` computed from the binary content.
+  3. **Zero Host Filesystem Storage**: No uploaded clinical files or temporary chunks are ever saved to local server disks or container storage; all clinical documents stream directly to encrypted Cloudflare R2 object storage.
+- **Consequences**: Offloads multi-megabyte binary traffic from the NestJS application tier, protects container memory limits, and ensures rapid document delivery with zero egress fees.
+
+---
+
+### ADR-028: Lifelong Clinical Data Retention, Immutability & Audit-Backed Soft Deletions
+- **Status**: Accepted & Enforced
+- **Context**: Medical liability regulations (PMDC, HL7 FHIR, HIPAA) mandate that clinical records (encounters, diagnostic observations, prescriptions, condition histories) must be preserved for longitudinal patient care and medico-legal auditability (typically 7 to 10+ years). Executing SQL `DELETE` queries destroys medical history and breaks clinical care continuity.
+- **Decision**:
+  1. **Strict Prohibition of Hard Deletes**: Clinical tables (`observations`, `conditions`, `encounters`, `medication_requests`, `medication_statements`, `allergy_intolerances`, `document_references`) MUST NEVER execute SQL `DELETE` operations from application APIs.
+  2. **Clinical Soft-Deletion & Status Transitions**:
+     - Observations use `isActive: false` to represent withdrawn or entered-in-error readings while preserving the original record.
+     - Document references use `status: superseded` with optional `supersededById` linkage.
+     - Conditions transition through `ConditionClinicalStatus` (`active` $\rightarrow$ `remission` $\rightarrow$ `resolved`).
+     - Prescriptions transition through `MedicationRequestStatus` (`active` $\rightarrow$ `completed` $\rightarrow$ `stopped`).
+  3. **Append-Only Immutable Triggers**: Critical audit tables (`audit_log`, `patient_merge_history`) enforce database-level PostgreSQL triggers raising PL/pgSQL exceptions on any `BEFORE UPDATE OR DELETE`, ensuring non-repudiation and tamper resistance.
+- **Consequences**: Full compliance with medical record retention standards, zero accidental clinical data destruction, and complete legal defensibility of the longitudinal health record.
+
+---
+
+### ADR-029: Database Connection Budgeting & Serverless Pooler Resilience
+- **Status**: Accepted & Enforced
+- **Context**: The backend connects to PostgreSQL hosted on Neon serverless infrastructure. Serverless databases scale compute to zero when idle, causing brief cold-start wakeups, and have strict maximum connection thresholds. Concurrency bursts or lingering transactions can quickly exhaust database connections.
+- **Decision**:
+  1. **Connection String Architecture**:
+     - Application runtime (`DATABASE_URL`): Connects to the Neon Pooled endpoint (`-pooler.c-4...tech:5432`) operating in transaction pooling mode via PgBouncer.
+     - Migrations & DDL (`DATABASE_URL_UNPOOLED`): Connects to the direct unpooled endpoint for schema migrations and advisory locking.
+     - NOBYPASSRLS Role (`DATABASE_URL_APP`): Connects via the unprivileged `healthdastaan_app` role to guarantee RLS policy enforcement.
+  2. **Prisma Connection Tuning**:
+     - Connection pool size bounded to `connection_limit = 10` per application instance to prevent pooler exhaustion.
+     - Query timeout configured to 10,000 ms; slow or stalled queries are aborted to return connections to the pool immediately.
+  3. **Cold-Start Resilience & Retry Strategy**: Automated retry logic with exponential backoff on transient initialization timeouts (`PrismaClientInitializationError`).
+- **Consequences**: Prevents database connection exhaustion during traffic spikes, maintains high throughput via connection pooling, and handles serverless cold boots gracefully.
+
+---
+
+### ADR-030: HL7 FHIR R4 Idempotent Resource Federation & Cross-Institutional MRN Harmonization
+- **Status**: Accepted & Enforced
+- **Context**: In Pakistan's healthcare landscape, patients receive disparate local Medical Record Numbers (MRNs) from different hospitals (e.g. Shifa, Aga Khan, local diagnostic labs). Without federated identity harmonization, records become fragmented, duplicate patient rows are created, and cross-hospital data sharing fails.
+- **Decision**:
+  1. **Global Master Patient Identity**: Each patient possesses exactly one master `Patient` record in HealthDastaan (`patients.id`), independent of any individual hospital or clinic.
+  2. **Federated Multi-Tenant Identifiers**: Hospital-specific MRNs, national identity numbers, and foreign passports are stored in `patient_identifiers` with source `organizationId` and `idType` (`cnic_hash`, `passport`, `hospital_mrn`, `phone`, `fhir_id`).
+  3. **HMAC-SHA256 National Identity Pepper**: Pakistani CNIC credentials (13 digits) are deterministically hashed using HMAC-SHA256 with an environment-configured secret pepper. This allows exact-match cross-institutional deduplication and linking without storing raw unencrypted national IDs in the database.
+  4. **FHIR R4 Schema Alignment**: Clinical models map directly to standard FHIR R4 resource definitions (`Observation`, `Condition`, `MedicationRequest`, `Encounter`, `DocumentReference`, `AllergyIntolerance`) with standard coding systems (LOINC, SNOMED-CT, RxNorm, ICD-10).
+- **Consequences**: Enables seamless cross-hospital clinical aggregation into a single longitudinal timeline while preventing duplicate identities and maintaining rigorous privacy standards.
 
 ---
 
