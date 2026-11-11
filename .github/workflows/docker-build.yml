@@ -34,3 +34,4 @@ jobs:
           file: ./ai-service/Dockerfile
           push: false
           tags: healthdastaan-ai-service:ci
+

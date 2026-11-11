@@ -79,8 +79,12 @@ jobs:
       - name: Run Prisma Migrations
         run: npx prisma migrate deploy
 
+      - name: Seed Foundational Database Records
+        run: npx prisma db seed
+
       - name: Build TypeScript Project
         run: npm run build
 
       - name: Run E2E Integration Tests
         run: npm run test:e2e
+
