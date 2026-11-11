@@ -256,6 +256,9 @@ E2E Integration Tests (npm run test:e2e):
 ### 9.1 Continuous Documentation & API Secrets Policy (ADR-020)
 - **Mandatory Documentation Synchronization**:
   - Any modification to database schemas, Prisma models, migrations, modules, or configurations MUST immediately update this file (`docs/Backend_Full_Details&CurrentState.md`).
+  - **Architecture Synchronization**:
+    - Any database schema, model, migration, or constraint change MUST synchronously update [`docs/Architecture/Database.md`](./Architecture/Database.md) (44 models).
+    - Any system topology, security guard, module boundary, or pipeline change MUST synchronously update [`docs/Architecture/System.md`](./Architecture/System.md).
   - Any API endpoint created, updated, or removed MUST be documented synchronously in `docs/API/` (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`).
 - **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
   - NEVER write, leak, or commit real API secrets, database passwords, private keys, HMAC secret peppers, or tokens in documentation, markdown files, logs, or comments.
