@@ -40,6 +40,12 @@ describe('Authentication Module (e2e)', () => {
     await app.init();
 
     prisma = app.get<PrismaService>(PrismaService);
+
+    // Ensure all critical auth feature flags are enabled before test execution
+    await prisma.systemFeatureFlag.updateMany({
+      where: { key: 'auth.forgot_password' },
+      data: { isEnabled: true, disabledReason: null },
+    });
   });
 
   afterAll(async () => {

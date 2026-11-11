@@ -220,14 +220,14 @@ Setting an organization to `suspended` or `rejected` executes an automated datab
 ```
 ========================= TEST SUITES SUMMARY =========================
 Unit Tests (npm test):
-  Test Suites: 16 passed, 16 total
-  Tests:       86 passed, 86 total
-  Duration:    ~22s
+  Test Suites: 17 passed, 17 total
+  Tests:       105 passed, 105 total
+  Duration:    ~30s
 
 E2E Integration Tests (npm run test:e2e):
-  Test Suites: 3 passed (admin.e2e-spec.ts, organizations.e2e-spec.ts, auth.e2e-spec.ts)
-  Tests:       44+ passed
-  Duration:    ~45s (Executed against live Neon PostgreSQL)
+  Test Suites: 4 passed (phr.e2e-spec.ts, admin.e2e-spec.ts, organizations.e2e-spec.ts, auth.e2e-spec.ts)
+  Tests:       78+ passed (including 34 PHR clinical + RLS isolation tests)
+  Duration:    ~85s (Executed against live Neon PostgreSQL)
 ========================================================================
 ```
 
@@ -243,20 +243,24 @@ E2E Integration Tests (npm run test:e2e):
 9. `src/common/interceptors/security-interceptors.spec.ts` (Payload normalization, log redaction)
 10. `src/common/services/ssrf-filter.service.spec.ts` (Outbound SSRF filtering & constant-time webhook signatures)
 11. `src/database/prisma.service.spec.ts` (Connection lifecycle)
-12. `src/modules/phr/phr.controller.spec.ts` (PHR controller skeleton)
-13. `src/modules/consent/consent.controller.spec.ts` (Consent controller skeleton)
-14. `src/modules/appointments/appointments.controller.spec.ts` (Appointments controller skeleton)
-15. `src/modules/mental-health/mental-health.controller.spec.ts` (Mental health controller skeleton)
-16. `src/modules/notifications/notifications.controller.spec.ts` (Notifications controller skeleton)
+12. `src/modules/phr/phr.service.spec.ts` (PHR clinical service: profile, encounters, observations, conditions, medications, allergies, R2 upload)
+13. `src/modules/phr/phr.controller.spec.ts` (PHR HTTP endpoints & standard response wrapping)
+14. `src/modules/consent/consent.controller.spec.ts` (Consent controller skeleton)
+15. `src/modules/appointments/appointments.controller.spec.ts` (Appointments controller skeleton)
+16. `src/modules/mental-health/mental-health.controller.spec.ts` (Mental health controller skeleton)
+17. `src/modules/notifications/notifications.controller.spec.ts` (Notifications controller skeleton)
 
 ---
 
-## 9. System Governance, Scalability & Security Mandates (ADR-020, ADR-021 & ADR-022)
+## 9. System Governance, Scalability & Security Mandates (ADR-020 to ADR-030)
 
 ### 9.1 Continuous Documentation & API Secrets Policy (ADR-020)
 - **Mandatory Documentation Synchronization**:
   - Any modification to database schemas, Prisma models, migrations, modules, or configurations MUST immediately update this file (`docs/Backend_Full_Details&CurrentState.md`).
-  - Any API endpoint created, updated, or removed MUST be documented synchronously in `docs/API/` (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`).
+  - **Architecture Synchronization**:
+    - Any database schema, model, migration, or constraint change MUST synchronously update [`docs/Architecture/Database.md`](./Architecture/Database.md) (44 models).
+    - Any system topology, security guard, module boundary, or pipeline change MUST synchronously update [`docs/Architecture/System.md`](./Architecture/System.md).
+  - Any API endpoint created, updated, or removed MUST be documented synchronously in `docs/API/` (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`, `PHR_APIS.md`).
 - **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
   - NEVER write, leak, or commit real API secrets, database passwords, private keys, HMAC secret peppers, or tokens in documentation, markdown files, logs, or comments.
   - All documentation examples MUST use sanitized mock placeholders (e.g., `<SUPER_ADMIN_JWT>`, `hd_sec_[REDACTED]`, `Bearer *****`).
@@ -275,6 +279,16 @@ E2E Integration Tests (npm run test:e2e):
   - E2E tests (`supertest`) verify the full HTTP request-response cycle, authentication guards, DTO whitelisting, and response envelopes.
   - Zero TypeScript build errors (`npm run build`).
 - **Regression Prevention**: Guaranteed zero breaking changes or regressions across web (`admin.healthdastaan.com`, `healthdastaan.com`) and mobile applications.
+
+### 9.4 Expanded Architecture Decision Catalog (ADR-023 to ADR-030)
+- **ADR-023**: Universal Zero-Client-Trust & Server-Authoritative Identity Principle (Mandatory server-side session resolution).
+- **ADR-024**: Cryptographic Refresh Token Rotation (RTR) & Stolen Token Family Invalidation.
+- **ADR-025**: Protected Health Information (PHI) & PII Zero-Leakage in Observability Pipelines.
+- **ADR-026**: Anti-Enumeration & Constant-Time Security Operations (Timing equalization & dummy bcrypt execution).
+- **ADR-027**: Direct-to-Storage Presigned Clinical Uploads & Streaming Gateway Bypass.
+- **ADR-028**: Lifelong Clinical Data Retention, Immutability & Audit-Backed Soft Deletions.
+- **ADR-029**: Database Connection Budgeting & Serverless Pooler Resilience.
+- **ADR-030**: HL7 FHIR R4 Idempotent Resource Federation & Cross-Institutional MRN Harmonization.
 
 ---
 
@@ -311,3 +325,35 @@ E2E Integration Tests (npm run test:e2e):
 | `PATCH`| `/v1/admin/feature-flags/:key` | Admin Bearer | Global | Enable or disable system feature flag / API |
 | `GET`  | `/v1/admin/audit-logs` | Admin Bearer | Global | Filter immutable regulatory audit trail |
 | `GET`  | `/v1/health` | None | Global | System probe checking database and AI microservice |
+| `GET`  | `/v1/phr/me` | Bearer | Global | Retrieve authenticated patient's profile & identifiers |
+| `PATCH`| `/v1/phr/me` | Bearer | Global | Update patient demographics (gender, bloodType, etc.) |
+| `POST` | `/v1/phr/me/identifiers` | Bearer | Global | Register national identity credential (CNIC HMAC hashing) |
+| `GET`  | `/v1/phr/me/identifiers` | Bearer | Global | List registered patient identifiers |
+| `POST` | `/v1/phr/encounters` | Bearer | Global | Record new clinical encounter / visit |
+| `GET`  | `/v1/phr/encounters` | Bearer | Global | List clinical encounters (paginated & filtered) |
+| `GET`  | `/v1/phr/encounters/:id` | Bearer | Global | Get single encounter details with nested clinical records |
+| `PATCH`| `/v1/phr/encounters/:id` | Bearer | Global | Update encounter status or closing period |
+| `POST` | `/v1/phr/observations` | Bearer | Global | Log vitals or laboratory observation |
+| `GET`  | `/v1/phr/observations` | Bearer | Global | List observations (filtered by category, code, date) |
+| `GET`  | `/v1/phr/observations/:id` | Bearer | Global | Retrieve single observation by UUID |
+| `PATCH`| `/v1/phr/observations/:id` | Bearer | Global | Update observation or soft delete (`isActive: false`) |
+| `POST` | `/v1/phr/conditions` | Bearer | Global | Record health condition / diagnosis |
+| `GET`  | `/v1/phr/conditions` | Bearer | Global | List conditions (filter by clinical/verification status) |
+| `GET`  | `/v1/phr/conditions/:id` | Bearer | Global | Retrieve single condition record |
+| `PATCH`| `/v1/phr/conditions/:id` | Bearer | Global | Update condition clinical status or abatement date |
+| `POST` | `/v1/phr/medication-requests` | Bearer | Global | Log prescribed medication order |
+| `GET`  | `/v1/phr/medication-requests` | Bearer | Global | List prescribed medications |
+| `GET`  | `/v1/phr/medication-requests/:id` | Bearer | Global | Retrieve single prescription record |
+| `PATCH`| `/v1/phr/medication-requests/:id` | Bearer | Global | Update prescription status (active, completed, stopped) |
+| `POST` | `/v1/phr/medication-statements`| Bearer | Global | Log patient-reported over-the-counter or herbal drug |
+| `GET`  | `/v1/phr/medication-statements` | Bearer | Global | List patient-reported medications |
+| `GET`  | `/v1/phr/medication-statements/:id`| Bearer | Global | Retrieve single medication statement |
+| `PATCH`| `/v1/phr/medication-statements/:id`| Bearer | Global | Update medication statement |
+| `POST` | `/v1/phr/allergies` | Bearer | Global | Record allergy intolerance |
+| `GET`  | `/v1/phr/allergies` | Bearer | Global | List allergy intolerances |
+| `GET`  | `/v1/phr/allergies/:id` | Bearer | Global | Retrieve single allergy record |
+| `PATCH`| `/v1/phr/allergies/:id` | Bearer | Global | Update allergy clinical status (active, resolved) |
+| `POST` | `/v1/phr/documents` | Bearer | Global | Upload clinical report (PDF/JPEG/PNG) to Cloudflare R2 |
+| `GET`  | `/v1/phr/documents` | Bearer | Global | List document references |
+| `GET`  | `/v1/phr/documents/:id` | Bearer | Global | Get single document metadata |
+| `PATCH`| `/v1/phr/documents/:id` | Bearer | Global | Update description or supersede document reference |
