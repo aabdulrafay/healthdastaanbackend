@@ -245,10 +245,11 @@ E2E Integration Tests (npm run test:e2e):
 11. `src/database/prisma.service.spec.ts` (Connection lifecycle)
 12. `src/modules/phr/phr.service.spec.ts` (PHR clinical service: profile, encounters, observations, conditions, medications, allergies, R2 upload)
 13. `src/modules/phr/phr.controller.spec.ts` (PHR HTTP endpoints & standard response wrapping)
-14. `src/modules/consent/consent.controller.spec.ts` (Consent controller skeleton)
-15. `src/modules/appointments/appointments.controller.spec.ts` (Appointments controller skeleton)
-16. `src/modules/mental-health/mental-health.controller.spec.ts` (Mental health controller skeleton)
-17. `src/modules/notifications/notifications.controller.spec.ts` (Notifications controller skeleton)
+14. `src/modules/consent/consent.service.spec.ts` (Consent service: grant, withdraw, vector purge hook, list, hasActiveConsent, getAuthorizedPatientIds, access-log)
+15. `src/modules/consent/consent.controller.spec.ts` (Consent & AccessLog HTTP handlers & response envelopes)
+16. `src/modules/appointments/appointments.controller.spec.ts` (Appointments controller skeleton)
+17. `src/modules/mental-health/mental-health.controller.spec.ts` (Mental health controller skeleton)
+18. `src/modules/notifications/notifications.controller.spec.ts` (Notifications controller skeleton)
 
 ---
 
@@ -260,7 +261,7 @@ E2E Integration Tests (npm run test:e2e):
   - **Architecture Synchronization**:
     - Any database schema, model, migration, or constraint change MUST synchronously update [`docs/Architecture/Database.md`](./Architecture/Database.md) (44 models).
     - Any system topology, security guard, module boundary, or pipeline change MUST synchronously update [`docs/Architecture/System.md`](./Architecture/System.md).
-  - Any API endpoint created, updated, or removed MUST be documented synchronously in `docs/API/` (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`, `PHR_APIS.md`).
+  - Any API endpoint created, updated, or removed MUST be documented synchronously in `docs/API/` (`AUTH_APIS.md`, `ADMIN_AND_CONTROL_APIS.md`, `HOSPITAL_AND_CLINIC_APIS.md`, `PHR_APIS.md`, `CONSENT_APIS.md`).
 - **🔒 CRITICAL SECURITY MANDATE — Zero API Secrets Leakage**:
   - NEVER write, leak, or commit real API secrets, database passwords, private keys, HMAC secret peppers, or tokens in documentation, markdown files, logs, or comments.
   - All documentation examples MUST use sanitized mock placeholders (e.g., `<SUPER_ADMIN_JWT>`, `hd_sec_[REDACTED]`, `Bearer *****`).
@@ -357,3 +358,9 @@ E2E Integration Tests (npm run test:e2e):
 | `GET`  | `/v1/phr/documents` | Bearer | Global | List document references |
 | `GET`  | `/v1/phr/documents/:id` | Bearer | Global | Get single document metadata |
 | `PATCH`| `/v1/phr/documents/:id` | Bearer | Global | Update description or supersede document reference |
+| `POST` | `/v1/consents` | Bearer | Global | Grant clinical data access consent to practitioner or organization |
+| `GET`  | `/v1/consents/me` | Bearer | Global | List all consents granted by the authenticated patient |
+| `POST` | `/v1/consents/:id/withdraw` | Bearer | Global | Withdraw active consent & purge associated vector embeddings |
+| `GET`  | `/v1/consents/received` | Bearer | Global | List consents where caller or facility is the authorized grantee |
+| `GET`  | `/v1/access-log/me` | Bearer | Global | View patient access audit log (forensic event trail) |
+| `GET`  | `/v1/consents/access-log/me` | Bearer | Global | View patient access audit log (alias route) |
