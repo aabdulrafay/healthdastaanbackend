@@ -1,9 +1,456 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
+import { DbContext } from 'src/database/db-context';
+import {
+  Prisma,
+  ConsentStatus,
+  ConsentGranteeType,
+  ConsentDataType,
+  ConsentPurpose,
+  AuditOutcome,
+} from '@prisma/client';
+import {
+  QueryConsentsDto,
+  QueryReceivedConsentsDto,
+  QueryAccessLogDto,
+} from './dto';
 
 @Injectable()
 export class ConsentRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Placeholder for future consent queries (ORM access only)
+  // ============================================================================
+  // 1. CONSENT MUTATIONS (Scoped with RLS DbContext)
+  // ============================================================================
+
+  async createConsent(
+    data: Prisma.ConsentUncheckedCreateInput,
+    ctx: DbContext,
+  ) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.consent.create({
+        data,
+        include: {
+          patient: {
+            select: {
+              id: true,
+              givenName: true,
+              familyName: true,
+            },
+          },
+        },
+      }),
+    );
+  }
+
+  async findConsentById(id: string, ctx?: DbContext) {
+    if (ctx) {
+      return this.prisma.withContext(ctx, (tx) =>
+        tx.consent.findUnique({
+          where: { id },
+          include: {
+            patient: {
+              select: {
+                id: true,
+                givenName: true,
+                familyName: true,
+              },
+            },
+          },
+        }),
+      );
+    }
+
+    return this.prisma.consent.findUnique({
+      where: { id },
+      include: {
+        patient: {
+          select: {
+            id: true,
+            givenName: true,
+            familyName: true,
+          },
+        },
+      },
+    });
+  }
+
+  async updateConsent(
+    id: string,
+    data: Prisma.ConsentUpdateInput,
+    ctx: DbContext,
+  ) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.consent.update({
+        where: { id },
+        data,
+        include: {
+          patient: {
+            select: {
+              id: true,
+              givenName: true,
+              familyName: true,
+            },
+          },
+        },
+      }),
+    );
+  }
+
+  /**
+   * Deletion hook: deletes all vector embeddings tied to the withdrawn consent.
+   */
+  async deletePatientEmbeddingsByConsentId(
+    consentId: string,
+    patientId: string,
+    ctx: DbContext,
+  ): Promise<number> {
+    const result = await this.prisma.withContext(ctx, (tx) =>
+      tx.patientEmbedding.deleteMany({
+        where: {
+          consentId,
+          patientId,
+        },
+      }),
+    );
+    return result.count;
+  }
+
+  // ============================================================================
+  // 2. CONSENT QUERIES
+  // ============================================================================
+
+  async findMyConsents(
+    patientId: string,
+    filters: QueryConsentsDto,
+    ctx: DbContext,
+  ) {
+    const page = Math.max(1, filters.page || 1);
+    const limit = Math.min(100, Math.max(1, filters.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ConsentWhereInput = {
+      patientId,
+    };
+
+    if (filters.status) where.status = filters.status;
+    if (filters.granteeType) where.granteeType = filters.granteeType;
+    if (filters.granteeId) where.granteeId = filters.granteeId;
+    if (filters.dataType) where.dataType = filters.dataType;
+    if (filters.purpose) where.purpose = filters.purpose;
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.consent.count({ where }),
+        tx.consent.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+          include: {
+            patient: {
+              select: {
+                id: true,
+                givenName: true,
+                familyName: true,
+              },
+            },
+          },
+        }),
+      ]);
+
+      const totalPages = Math.ceil(total / limit);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages,
+        },
+      };
+    });
+  }
+
+  async findReceivedConsents(
+    granteeType: ConsentGranteeType,
+    granteeIds: string[],
+    filters: QueryReceivedConsentsDto,
+  ) {
+    const page = Math.max(1, filters.page || 1);
+    const limit = Math.min(100, Math.max(1, filters.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ConsentWhereInput = {
+      granteeType,
+      granteeId: { in: granteeIds },
+    };
+
+    if (filters.status) {
+      where.status = filters.status;
+    } else {
+      where.status = ConsentStatus.active;
+    }
+
+    if (filters.dataType) where.dataType = filters.dataType;
+    if (filters.purpose) where.purpose = filters.purpose;
+
+    const [total, items] = await Promise.all([
+      this.prisma.consent.count({ where }),
+      this.prisma.consent.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          patient: {
+            select: {
+              id: true,
+              givenName: true,
+              familyName: true,
+              gender: true,
+              dob: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      items,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages,
+      },
+    };
+  }
+
+  // ============================================================================
+  // 3. CENTRAL CONSENT CHECK & AUTHORIZATION (Internal Service)
+  // ============================================================================
+
+  /**
+   * Evaluates if there is an active, valid consent covering the specified parameters.
+   * Treats dataType 'all' as covering any requested clinical sub-type.
+   */
+  async findActiveConsentMatch(params: {
+    patientId: string;
+    granteeType: ConsentGranteeType;
+    granteeId: string;
+    dataType: ConsentDataType;
+    purpose: ConsentPurpose;
+    now?: Date;
+  }) {
+    const now = params.now || new Date();
+
+    const allowedDataTypes = [params.dataType];
+    if (params.dataType !== ConsentDataType.all) {
+      allowedDataTypes.push(ConsentDataType.all);
+    }
+
+    return this.prisma.consent.findFirst({
+      where: {
+        patientId: params.patientId,
+        granteeType: params.granteeType,
+        granteeId: params.granteeId,
+        status: ConsentStatus.active,
+        purpose: params.purpose,
+        dataType: { in: allowedDataTypes },
+        periodStart: { lte: now },
+        periodEnd: { gte: now },
+      },
+    });
+  }
+
+  /**
+   * Retrieves list of patient IDs who have granted active consent to this grantee.
+   */
+  async findAuthorizedPatientIds(params: {
+    granteeType: ConsentGranteeType;
+    granteeId: string;
+    dataType?: ConsentDataType;
+    purpose?: ConsentPurpose;
+    now?: Date;
+  }): Promise<string[]> {
+    const now = params.now || new Date();
+
+    const where: Prisma.ConsentWhereInput = {
+      granteeType: params.granteeType,
+      granteeId: params.granteeId,
+      status: ConsentStatus.active,
+      periodStart: { lte: now },
+      periodEnd: { gte: now },
+    };
+
+    if (params.dataType) {
+      const allowedDataTypes = [params.dataType];
+      if (params.dataType !== ConsentDataType.all) {
+        allowedDataTypes.push(ConsentDataType.all);
+      }
+      where.dataType = { in: allowedDataTypes };
+    }
+
+    if (params.purpose) {
+      where.purpose = params.purpose;
+    }
+
+    const records = await this.prisma.consent.findMany({
+      where,
+      select: { patientId: true },
+      distinct: ['patientId'],
+    });
+
+    return records.map((r) => r.patientId);
+  }
+
+  // ============================================================================
+  // 4. ENTITY & MEMBERSHIP LOOKUPS (Zero-Trust Validation)
+  // ============================================================================
+
+  async findPatientByUserId(userId: string) {
+    return this.prisma.patient.findUnique({
+      where: { userId },
+      select: { id: true, userId: true, givenName: true, familyName: true },
+    });
+  }
+
+  async findPractitionerByUserId(userId: string) {
+    return this.prisma.practitioner.findUnique({
+      where: { userId },
+      select: {
+        id: true,
+        userId: true,
+        givenName: true,
+        familyName: true,
+        registrationNumber: true,
+      },
+    });
+  }
+
+  async findPractitionerById(id: string) {
+    return this.prisma.practitioner.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        givenName: true,
+        familyName: true,
+        registrationNumber: true,
+      },
+    });
+  }
+
+  async findOrganizationById(id: string) {
+    return this.prisma.organization.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        typeCode: true,
+        status: true,
+        isSystem: true,
+      },
+    });
+  }
+
+  async findUserOrganizationMemberships(userId: string) {
+    return this.prisma.organizationMember.findMany({
+      where: {
+        userId,
+        status: 'active',
+      },
+      select: {
+        organizationId: true,
+        staffRole: true,
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            typeCode: true,
+          },
+        },
+      },
+    });
+  }
+
+  // ============================================================================
+  // 5. PATIENT ACCESS LOGS (Forensic Read with RLS DbContext)
+  // ============================================================================
+
+  async findPatientAccessLogs(
+    patientId: string,
+    filters: QueryAccessLogDto,
+    ctx: DbContext,
+  ) {
+    const page = Math.max(1, filters.page || 1);
+    const limit = Math.min(100, Math.max(1, filters.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.AuditLogWhereInput = {
+      patientId,
+    };
+
+    if (filters.actionCode) {
+      where.actionCode = { contains: filters.actionCode, mode: 'insensitive' };
+    }
+    if (filters.outcome) {
+      where.outcome = filters.outcome;
+    }
+    if (filters.from || filters.to) {
+      where.recordedAt = {};
+      if (filters.from) where.recordedAt.gte = new Date(filters.from);
+      if (filters.to) where.recordedAt.lte = new Date(filters.to);
+    }
+
+    return this.prisma.withContext(ctx, async (tx) => {
+      const [total, items] = await Promise.all([
+        tx.auditLog.count({ where }),
+        tx.auditLog.findMany({
+          where,
+          orderBy: { recordedAt: 'desc' },
+          skip,
+          take: limit,
+          select: {
+            id: true,
+            actionCode: true,
+            resourceType: true,
+            resourceId: true,
+            outcome: true,
+            recordedAt: true,
+            metadata: true,
+            actorType: true,
+            actorUser: {
+              select: {
+                id: true,
+                role: true,
+              },
+            },
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                typeCode: true,
+              },
+            },
+          },
+        }),
+      ]);
+
+      const totalPages = Math.ceil(total / limit);
+
+      return {
+        items,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages,
+        },
+      };
+    });
+  }
 }
