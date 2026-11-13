@@ -62,6 +62,7 @@ This repository hosts the backend system engineered as a high-performance **Modu
 - **[Architecture Decision Records (ADRs)](docs/DECISIONS.md)**: Master log of 30 binding architectural decisions (ADR-001 through ADR-030) governing data privacy, FHIR standards, multi-tenancy, and Zero Trust.
 - **[System State & Progress Log](docs/Backend_Full_Details&CurrentState.md)**: Full current system state, schema inventory, security components, and module readiness.
 - **[Personal Health Record (PHR) APIs](docs/API/PHR_APIS.md)**: 24 FHIR R4-aligned endpoints covering encounters, observations, conditions, medication requests, medication statements, allergies, documents, and demographic profiles.
+- **[Consent & Access Log APIs](docs/API/CONSENT_APIS.md)**: Granular patient consent granting and revocation, polymorphic grantee authorization, RLS context federation, and patient access audit logs.
 - **[Authentication APIs](docs/API/AUTH_APIS.md)**: Patient and practitioner registration, dual-role linking, OTP verification, login, cryptographic token family rotation, and session management.
 - **[Hospital & Clinic APIs](docs/API/HOSPITAL_AND_CLINIC_APIS.md)**: Healthcare organization onboarding, platform approval, staff role management, and OAuth2 Client Credentials machine-to-machine integrations.
 - **[Admin & Platform Control APIs](docs/API/ADMIN_AND_CONTROL_APIS.md)**: Account status enforcement (suspend/block), multi-admin RBAC, dynamic HTTP 503 feature flags, and audit log querying.
