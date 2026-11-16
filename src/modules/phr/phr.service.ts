@@ -13,6 +13,9 @@ import { DbContext } from 'src/database/db-context';
 import { FileUploadValidator } from 'src/common/validators/file-upload.validator';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import * as crypto from 'crypto';
+import { ConsentDataType, ConsentGranteeType, ConsentPurpose } from '@prisma/client';
+import { ConsentService } from '../consent/consent.service';
+import { ConsentRepository } from '../consent/consent.repository';
 import {
   UpdatePatientProfileDto,
   CreateIdentifierDto,
@@ -48,6 +51,8 @@ export class PhrService {
   constructor(
     private readonly phrRepository: PhrRepository,
     private readonly configService: ConfigService,
+    private readonly consentService: ConsentService,
+    private readonly consentRepository: ConsentRepository,
   ) {
     const storage = this.configService.get('app.storage');
     this.bucketName = storage?.bucketName || 'healthdastaan-docs';
@@ -75,30 +80,104 @@ export class PhrService {
   }
 
   // ============================================================================
-  // CONTEXT & IDENTITY RESOLUTION (Zero Client Trust)
+  // CONTEXT, IDENTITY & CONSENT RESOLUTION (Zero Client Trust)
   // ============================================================================
 
   /**
-   * Resolves the authenticated user's patient profile and builds an RLS DbContext.
-   * Never trusts client-supplied patient IDs.
+   * Verifies that the caller has active consent to access the target patient's clinical data.
+   * If caller is the patient themselves, access is automatically granted.
    */
-  async resolvePatientContext(user: AuthenticatedUser): Promise<{ patientId: string; ctx: DbContext }> {
-    let patientId = user.patientId;
+  async verifyClinicalAccess(
+    user: AuthenticatedUser,
+    targetPatientId: string,
+    dataType: ConsentDataType,
+    purpose: ConsentPurpose = ConsentPurpose.treatment,
+  ): Promise<void> {
+    // 1. If caller is patient accessing their own record, access is implicitly granted
+    if (user.patientId && user.patientId === targetPatientId) {
+      return;
+    }
+
+    // 2. Check if user's registered patient profile matches targetPatientId
+    const ownPatient = await this.phrRepository.findPatientByUserId(user.id);
+    if (ownPatient && ownPatient.id === targetPatientId) {
+      return;
+    }
+
+    // 3. Caller is practitioner or organization staff
+    let granteeType: ConsentGranteeType = ConsentGranteeType.practitioner;
+    let granteeId: string | null = user.practitionerId || null;
+
+    if (!granteeId) {
+      const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
+      if (practitioner) {
+        granteeId = practitioner.id;
+      }
+    }
+
+    if (!granteeId) {
+      const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
+      if (memberships.length > 0) {
+        granteeType = ConsentGranteeType.organization;
+        granteeId = memberships[0].organizationId;
+      }
+    }
+
+    if (!granteeId) {
+      throw new ForbiddenException(
+        'User is neither the patient nor an authorized practitioner/organization',
+      );
+    }
+
+    // 4. Verify active consent with ConsentService
+    const hasConsent = await this.consentService.hasActiveConsent({
+      patientId: targetPatientId,
+      granteeType,
+      granteeId,
+      dataType,
+      purpose,
+      actorUserId: user.id,
+    });
+
+    if (!hasConsent) {
+      throw new ForbiddenException('No active consent for this clinical data access');
+    }
+  }
+
+  /**
+   * Resolves the authenticated user's patient profile and builds an RLS DbContext.
+   * Enforces consent checks if accessing records on behalf of another patient.
+   */
+  async resolvePatientContext(
+    user: AuthenticatedUser,
+    requestedPatientId?: string,
+    dataType?: ConsentDataType,
+  ): Promise<{ patientId: string; ctx: DbContext }> {
+    let patientId = requestedPatientId;
 
     if (!patientId) {
-      const patient = await this.phrRepository.findPatientByUserId(user.id);
-      if (!patient) {
-        throw new NotFoundException(
-          'Patient profile not found for this user account. Please complete patient registration or switch to patient role.',
-        );
+      patientId = user.patientId || undefined;
+      if (!patientId) {
+        const patient = await this.phrRepository.findPatientByUserId(user.id);
+        if (patient) {
+          patientId = patient.id;
+        } else {
+          throw new NotFoundException(
+            'Patient profile not found for this user account. Please complete patient registration or switch to patient role.',
+          );
+        }
       }
-      patientId = patient.id;
+    }
+
+    if (dataType) {
+      await this.verifyClinicalAccess(user, patientId, dataType);
     }
 
     const ctx: DbContext = {
       patientId,
       userId: user.id,
       organizationId: SYSTEM_ORGANIZATION_ID,
+      authorizedPatientIds: [patientId],
     };
 
     return { patientId, ctx };
@@ -200,17 +279,31 @@ export class PhrService {
     );
   }
 
+  private buildQueryContext(user: AuthenticatedUser): DbContext {
+    return {
+      userId: user.id,
+      patientId: user.patientId || undefined,
+      practitionerId: user.practitionerId || undefined,
+      organizationId: SYSTEM_ORGANIZATION_ID,
+    };
+  }
+
   async listEncounters(user: AuthenticatedUser, query: QueryEncountersDto) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const { patientId, ctx } = await this.resolvePatientContext(
+      user,
+      query?.patientId,
+      ConsentDataType.encounters,
+    );
     return this.phrRepository.findEncounters(patientId, query, ctx);
   }
 
   async getEncounter(user: AuthenticatedUser, id: string) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const ctx = this.buildQueryContext(user);
     const encounter = await this.phrRepository.findEncounterById(id, ctx);
-    if (!encounter || (patientId && encounter.patientId !== patientId)) {
+    if (!encounter) {
       throw new NotFoundException(`Encounter with ID '${id}' not found`);
     }
+    await this.verifyClinicalAccess(user, encounter.patientId, ConsentDataType.encounters);
     return encounter;
   }
 
@@ -269,16 +362,21 @@ export class PhrService {
   }
 
   async listObservations(user: AuthenticatedUser, query: QueryObservationsDto) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const { patientId, ctx } = await this.resolvePatientContext(
+      user,
+      query?.patientId,
+      ConsentDataType.vitals,
+    );
     return this.phrRepository.findObservations(patientId, query, ctx);
   }
 
   async getObservation(user: AuthenticatedUser, id: string) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const ctx = this.buildQueryContext(user);
     const obs = await this.phrRepository.findObservationById(id, ctx);
-    if (!obs || !obs.isActive || (patientId && obs.patientId !== patientId)) {
+    if (!obs || !obs.isActive) {
       throw new NotFoundException(`Observation with ID '${id}' not found`);
     }
+    await this.verifyClinicalAccess(user, obs.patientId, ConsentDataType.vitals);
     return obs;
   }
 
@@ -325,16 +423,21 @@ export class PhrService {
   }
 
   async listConditions(user: AuthenticatedUser, query: QueryConditionsDto) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const { patientId, ctx } = await this.resolvePatientContext(
+      user,
+      query?.patientId,
+      ConsentDataType.conditions,
+    );
     return this.phrRepository.findConditions(patientId, query, ctx);
   }
 
   async getCondition(user: AuthenticatedUser, id: string) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const ctx = this.buildQueryContext(user);
     const cond = await this.phrRepository.findConditionById(id, ctx);
-    if (!cond || (patientId && cond.patientId !== patientId)) {
+    if (!cond) {
       throw new NotFoundException(`Condition with ID '${id}' not found`);
     }
+    await this.verifyClinicalAccess(user, cond.patientId, ConsentDataType.conditions);
     return cond;
   }
 
@@ -344,7 +447,8 @@ export class PhrService {
 
     const updateData: any = {};
     if (dto.clinicalStatus !== undefined) updateData.clinicalStatus = dto.clinicalStatus;
-    if (dto.verificationStatus !== undefined) updateData.verificationStatus = dto.verificationStatus;
+    if (dto.verificationStatus !== undefined)
+      updateData.verificationStatus = dto.verificationStatus;
     if (dto.codeDisplay !== undefined) updateData.codeDisplay = dto.codeDisplay.trim();
     if (dto.onsetDate !== undefined) updateData.onsetDate = new Date(dto.onsetDate);
     if (dto.abatementDate !== undefined) updateData.abatementDate = new Date(dto.abatementDate);
@@ -377,20 +481,29 @@ export class PhrService {
   }
 
   async listMedicationRequests(user: AuthenticatedUser, query: QueryMedicationRequestsDto) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const { patientId, ctx } = await this.resolvePatientContext(
+      user,
+      query?.patientId,
+      ConsentDataType.medications,
+    );
     return this.phrRepository.findMedicationRequests(patientId, query, ctx);
   }
 
   async getMedicationRequest(user: AuthenticatedUser, id: string) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const ctx = this.buildQueryContext(user);
     const med = await this.phrRepository.findMedicationRequestById(id, ctx);
-    if (!med || (patientId && med.patientId !== patientId)) {
+    if (!med) {
       throw new NotFoundException(`Medication request with ID '${id}' not found`);
     }
+    await this.verifyClinicalAccess(user, med.patientId, ConsentDataType.medications);
     return med;
   }
 
-  async updateMedicationRequest(user: AuthenticatedUser, id: string, dto: UpdateMedicationRequestDto) {
+  async updateMedicationRequest(
+    user: AuthenticatedUser,
+    id: string,
+    dto: UpdateMedicationRequestDto,
+  ) {
     const { ctx } = await this.resolvePatientContext(user);
     await this.getMedicationRequest(user, id);
 
@@ -425,20 +538,29 @@ export class PhrService {
   }
 
   async listMedicationStatements(user: AuthenticatedUser, query: QueryMedicationStatementsDto) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const { patientId, ctx } = await this.resolvePatientContext(
+      user,
+      query?.patientId,
+      ConsentDataType.medications,
+    );
     return this.phrRepository.findMedicationStatements(patientId, query, ctx);
   }
 
   async getMedicationStatement(user: AuthenticatedUser, id: string) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const ctx = this.buildQueryContext(user);
     const med = await this.phrRepository.findMedicationStatementById(id, ctx);
-    if (!med || (patientId && med.patientId !== patientId)) {
+    if (!med) {
       throw new NotFoundException(`Medication statement with ID '${id}' not found`);
     }
+    await this.verifyClinicalAccess(user, med.patientId, ConsentDataType.medications);
     return med;
   }
 
-  async updateMedicationStatement(user: AuthenticatedUser, id: string, dto: UpdateMedicationStatementDto) {
+  async updateMedicationStatement(
+    user: AuthenticatedUser,
+    id: string,
+    dto: UpdateMedicationStatementDto,
+  ) {
     const { ctx } = await this.resolvePatientContext(user);
     await this.getMedicationStatement(user, id);
 
@@ -473,16 +595,21 @@ export class PhrService {
   }
 
   async listAllergies(user: AuthenticatedUser, query: QueryAllergiesDto) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const { patientId, ctx } = await this.resolvePatientContext(
+      user,
+      query?.patientId,
+      ConsentDataType.allergies,
+    );
     return this.phrRepository.findAllergies(patientId, query, ctx);
   }
 
   async getAllergy(user: AuthenticatedUser, id: string) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const ctx = this.buildQueryContext(user);
     const allergy = await this.phrRepository.findAllergyById(id, ctx);
-    if (!allergy || (patientId && allergy.patientId !== patientId)) {
+    if (!allergy) {
       throw new NotFoundException(`Allergy intolerance with ID '${id}' not found`);
     }
+    await this.verifyClinicalAccess(user, allergy.patientId, ConsentDataType.allergies);
     return allergy;
   }
 
@@ -513,7 +640,9 @@ export class PhrService {
     dto: CreateDocumentDto,
   ) {
     if (!file || !file.buffer) {
-      throw new BadRequestException('A valid clinical document file (PDF, JPEG, or PNG) is required');
+      throw new BadRequestException(
+        'A valid clinical document file (PDF, JPEG, or PNG) is required',
+      );
     }
 
     // Enforce size, mime whitelist, svg rejection, and binary magic bytes
@@ -538,7 +667,9 @@ export class PhrService {
         );
         this.logger.log(`Uploaded document to S3/R2 with key: ${fileKey}`);
       } catch (err: any) {
-        this.logger.warn(`Failed to upload to S3: ${err?.message || err}. Continuing with metadata persistence.`);
+        this.logger.warn(
+          `Failed to upload to S3: ${err?.message || err}. Continuing with metadata persistence.`,
+        );
       }
     }
 
@@ -562,16 +693,21 @@ export class PhrService {
   }
 
   async listDocuments(user: AuthenticatedUser, query: QueryDocumentsDto) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const { patientId, ctx } = await this.resolvePatientContext(
+      user,
+      query?.patientId,
+      ConsentDataType.documents,
+    );
     return this.phrRepository.findDocumentReferences(patientId, query, ctx);
   }
 
   async getDocument(user: AuthenticatedUser, id: string) {
-    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const ctx = this.buildQueryContext(user);
     const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
-    if (!doc || (patientId && doc.patientId !== patientId)) {
+    if (!doc) {
       throw new NotFoundException(`Document reference with ID '${id}' not found`);
     }
+    await this.verifyClinicalAccess(user, doc.patientId, ConsentDataType.documents);
     return doc;
   }
 

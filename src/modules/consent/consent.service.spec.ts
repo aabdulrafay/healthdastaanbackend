@@ -1,9 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ConsentService } from './consent.service';
 import { ConsentRepository } from './consent.repository';
 import { AuditService } from '../audit/audit.service';
@@ -14,6 +10,7 @@ import {
   ConsentDataType,
   ConsentPurpose,
   AuditOutcome,
+  OrganizationStatus,
 } from '@prisma/client';
 
 describe('ConsentService (Unit Tests)', () => {
@@ -37,9 +34,20 @@ describe('ConsentService (Unit Tests)', () => {
 
   beforeEach(async () => {
     const mockRepo = {
+      withTransaction: jest.fn().mockImplementation((_ctx, fn) => {
+        const tx = {
+          consent: {
+            findUnique: jest.fn().mockResolvedValue({ status: ConsentStatus.active }),
+          },
+        };
+        return fn(tx);
+      }),
       createConsent: jest.fn(),
+      createConsentInTransaction: jest.fn(),
       findConsentById: jest.fn(),
+      findConsentByIdUnscoped: jest.fn().mockResolvedValue(null),
       updateConsent: jest.fn(),
+      updateConsentInTransaction: jest.fn(),
       deletePatientEmbeddingsByConsentId: jest.fn(),
       findMyConsents: jest.fn(),
       findReceivedConsents: jest.fn(),
@@ -49,12 +57,15 @@ describe('ConsentService (Unit Tests)', () => {
       findPractitionerByUserId: jest.fn(),
       findPractitionerById: jest.fn(),
       findOrganizationById: jest.fn(),
+      findPractitionersByIds: jest.fn().mockResolvedValue([]),
+      findOrganizationsByIds: jest.fn().mockResolvedValue([]),
       findUserOrganizationMemberships: jest.fn(),
       findPatientAccessLogs: jest.fn(),
     };
 
     const mockAudit = {
       log: jest.fn().mockResolvedValue({ id: 'audit-log-1' }),
+      logInTransaction: jest.fn().mockResolvedValue({ id: 'audit-log-1' }),
       findAuditLogs: jest.fn(),
     };
 
@@ -99,7 +110,7 @@ describe('ConsentService (Unit Tests)', () => {
         withdrawnReason: null,
       };
 
-      repository.createConsent.mockResolvedValue(createdConsent as any);
+      repository.createConsentInTransaction.mockResolvedValue(createdConsent as any);
 
       const result = await service.grantConsent(mockUser, {
         granteeType: ConsentGranteeType.practitioner,
@@ -111,8 +122,9 @@ describe('ConsentService (Unit Tests)', () => {
 
       expect(result).toEqual(createdConsent);
       expect(repository.findPractitionerById).toHaveBeenCalledWith('practitioner-1');
-      expect(repository.createConsent).toHaveBeenCalled();
-      expect(auditService.log).toHaveBeenCalledWith(
+      expect(repository.createConsentInTransaction).toHaveBeenCalled();
+      expect(auditService.logInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           actionCode: 'consent.grant',
           outcome: AuditOutcome.granted,
@@ -126,6 +138,7 @@ describe('ConsentService (Unit Tests)', () => {
         id: 'org-1',
         name: 'National Hospital',
         typeCode: 'hospital',
+        status: OrganizationStatus.verified,
       } as any);
 
       const createdConsent = {
@@ -140,7 +153,7 @@ describe('ConsentService (Unit Tests)', () => {
         periodEnd: new Date(validFutureEnd),
       };
 
-      repository.createConsent.mockResolvedValue(createdConsent as any);
+      repository.createConsentInTransaction.mockResolvedValue(createdConsent as any);
 
       const result = await service.grantConsent(mockUser, {
         granteeType: ConsentGranteeType.organization,
@@ -228,7 +241,7 @@ describe('ConsentService (Unit Tests)', () => {
         withdrawnReason: 'Finished treatment',
       };
 
-      repository.updateConsent.mockResolvedValue(withdrawnRecord as any);
+      repository.updateConsentInTransaction.mockResolvedValue(withdrawnRecord as any);
       repository.deletePatientEmbeddingsByConsentId.mockResolvedValue(3);
 
       const result = await service.withdrawConsent(mockUser, 'consent-1', {
@@ -241,7 +254,8 @@ describe('ConsentService (Unit Tests)', () => {
         'patient-1',
         expect.any(Object),
       );
-      expect(auditService.log).toHaveBeenCalledWith(
+      expect(auditService.logInTransaction).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           actionCode: 'consent.withdraw',
           outcome: AuditOutcome.success,
@@ -252,9 +266,9 @@ describe('ConsentService (Unit Tests)', () => {
     it('should throw NotFoundException if consent record does not exist', async () => {
       repository.findConsentById.mockResolvedValue(null);
 
-      await expect(
-        service.withdrawConsent(mockUser, 'missing-consent', {}),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.withdrawConsent(mockUser, 'missing-consent', {})).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('should throw ForbiddenException if consent belongs to a different patient', async () => {
@@ -264,9 +278,9 @@ describe('ConsentService (Unit Tests)', () => {
         status: ConsentStatus.active,
       } as any);
 
-      await expect(
-        service.withdrawConsent(mockUser, 'consent-1', {}),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.withdrawConsent(mockUser, 'consent-1', {})).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it('should throw BadRequestException if consent is already withdrawn', async () => {
@@ -276,9 +290,9 @@ describe('ConsentService (Unit Tests)', () => {
         status: ConsentStatus.withdrawn,
       } as any);
 
-      await expect(
-        service.withdrawConsent(mockUser, 'consent-1', {}),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.withdrawConsent(mockUser, 'consent-1', {})).rejects.toThrow(
+        BadRequestException,
+      );
     });
   });
 
@@ -304,18 +318,23 @@ describe('ConsentService (Unit Tests)', () => {
         meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
       });
 
-      repository.findPractitionerById.mockResolvedValue({
-        id: 'practitioner-1',
-        givenName: 'Tariq',
-        familyName: 'Mahmood',
-        registrationNumber: 'PMC-999',
-      } as any);
+      repository.findPractitionersByIds.mockResolvedValue([
+        {
+          id: 'practitioner-1',
+          givenName: 'Tariq',
+          familyName: 'Mahmood',
+          registrationNumber: 'PMC-999',
+          category: 'doctor',
+        },
+      ] as any);
 
-      repository.findOrganizationById.mockResolvedValue({
-        id: 'org-1',
-        name: 'City Clinic',
-        typeCode: 'clinic',
-      } as any);
+      repository.findOrganizationsByIds.mockResolvedValue([
+        {
+          id: 'org-1',
+          name: 'City Clinic',
+          typeCode: 'clinic',
+        },
+      ] as any);
 
       const result = await service.listMyConsents(mockUser, { page: 1, limit: 20 });
 
@@ -451,10 +470,7 @@ describe('ConsentService (Unit Tests)', () => {
 
   describe('getAuthorizedPatientIds', () => {
     it('should return distinct patient IDs with active consent', async () => {
-      repository.findAuthorizedPatientIds.mockResolvedValue([
-        'patient-1',
-        'patient-2',
-      ]);
+      repository.findAuthorizedPatientIds.mockResolvedValue(['patient-1', 'patient-2']);
 
       const result = await service.getAuthorizedPatientIds(
         ConsentGranteeType.organization,
@@ -492,4 +508,3 @@ describe('ConsentService (Unit Tests)', () => {
     });
   });
 });
-

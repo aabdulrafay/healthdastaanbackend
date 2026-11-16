@@ -1,4 +1,12 @@
-import { IsOptional, IsString, IsArray, IsEnum, IsBoolean, MinLength, ArrayNotEmpty } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsArray,
+  IsEnum,
+  IsBoolean,
+  MinLength,
+  ArrayNotEmpty,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminRole } from '@prisma/client';
 

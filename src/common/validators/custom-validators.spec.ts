@@ -1,9 +1,5 @@
 import { validate } from 'class-validator';
-import {
-  IsStrongPassword,
-  RequireAtLeastOne,
-  IsPastDate,
-} from './index';
+import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from './index';
 
 @RequireAtLeastOne(['email', 'phone'])
 @RequireAtLeastOne(['fullName', 'givenName'])
@@ -150,4 +146,3 @@ describe('Custom Validation Decorators', () => {
     });
   });
 });
-

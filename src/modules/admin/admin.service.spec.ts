@@ -119,9 +119,9 @@ describe('AdminService', () => {
 
   describe('deleteAdmin', () => {
     it('should prevent an admin from deleting their own account', async () => {
-      await expect(
-        service.deleteAdmin('same-admin-id', 'same-admin-id'),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.deleteAdmin('same-admin-id', 'same-admin-id')).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
     it('should prevent deleting the last active super admin', async () => {
@@ -132,9 +132,9 @@ describe('AdminService', () => {
       } as any);
       adminRepository.countSuperAdmins.mockResolvedValue(1);
 
-      await expect(
-        service.deleteAdmin('super-admin-id', 'other-admin-id'),
-      ).rejects.toThrow('Cannot delete the last active Super Admin');
+      await expect(service.deleteAdmin('super-admin-id', 'other-admin-id')).rejects.toThrow(
+        'Cannot delete the last active Super Admin',
+      );
     });
 
     it('should delete admin and log to audit_log when conditions are met', async () => {
@@ -211,4 +211,3 @@ describe('AdminService', () => {
     });
   });
 });
-

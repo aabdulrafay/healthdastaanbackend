@@ -42,10 +42,12 @@ describe('PrismaService.withContext (Unit)', () => {
   it('sets all context variables with parameterized queries and returns result', async () => {
     const executedQueries: any[] = [];
     const mockTx = {
-      $executeRaw: jest.fn().mockImplementation((strings: TemplateStringsArray, ...values: any[]) => {
-        executedQueries.push({ strings: Array.from(strings), values });
-        return Promise.resolve(1);
-      }),
+      $executeRaw: jest
+        .fn()
+        .mockImplementation((strings: TemplateStringsArray, ...values: any[]) => {
+          executedQueries.push({ strings: Array.from(strings), values });
+          return Promise.resolve(1);
+        }),
     };
 
     jest.spyOn(prismaService, '$transaction').mockImplementation(async (callback: any) => {
@@ -80,10 +82,12 @@ describe('PrismaService.withContext (Unit)', () => {
     jest.spyOn(prismaService, '$transaction').mockImplementation(async (callback: any) => {
       const callQueries: any[] = [];
       const mockTx = {
-        $executeRaw: jest.fn().mockImplementation((strings: TemplateStringsArray, ...values: any[]) => {
-          callQueries.push({ strings: Array.from(strings), values });
-          return Promise.resolve(1);
-        }),
+        $executeRaw: jest
+          .fn()
+          .mockImplementation((strings: TemplateStringsArray, ...values: any[]) => {
+            callQueries.push({ strings: Array.from(strings), values });
+            return Promise.resolve(1);
+          }),
       };
       const res = await callback(mockTx);
       executedCalls.push(callQueries);

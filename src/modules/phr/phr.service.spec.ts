@@ -1,7 +1,9 @@
-import { NotFoundException, BadRequestException } from '@nestjs/common';
+import { NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PhrService } from './phr.service';
 import { PhrRepository } from './phr.repository';
 import { ConfigService } from '@nestjs/config';
+import { ConsentService } from '../consent/consent.service';
+import { ConsentRepository } from '../consent/consent.repository';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { DocumentType, IdentifierType } from '@prisma/client';
@@ -10,6 +12,8 @@ describe('PhrService', () => {
   let service: PhrService;
   let phrRepository: jest.Mocked<PhrRepository>;
   let configService: jest.Mocked<ConfigService>;
+  let consentService: jest.Mocked<ConsentService>;
+  let consentRepository: jest.Mocked<ConsentRepository>;
 
   const mockUser: AuthenticatedUser = {
     id: 'user-uuid-1',
@@ -72,7 +76,17 @@ describe('PhrService', () => {
       }),
     } as any;
 
-    service = new PhrService(phrRepository, configService);
+    consentService = {
+      hasActiveConsent: jest.fn().mockResolvedValue(true),
+      getAuthorizedPatientIds: jest.fn().mockResolvedValue([]),
+    } as any;
+
+    consentRepository = {
+      findPractitionerByUserId: jest.fn().mockResolvedValue({ id: 'practitioner-uuid-1' }),
+      findUserOrganizationMemberships: jest.fn().mockResolvedValue([]),
+    } as any;
+
+    service = new PhrService(phrRepository, configService, consentService, consentRepository);
   });
 
   describe('resolvePatientContext', () => {
@@ -330,6 +344,65 @@ describe('PhrService', () => {
           checksumSha256: expect.any(String),
         }),
         expect.anything(),
+      );
+    });
+  });
+
+  describe('Consent Verification & Clinical Access Gating', () => {
+    const practitionerUser: AuthenticatedUser = {
+      id: 'doctor-user-1',
+      roles: ['practitioner'],
+      status: 'active',
+      practitionerId: 'practitioner-uuid-1',
+    };
+
+    it('should allow practitioner to list patient encounters when active consent exists', async () => {
+      consentService.hasActiveConsent.mockResolvedValueOnce(true);
+      phrRepository.findEncounters.mockResolvedValueOnce({
+        items: [],
+        meta: { page: 1, limit: 20, total: 0, totalPages: 1 },
+      });
+
+      const result = await service.listEncounters(practitionerUser, {
+        patientId: 'patient-uuid-1',
+      });
+      expect(result).toBeDefined();
+      expect(consentService.hasActiveConsent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patientId: 'patient-uuid-1',
+          granteeId: 'practitioner-uuid-1',
+          actorUserId: 'doctor-user-1',
+        }),
+      );
+    });
+
+    it('should throw ForbiddenException if practitioner has no active consent', async () => {
+      consentService.hasActiveConsent.mockResolvedValueOnce(false);
+
+      await expect(
+        service.listEncounters(practitionerUser, { patientId: 'patient-uuid-1' }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should allow patient to access their own encounters without invoking consent check', async () => {
+      phrRepository.findEncounters.mockResolvedValueOnce({
+        items: [],
+        meta: { page: 1, limit: 20, total: 0, totalPages: 1 },
+      });
+
+      await service.listEncounters(mockUser, {});
+      expect(consentService.hasActiveConsent).not.toHaveBeenCalled();
+    });
+
+    it('should reject single encounter access if practitioner lacks active consent', async () => {
+      phrRepository.findEncounterById.mockResolvedValueOnce({
+        id: 'encounter-1',
+        patientId: 'patient-uuid-1',
+      } as any);
+      consentService.hasActiveConsent.mockResolvedValueOnce(false);
+
+      await expect(service.getEncounter(practitionerUser, 'encounter-1')).rejects.toThrow(
+        ForbiddenException,
       );
     });
   });

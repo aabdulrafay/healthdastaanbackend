@@ -8,11 +8,7 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
-import {
-  ConsentGranteeType,
-  ConsentDataType,
-  ConsentPurpose,
-} from '@prisma/client';
+import { ConsentGranteeType, ConsentDataType, ConsentPurpose } from '@prisma/client';
 
 export class GrantConsentDto {
   @ApiProperty({
@@ -82,4 +78,3 @@ export class GrantConsentDto {
   @MaxLength(500)
   notes?: string;
 }
-

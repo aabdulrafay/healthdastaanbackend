@@ -8,15 +8,9 @@ import { OrganizationsService } from './organizations.service';
 import { OrganizationsController } from './organizations.controller';
 
 @Module({
-  imports: [
-    DatabaseModule,
-    AuditModule,
-    FeatureFlagsModule,
-    forwardRef(() => AuthModule),
-  ],
+  imports: [DatabaseModule, AuditModule, FeatureFlagsModule, forwardRef(() => AuthModule)],
   controllers: [OrganizationsController],
   providers: [OrganizationsRepository, OrganizationsService],
   exports: [OrganizationsService, OrganizationsRepository],
 })
 export class OrganizationsModule {}
-

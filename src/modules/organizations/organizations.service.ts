@@ -180,7 +180,10 @@ export class OrganizationsService {
     const updated = await this.orgRepository.updateOrganizationStatus(id, targetStatus);
 
     // ADR-BE-002: Cascade Token Revocation & Kill-Switch on Suspension or Rejection
-    if (targetStatus === OrganizationStatus.suspended || targetStatus === OrganizationStatus.rejected) {
+    if (
+      targetStatus === OrganizationStatus.suspended ||
+      targetStatus === OrganizationStatus.rejected
+    ) {
       await this.orgRepository.revokeAllApiClientsForOrg(id);
       this.logger.warn(
         `[Organizations] Revoked active API clients for ${targetStatus} organization ${id}`,
@@ -379,7 +382,10 @@ export class OrganizationsService {
       throw new ForbiddenException('User does not belong to the specified organization');
     }
 
-    if (membership.staffRole !== OrgStaffRole.owner && membership.staffRole !== OrgStaffRole.admin) {
+    if (
+      membership.staffRole !== OrgStaffRole.owner &&
+      membership.staffRole !== OrgStaffRole.admin
+    ) {
       throw new ForbiddenException(
         `Insufficient privileges: requires organization 'owner' or 'admin' role (user has '${membership.staffRole}')`,
       );
@@ -402,4 +408,3 @@ export class OrganizationsService {
     return { code, codeHash };
   }
 }
-

@@ -44,7 +44,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     if (user.status === 'suspended' || user.status === 'locked' || user.status === 'blocked') {
       throw new UnauthorizedException(
-        user.blockedReason ? `Account is ${user.status}: ${user.blockedReason}` : `Account is ${user.status}`,
+        user.blockedReason
+          ? `Account is ${user.status}: ${user.blockedReason}`
+          : `Account is ${user.status}`,
       );
     }
 

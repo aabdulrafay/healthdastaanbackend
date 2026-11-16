@@ -11,6 +11,8 @@ export const DEFAULT_FEATURE_FLAGS = [
   { key: 'appointments.create', description: 'Appointment booking creation' },
   { key: 'phr.document_upload', description: 'Clinical document uploads' },
   { key: 'organizations.register', description: 'Healthcare organization registration' },
+  { key: 'consents.grant', description: 'Patient consent grant operations' },
+  { key: 'consents.withdraw', description: 'Patient consent withdrawal operations' },
 ];
 
 @Injectable()
@@ -93,7 +95,9 @@ export class FeatureFlagsService implements OnModuleInit {
     return flag.isEnabled;
   }
 
-  async getFlagDetails(flagKey: string): Promise<{ isEnabled: boolean; disabledReason: string | null }> {
+  async getFlagDetails(
+    flagKey: string,
+  ): Promise<{ isEnabled: boolean; disabledReason: string | null }> {
     if (this.cache.has(flagKey)) {
       return this.cache.get(flagKey)!;
     }
@@ -179,4 +183,3 @@ export class FeatureFlagsService implements OnModuleInit {
     return updated;
   }
 }
-
