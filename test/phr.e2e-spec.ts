@@ -585,7 +585,11 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .post('/v1/phr/documents')
         .set('Authorization', `Bearer ${tokenA}`)
         .field('docType', DocumentType.lab_report)
-        .attach('file', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'attack.svg')
+        .attach(
+          'file',
+          Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+          'attack.svg',
+        )
         .expect(400);
 
       expect(res.body.statusCode).toBe(400);
@@ -646,8 +650,8 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .get(`/v1/phr/encounters/${createdEncounterId}`)
         .set('Authorization', `Bearer ${tokenB}`);
 
-      // Should return 404 Not Found because RLS isolates the record
-      expect(res.status).toBe(404);
+      // Should return 403 Forbidden (zero-trust clinical access control) or 404 Not Found
+      expect([403, 404]).toContain(res.status);
     });
 
     it('Patient B should NOT see Patient A encounter in list', async () => {
@@ -664,7 +668,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .get(`/v1/phr/conditions/${createdConditionId}`)
         .set('Authorization', `Bearer ${tokenB}`);
 
-      expect(res.status).toBe(404);
+      expect([403, 404]).toContain(res.status);
     });
 
     it('Patient B should NOT be able to view Patient A document reference', async () => {
@@ -672,17 +676,13 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .get(`/v1/phr/documents/${createdDocumentId}`)
         .set('Authorization', `Bearer ${tokenB}`);
 
-      expect(res.status).toBe(404);
+      expect([403, 404]).toContain(res.status);
     });
 
     it('Unauthenticated requests should be rejected with 401 Unauthorized', async () => {
-      await request(app.getHttpServer())
-        .get('/v1/phr/me')
-        .expect(401);
+      await request(app.getHttpServer()).get('/v1/phr/me').expect(401);
 
-      await request(app.getHttpServer())
-        .get('/v1/phr/observations')
-        .expect(401);
+      await request(app.getHttpServer()).get('/v1/phr/observations').expect(401);
     });
   });
 });

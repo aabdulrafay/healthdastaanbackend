@@ -56,9 +56,7 @@ export class SsrfFilterService {
       if (err instanceof BadRequestException) {
         throw err;
       }
-      throw new BadRequestException(
-        `DNS resolution failed for host '${hostname}': ${err.message}`,
-      );
+      throw new BadRequestException(`DNS resolution failed for host '${hostname}': ${err.message}`);
     }
 
     return parsed.toString();
@@ -115,4 +113,3 @@ export class SsrfFilterService {
     return true;
   }
 }
-

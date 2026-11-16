@@ -595,5 +595,37 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
       expect(patientIds).toContain(patientAId);
     });
   });
-});
 
+  // ============================================================================
+  // 9. AUDIT LOG IMMUTABILITY ENFORCEMENT (Task 17 / Finding T-01)
+  // ============================================================================
+
+  describe('Audit Log Immutability (Database Trigger & RLS)', () => {
+    it('should reject UPDATE operations on audit_log table via database trigger/RLS', async () => {
+      const logEntry = await prisma.auditLog.findFirst({
+        where: { patientId: patientAId },
+      });
+      expect(logEntry).toBeDefined();
+
+      await expect(
+        prisma.auditLog.update({
+          where: { id: logEntry!.id },
+          data: { actionCode: 'tampered.code' },
+        }),
+      ).rejects.toThrow(/permission denied|append-only|42501/i);
+    });
+
+    it('should reject DELETE operations on audit_log table via database trigger/RLS', async () => {
+      const logEntry = await prisma.auditLog.findFirst({
+        where: { patientId: patientAId },
+      });
+      expect(logEntry).toBeDefined();
+
+      await expect(
+        prisma.auditLog.delete({
+          where: { id: logEntry!.id },
+        }),
+      ).rejects.toThrow(/permission denied|append-only|42501/i);
+    });
+  });
+});

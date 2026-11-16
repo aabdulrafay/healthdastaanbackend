@@ -4,28 +4,40 @@ import { Transform } from 'class-transformer';
 import { IdentifierType } from '@prisma/client';
 
 export class CreateIdentifierDto {
-  @ApiProperty({ enum: IdentifierType, example: IdentifierType.passport, description: 'Type of patient identity credential' })
+  @ApiProperty({
+    enum: IdentifierType,
+    example: IdentifierType.passport,
+    description: 'Type of patient identity credential',
+  })
   @IsNotEmpty()
   @IsEnum(IdentifierType)
   idType: IdentifierType;
 
-  @ApiProperty({ example: 'https://healthdastaan.com/identifiers/passport', description: 'URI namespace or naming authority of the identifier system' })
+  @ApiProperty({
+    example: 'https://healthdastaan.com/identifiers/passport',
+    description: 'URI namespace or naming authority of the identifier system',
+  })
   @IsNotEmpty()
   @IsString()
   @MaxLength(255)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   system: string;
 
-  @ApiProperty({ example: 'AB1234567', description: 'Identifier value or token (CNIC will be HMAC hashed if provided raw)' })
+  @ApiProperty({
+    example: 'AB1234567',
+    description: 'Identifier value or token (CNIC will be HMAC hashed if provided raw)',
+  })
   @IsNotEmpty()
   @IsString()
   @MaxLength(255)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   value: string;
 
-  @ApiPropertyOptional({ example: '00000000-0000-4000-8000-000000000001', description: 'Issuing organization UUID if hospital-scoped' })
+  @ApiPropertyOptional({
+    example: '00000000-0000-4000-8000-000000000001',
+    description: 'Issuing organization UUID if hospital-scoped',
+  })
   @IsOptional()
   @IsUUID('4')
   organizationId?: string;
 }
-

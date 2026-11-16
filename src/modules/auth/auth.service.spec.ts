@@ -97,7 +97,9 @@ describe('AuthService', () => {
       findActiveVerificationCode: jest.fn(),
       incrementVerificationCodeAttempts: jest.fn(),
       consumeVerificationCode: jest.fn(),
-      findOrCreateSystemOrganization: jest.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
+      findOrCreateSystemOrganization: jest
+        .fn()
+        .mockResolvedValue('00000000-0000-4000-8000-000000000001'),
       saveDeviceToken: jest.fn(),
     };
 

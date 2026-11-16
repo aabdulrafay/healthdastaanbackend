@@ -61,8 +61,7 @@ export class AdminService {
     }
 
     const previousStatus = user.status;
-    const isBlockingOrSuspending =
-      dto.status === 'blocked' || dto.status === 'suspended';
+    const isBlockingOrSuspending = dto.status === 'blocked' || dto.status === 'suspended';
 
     const updateData: {
       status: UserStatus;
@@ -78,10 +77,7 @@ export class AdminService {
       blockedBy: isBlockingOrSuspending ? adminUserId : null,
     };
 
-    const updatedUser = await this.adminRepository.updateUserStatus(
-      userId,
-      updateData,
-    );
+    const updatedUser = await this.adminRepository.updateUserStatus(userId, updateData);
 
     let revokedTokensCount = 0;
     if (isBlockingOrSuspending) {
@@ -221,22 +217,14 @@ export class AdminService {
     return this.sanitizeUser(createdAdmin);
   }
 
-  async updateAdmin(
-    adminId: string,
-    dto: UpdateAdminDto,
-    adminUserId: string,
-    ipAddress?: string,
-  ) {
+  async updateAdmin(adminId: string, dto: UpdateAdminDto, adminUserId: string, ipAddress?: string) {
     const adminUser = await this.adminRepository.findUserById(adminId);
     if (!adminUser || (!adminUser.adminProfile && adminUser.role !== 'admin')) {
       throw new NotFoundException(`Admin with ID '${adminId}' not found`);
     }
 
     // Safety check: Cannot demote the last active super admin
-    if (
-      dto.isSuperAdmin === false ||
-      (dto.roles && !dto.roles.includes(AdminRole.super_admin))
-    ) {
+    if (dto.isSuperAdmin === false || (dto.roles && !dto.roles.includes(AdminRole.super_admin))) {
       if (adminUser.adminProfile?.isSuperAdmin) {
         const activeSuperAdminCount = await this.adminRepository.countSuperAdmins();
         if (activeSuperAdminCount <= 1) {
@@ -258,10 +246,7 @@ export class AdminService {
       profileData.department = dto.department;
     }
 
-    const updatedProfile = await this.adminRepository.updateAdminProfile(
-      adminId,
-      profileData,
-    );
+    const updatedProfile = await this.adminRepository.updateAdminProfile(adminId, profileData);
 
     await this.auditService.log({
       actorUserId: adminUserId,
@@ -293,9 +278,7 @@ export class AdminService {
     if (adminUser.adminProfile?.isSuperAdmin) {
       const activeSuperAdminCount = await this.adminRepository.countSuperAdmins();
       if (activeSuperAdminCount <= 1) {
-        throw new BadRequestException(
-          'Cannot delete the last active Super Admin of the system',
-        );
+        throw new BadRequestException('Cannot delete the last active Super Admin of the system');
       }
     }
 
@@ -379,4 +362,3 @@ export class AdminService {
     };
   }
 }
-

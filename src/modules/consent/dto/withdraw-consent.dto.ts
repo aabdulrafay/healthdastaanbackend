@@ -12,4 +12,3 @@ export class WithdrawConsentDto {
   @MaxLength(500)
   withdrawnReason?: string;
 }
-

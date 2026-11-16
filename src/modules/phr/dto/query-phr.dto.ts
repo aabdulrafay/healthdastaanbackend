@@ -1,5 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsInt, Min, Max, IsEnum, IsString, IsDateString } from 'class-validator';
+import {
+  IsOptional,
+  IsInt,
+  Min,
+  Max,
+  IsEnum,
+  IsString,
+  IsDateString,
+  IsUUID,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   EncounterStatus,
@@ -26,6 +35,15 @@ export class BasePaginationQueryDto {
   @Min(1)
   @Max(100)
   limit?: number = 20;
+
+  @ApiPropertyOptional({
+    example: '550e8400-e29b-41d4-a716-446655440000',
+    description:
+      'Target patient UUID (required when practitioners/organizations access patient records)',
+  })
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
 }
 
 export class QueryEncountersDto extends BasePaginationQueryDto {
@@ -34,12 +52,18 @@ export class QueryEncountersDto extends BasePaginationQueryDto {
   @IsEnum(EncounterStatus)
   status?: EncounterStatus;
 
-  @ApiPropertyOptional({ example: '2026-01-01T00:00:00.000Z', description: 'Period start floor (ISO 8601)' })
+  @ApiPropertyOptional({
+    example: '2026-01-01T00:00:00.000Z',
+    description: 'Period start floor (ISO 8601)',
+  })
   @IsOptional()
   @IsDateString()
   from?: string;
 
-  @ApiPropertyOptional({ example: '2026-12-31T23:59:59.000Z', description: 'Period start ceiling (ISO 8601)' })
+  @ApiPropertyOptional({
+    example: '2026-12-31T23:59:59.000Z',
+    description: 'Period start ceiling (ISO 8601)',
+  })
   @IsOptional()
   @IsDateString()
   to?: string;
@@ -56,12 +80,18 @@ export class QueryObservationsDto extends BasePaginationQueryDto {
   @IsString()
   code?: string;
 
-  @ApiPropertyOptional({ example: '2026-01-01T00:00:00.000Z', description: 'Effective time floor (ISO 8601)' })
+  @ApiPropertyOptional({
+    example: '2026-01-01T00:00:00.000Z',
+    description: 'Effective time floor (ISO 8601)',
+  })
   @IsOptional()
   @IsDateString()
   from?: string;
 
-  @ApiPropertyOptional({ example: '2026-12-31T23:59:59.000Z', description: 'Effective time ceiling (ISO 8601)' })
+  @ApiPropertyOptional({
+    example: '2026-12-31T23:59:59.000Z',
+    description: 'Effective time ceiling (ISO 8601)',
+  })
   @IsOptional()
   @IsDateString()
   to?: string;
@@ -75,21 +105,30 @@ export class QueryConditionsDto extends BasePaginationQueryDto {
 }
 
 export class QueryMedicationRequestsDto extends BasePaginationQueryDto {
-  @ApiPropertyOptional({ enum: MedicationRequestStatus, description: 'Filter by prescription status' })
+  @ApiPropertyOptional({
+    enum: MedicationRequestStatus,
+    description: 'Filter by prescription status',
+  })
   @IsOptional()
   @IsEnum(MedicationRequestStatus)
   status?: MedicationRequestStatus;
 }
 
 export class QueryMedicationStatementsDto extends BasePaginationQueryDto {
-  @ApiPropertyOptional({ enum: MedicationStatementStatus, description: 'Filter by adherence status' })
+  @ApiPropertyOptional({
+    enum: MedicationStatementStatus,
+    description: 'Filter by adherence status',
+  })
   @IsOptional()
   @IsEnum(MedicationStatementStatus)
   status?: MedicationStatementStatus;
 }
 
 export class QueryAllergiesDto extends BasePaginationQueryDto {
-  @ApiPropertyOptional({ enum: AllergyClinicalStatus, description: 'Filter by allergy clinical status' })
+  @ApiPropertyOptional({
+    enum: AllergyClinicalStatus,
+    description: 'Filter by allergy clinical status',
+  })
   @IsOptional()
   @IsEnum(AllergyClinicalStatus)
   clinicalStatus?: AllergyClinicalStatus;
@@ -106,4 +145,3 @@ export class QueryDocumentsDto extends BasePaginationQueryDto {
   @IsEnum(DocumentStatus)
   status?: DocumentStatus;
 }
-
