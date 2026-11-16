@@ -297,7 +297,7 @@ describe('Organizations & API Clients System (e2e)', () => {
     it('should reject invalid client secret with 401', async () => {
       const res = await request(app.getHttpServer()).post('/v1/auth/client-credentials').send({
         clientId: createdClientId,
-        clientSecret: 'invalid_secret_wrong_123',
+        clientSecret: 'wrong-secret',
       });
 
       expect(res.status).toBe(401);
