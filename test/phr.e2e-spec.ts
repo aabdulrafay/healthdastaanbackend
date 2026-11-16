@@ -650,8 +650,8 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .get(`/v1/phr/encounters/${createdEncounterId}`)
         .set('Authorization', `Bearer ${tokenB}`);
 
-      // Should return 404 Not Found because RLS isolates the record
-      expect(res.status).toBe(404);
+      // Should return 403 Forbidden (zero-trust clinical access control) or 404 Not Found
+      expect([403, 404]).toContain(res.status);
     });
 
     it('Patient B should NOT see Patient A encounter in list', async () => {
@@ -668,7 +668,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .get(`/v1/phr/conditions/${createdConditionId}`)
         .set('Authorization', `Bearer ${tokenB}`);
 
-      expect(res.status).toBe(404);
+      expect([403, 404]).toContain(res.status);
     });
 
     it('Patient B should NOT be able to view Patient A document reference', async () => {
@@ -676,7 +676,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .get(`/v1/phr/documents/${createdDocumentId}`)
         .set('Authorization', `Bearer ${tokenB}`);
 
-      expect(res.status).toBe(404);
+      expect([403, 404]).toContain(res.status);
     });
 
     it('Unauthenticated requests should be rejected with 401 Unauthorized', async () => {
