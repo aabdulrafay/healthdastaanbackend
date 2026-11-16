@@ -1,13 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsOptional,
-  IsString,
-  IsISO8601,
-  IsInt,
-  Min,
-  Max,
-} from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsISO8601, IsInt, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AuditOutcome } from '@prisma/client';
 
@@ -69,4 +61,3 @@ export class QueryAccessLogDto {
   @Max(100)
   limit?: number = 20;
 }
-

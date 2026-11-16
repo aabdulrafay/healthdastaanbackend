@@ -1,5 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ConflictException, NotFoundException, BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
@@ -189,7 +195,11 @@ describe('OrganizationsService', () => {
       repo.findOrganizationById.mockResolvedValue(null);
 
       await expect(
-        service.updateOrganizationStatus('non-existent-id', { status: 'verified', reason: 'Administrative review' }, 'admin-1'),
+        service.updateOrganizationStatus(
+          'non-existent-id',
+          { status: 'verified', reason: 'Administrative review' },
+          'admin-1',
+        ),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -322,4 +332,3 @@ describe('OrganizationsService', () => {
     });
   });
 });
-

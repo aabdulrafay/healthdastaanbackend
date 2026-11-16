@@ -21,7 +21,9 @@ export class UpdateUserStatusDto {
     example: 'Violation of Terms of Service (spamming requests)',
     description: 'Mandatory reason when status is suspended or blocked',
   })
-  @ValidateIf((o) => o.status === TargetUserStatus.blocked || o.status === TargetUserStatus.suspended)
+  @ValidateIf(
+    (o) => o.status === TargetUserStatus.blocked || o.status === TargetUserStatus.suspended,
+  )
   @IsNotEmpty({ message: 'A reason is required when suspending or blocking a user account' })
   @IsString()
   @MinLength(5, { message: 'Reason must be at least 5 characters long' })

@@ -1,9 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, IsOptional, IsEnum, IsUUID, IsDateString, MaxLength } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsString,
+  IsOptional,
+  IsEnum,
+  IsUUID,
+  IsDateString,
+  MaxLength,
+} from 'class-validator';
 import { AllergyClinicalStatus, AllergySeverity } from '@prisma/client';
 
 export class CreateAllergyDto {
-  @ApiPropertyOptional({ example: '00000000-0000-4000-8000-000000000001', description: 'Healthcare organization UUID' })
+  @ApiPropertyOptional({
+    example: '00000000-0000-4000-8000-000000000001',
+    description: 'Healthcare organization UUID',
+  })
   @IsOptional()
   @IsUUID('4')
   organizationId?: string;
@@ -20,25 +31,38 @@ export class CreateAllergyDto {
   @MaxLength(255)
   substanceDisplay: string;
 
-  @ApiPropertyOptional({ example: 'Generalized urticaria, mild facial angioedema', description: 'Observed adverse reaction manifest' })
+  @ApiPropertyOptional({
+    example: 'Generalized urticaria, mild facial angioedema',
+    description: 'Observed adverse reaction manifest',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(500)
   reaction?: string;
 
-  @ApiPropertyOptional({ enum: AllergySeverity, example: AllergySeverity.moderate, description: 'Clinical severity level' })
+  @ApiPropertyOptional({
+    enum: AllergySeverity,
+    example: AllergySeverity.moderate,
+    description: 'Clinical severity level',
+  })
   @IsOptional()
   @IsEnum(AllergySeverity)
   severity?: AllergySeverity;
 
-  @ApiPropertyOptional({ enum: AllergyClinicalStatus, example: AllergyClinicalStatus.active, description: 'Clinical status of the allergy' })
+  @ApiPropertyOptional({
+    enum: AllergyClinicalStatus,
+    example: AllergyClinicalStatus.active,
+    description: 'Clinical status of the allergy',
+  })
   @IsOptional()
   @IsEnum(AllergyClinicalStatus)
   clinicalStatus?: AllergyClinicalStatus;
 
-  @ApiPropertyOptional({ example: '2026-11-10T10:00:00.000Z', description: 'Date/time when the adverse reaction was recorded' })
+  @ApiPropertyOptional({
+    example: '2026-11-10T10:00:00.000Z',
+    description: 'Date/time when the adverse reaction was recorded',
+  })
   @IsOptional()
   @IsDateString()
   recordedDate?: string;
 }
-

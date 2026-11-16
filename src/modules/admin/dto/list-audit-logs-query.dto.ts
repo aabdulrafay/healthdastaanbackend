@@ -18,7 +18,10 @@ export class ListAuditLogsQueryDto {
   @Max(100, { message: 'limit cannot exceed 100' })
   limit?: number = 20;
 
-  @ApiPropertyOptional({ example: '11111111-1111-4111-8111-111111111111', description: 'Filter by actor user ID' })
+  @ApiPropertyOptional({
+    example: '11111111-1111-4111-8111-111111111111',
+    description: 'Filter by actor user ID',
+  })
   @IsOptional()
   @IsUUID(4, { message: 'actorUserId must be a valid UUID' })
   actorUserId?: string;

@@ -28,6 +28,8 @@ import { PhrService } from './phr.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ClinicalFileUploadInterceptor } from './upload.interceptor';
+import { envelope } from 'src/common/utils/envelope.util';
+
 import {
   UpdatePatientProfileDto,
   CreateIdentifierDto,
@@ -62,28 +64,7 @@ export class PhrController {
   constructor(private readonly phrService: PhrService) {}
 
   private envelope<T>(data: T, req: Request) {
-    const isPaginated = data && typeof data === 'object' && 'items' in data && 'meta' in data;
-    const requestId =
-      (req as any)?.requestId ||
-      (req?.headers?.['x-request-id'] as string) ||
-      (req as any)?.id ||
-      'unknown';
-
-    if (isPaginated) {
-      const p = data as any;
-      return {
-        success: true,
-        data: p.items,
-        meta: p.meta,
-        requestId,
-      };
-    }
-
-    return {
-      success: true,
-      data,
-      requestId,
-    };
+    return envelope(data, req);
   }
 
   // ============================================================================
@@ -91,9 +72,14 @@ export class PhrController {
   // ============================================================================
 
   @Get('me')
-  @ApiOperation({ summary: 'Get current authenticated patient demographic profile and identifiers' })
+  @ApiOperation({
+    summary: 'Get current authenticated patient demographic profile and identifiers',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Patient demographic profile returned' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Patient profile not found for this user account' })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Patient profile not found for this user account',
+  })
   async getProfile(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     const data = await this.phrService.getProfile(user);
     return this.envelope(data, req);
@@ -150,7 +136,9 @@ export class PhrController {
   }
 
   @Get('encounters')
-  @ApiOperation({ summary: 'List encounters for the authenticated patient (paginated, date & status filtered)' })
+  @ApiOperation({
+    summary: 'List encounters for the authenticated patient (paginated, date & status filtered)',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of encounters' })
   async listEncounters(
     @CurrentUser() user: AuthenticatedUser,
@@ -162,7 +150,9 @@ export class PhrController {
   }
 
   @Get('encounters/:id')
-  @ApiOperation({ summary: 'Get single encounter dossier with linked vitals, conditions, and documents' })
+  @ApiOperation({
+    summary: 'Get single encounter dossier with linked vitals, conditions, and documents',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Encounter details returned' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Encounter not found or unauthorized' })
   async getEncounter(
@@ -205,7 +195,9 @@ export class PhrController {
   }
 
   @Get('observations')
-  @ApiOperation({ summary: 'List observations (vitals/labs) with LOINC code, category, and date range filters' })
+  @ApiOperation({
+    summary: 'List observations (vitals/labs) with LOINC code, category, and date range filters',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of active observations' })
   async listObservations(
     @CurrentUser() user: AuthenticatedUser,
@@ -285,7 +277,9 @@ export class PhrController {
   }
 
   @Patch('conditions/:id')
-  @ApiOperation({ summary: 'Update clinical status, abatement date, or verification of a condition' })
+  @ApiOperation({
+    summary: 'Update clinical status, abatement date, or verification of a condition',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Condition updated' })
   async updateCondition(
     @CurrentUser() user: AuthenticatedUser,
@@ -480,16 +474,29 @@ export class PhrController {
       type: 'object',
       required: ['file', 'docType'],
       properties: {
-        file: { type: 'string', format: 'binary', description: 'Document file (PDF, JPEG, PNG <= 5MB)' },
-        docType: { type: 'string', enum: ['lab_report', 'prescription', 'imaging', 'discharge_summary', 'other'] },
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Document file (PDF, JPEG, PNG <= 5MB)',
+        },
+        docType: {
+          type: 'string',
+          enum: ['lab_report', 'prescription', 'imaging', 'discharge_summary', 'other'],
+        },
         description: { type: 'string', example: 'CBC Blood Test Report' },
         encounterId: { type: 'string', format: 'uuid' },
         organizationId: { type: 'string', format: 'uuid' },
       },
     },
   })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Document uploaded and reference created' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid file signature or MIME type' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Document uploaded and reference created',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid file signature or MIME type',
+  })
   async uploadDocument(
     @CurrentUser() user: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File,
@@ -501,7 +508,9 @@ export class PhrController {
   }
 
   @Get('documents')
-  @ApiOperation({ summary: 'List clinical document references (lab reports, prescriptions, imaging)' })
+  @ApiOperation({
+    summary: 'List clinical document references (lab reports, prescriptions, imaging)',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of document references' })
   async listDocuments(
     @CurrentUser() user: AuthenticatedUser,
@@ -513,7 +522,9 @@ export class PhrController {
   }
 
   @Get('documents/:id')
-  @ApiOperation({ summary: 'Get metadata and download information for a specific document reference' })
+  @ApiOperation({
+    summary: 'Get metadata and download information for a specific document reference',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Document reference dossier' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Document reference not found' })
   async getDocument(
@@ -526,7 +537,9 @@ export class PhrController {
   }
 
   @Patch('documents/:id')
-  @ApiOperation({ summary: 'Update document description or lifecycle status (e.g. mark superseded)' })
+  @ApiOperation({
+    summary: 'Update document description or lifecycle status (e.g. mark superseded)',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Document reference updated' })
   async updateDocument(
     @CurrentUser() user: AuthenticatedUser,

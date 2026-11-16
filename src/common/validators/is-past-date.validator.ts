@@ -1,17 +1,10 @@
-import {
-  registerDecorator,
-  ValidationOptions,
-  ValidationArguments,
-} from 'class-validator';
+import { registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
 
 /**
  * Validates that a string is a valid ISO date in the past (e.g., date of birth)
  * and optionally not older than maxYears (default: 125 years).
  */
-export function IsPastDate(
-  maxYears: number = 125,
-  validationOptions?: ValidationOptions,
-) {
+export function IsPastDate(maxYears: number = 125, validationOptions?: ValidationOptions) {
   return function (object: object, propertyName: string) {
     registerDecorator({
       name: 'isPastDate',
@@ -46,4 +39,3 @@ export function IsPastDate(
     });
   };
 }
-

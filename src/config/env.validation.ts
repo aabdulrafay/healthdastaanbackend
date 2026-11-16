@@ -35,9 +35,7 @@ export const envSchema = z.object({
   S3_BUCKET_NAME: z.string().default('healthdastaan-docs'),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
-  S3_USE_SSL: z
-    .preprocess((val) => val === true || val === 'true', z.boolean())
-    .default(true),
+  S3_USE_SSL: z.preprocess((val) => val === true || val === 'true', z.boolean()).default(true),
 
   MINIO_ENDPOINT: z.string().optional().default('localhost'),
   MINIO_PORT: z.coerce.number().optional().default(9000),

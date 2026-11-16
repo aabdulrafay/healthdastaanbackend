@@ -585,7 +585,11 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .post('/v1/phr/documents')
         .set('Authorization', `Bearer ${tokenA}`)
         .field('docType', DocumentType.lab_report)
-        .attach('file', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'attack.svg')
+        .attach(
+          'file',
+          Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+          'attack.svg',
+        )
         .expect(400);
 
       expect(res.body.statusCode).toBe(400);
@@ -676,13 +680,9 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
     });
 
     it('Unauthenticated requests should be rejected with 401 Unauthorized', async () => {
-      await request(app.getHttpServer())
-        .get('/v1/phr/me')
-        .expect(401);
+      await request(app.getHttpServer()).get('/v1/phr/me').expect(401);
 
-      await request(app.getHttpServer())
-        .get('/v1/phr/observations')
-        .expect(401);
+      await request(app.getHttpServer()).get('/v1/phr/observations').expect(401);
     });
   });
 });

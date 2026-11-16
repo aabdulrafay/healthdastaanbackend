@@ -12,11 +12,7 @@ import {
   Equals,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsStrongPassword,
-  RequireAtLeastOne,
-  IsPastDate,
-} from 'src/common/validators';
+import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from 'src/common/validators';
 
 export enum PractitionerCategoryDto {
   psychiatrist = 'psychiatrist',
@@ -128,7 +124,11 @@ export class RegisterPractitionerDto {
   @IsString()
   registrationAuthority?: string;
 
-  @ApiPropertyOptional({ example: 'PK', default: 'PK', description: 'Country of license registration' })
+  @ApiPropertyOptional({
+    example: 'PK',
+    default: 'PK',
+    description: 'Country of license registration',
+  })
   @IsOptional()
   @IsString()
   @Length(2, 2, { message: 'registrationCountry must be a 2-letter ISO country code' })
@@ -148,7 +148,9 @@ export class RegisterPractitionerDto {
     description: 'Practitioner specialty category',
   })
   @IsNotEmpty({ message: 'category is required' })
-  @IsEnum(PractitionerCategoryDto, { message: 'Please select a valid practitioner specialty category' })
+  @IsEnum(PractitionerCategoryDto, {
+    message: 'Please select a valid practitioner specialty category',
+  })
   category: PractitionerCategoryDto;
 
   @ApiPropertyOptional({ example: 'MBBS, FCPS (Psychiatry)' })

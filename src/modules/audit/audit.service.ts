@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PrismaService } from 'src/database/prisma.service';
-import { ActorType, AuditOutcome } from '@prisma/client';
+import { AuditRepository } from './audit.repository';
+import { ActorType, AuditOutcome, Prisma } from '@prisma/client';
+
+export const DEFAULT_PAGE_SIZE = 20;
+export const MAX_PAGE_SIZE = 100;
 
 export interface CreateAuditLogParams {
   actorType?: ActorType;
@@ -15,40 +18,57 @@ export interface CreateAuditLogParams {
   ipAddress?: string | null;
   userAgent?: string | null;
   requestId?: string | null;
-  metadata?: any;
+  metadata?: Prisma.InputJsonValue | Record<string, any>;
+  critical?: boolean;
 }
 
 @Injectable()
 export class AuditService {
   private readonly logger = new Logger(AuditService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly auditRepository: AuditRepository) {}
 
+  private mapCreateInput(params: CreateAuditLogParams): Prisma.AuditLogUncheckedCreateInput {
+    return {
+      actorType:
+        params.actorType || (params.actorApiClientId ? ActorType.api_client : ActorType.user),
+      actorUserId: params.actorUserId || null,
+      actorApiClientId: params.actorApiClientId || null,
+      patientId: params.patientId || null,
+      organizationId: params.organizationId || null,
+      actionCode: params.actionCode,
+      resourceType: params.resourceType || null,
+      resourceId: params.resourceId || null,
+      outcome: params.outcome || AuditOutcome.success,
+      ipAddress: params.ipAddress || null,
+      userAgent: params.userAgent || null,
+      requestId: params.requestId || null,
+      metadata: (params.metadata as Prisma.InputJsonValue) || undefined,
+    };
+  }
+
+  /**
+   * Records an audit log entry.
+   * If critical=true (default for security/consent mutations), errors propagate to fail-closed.
+   */
   async log(params: CreateAuditLogParams) {
     try {
-      return await this.prisma.auditLog.create({
-        data: {
-          actorType:
-            params.actorType ||
-            (params.actorApiClientId ? ActorType.api_client : ActorType.user),
-          actorUserId: params.actorUserId || null,
-          actorApiClientId: params.actorApiClientId || null,
-          patientId: params.patientId || null,
-          organizationId: params.organizationId || null,
-          actionCode: params.actionCode,
-          resourceType: params.resourceType || null,
-          resourceId: params.resourceId || null,
-          outcome: params.outcome || AuditOutcome.success,
-          ipAddress: params.ipAddress || null,
-          userAgent: params.userAgent || null,
-          requestId: params.requestId || null,
-          metadata: params.metadata || undefined,
-        },
-      });
+      return await this.auditRepository.create(this.mapCreateInput(params));
     } catch (err) {
       this.logger.error(`Failed to record audit log for action ${params.actionCode}: ${err}`);
+      if (params.critical) {
+        throw err;
+      }
       return null;
     }
+  }
+
+  /**
+   * Records an audit log entry within an existing Prisma transaction.
+   * Guarantees atomic transactionality with parent resource mutation.
+   */
+  async logInTransaction(tx: Prisma.TransactionClient, params: CreateAuditLogParams) {
+    return this.auditRepository.createInTransaction(tx, this.mapCreateInput(params));
   }
 
   async findAuditLogs(filters: {
@@ -62,12 +82,13 @@ export class AuditService {
     limit?: number;
   }) {
     const page = Math.max(1, filters.page || 1);
-    const limit = Math.min(100, Math.max(1, filters.limit || 20));
+    const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, filters.limit || DEFAULT_PAGE_SIZE));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: Prisma.AuditLogWhereInput = {};
     if (filters.actorUserId) where.actorUserId = filters.actorUserId;
-    if (filters.actionCode) where.actionCode = { contains: filters.actionCode, mode: 'insensitive' };
+    if (filters.actionCode)
+      where.actionCode = { contains: filters.actionCode, mode: 'insensitive' };
     if (filters.resourceType) where.resourceType = filters.resourceType;
     if (filters.resourceId) where.resourceId = filters.resourceId;
     if (filters.startDate || filters.endDate) {
@@ -77,8 +98,8 @@ export class AuditService {
     }
 
     const [total, items] = await Promise.all([
-      this.prisma.auditLog.count({ where }),
-      this.prisma.auditLog.findMany({
+      this.auditRepository.count(where),
+      this.auditRepository.findMany({
         where,
         orderBy: { recordedAt: 'desc' },
         skip,
@@ -107,4 +128,3 @@ export class AuditService {
     };
   }
 }
-

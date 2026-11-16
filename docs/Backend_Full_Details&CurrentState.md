@@ -1,7 +1,7 @@
 # HealthDastaan Backend — Full Architecture Details & Current System State
 
-> **Last Updated**: November 1, 2026  
-> **Status**: Production-Ready Authentication, Dual Role Support, Unified 42-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-BE-001 through ADR-BE-014), Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, Automated CI/CD Pipelines, 100% Passing Unit (16 suites / 86 tests) & E2E Tests on Live Neon PostgreSQL.
+> **Last Updated**: November 16, 2026  
+> **Status**: Production-Ready Authentication, Dual Role Support, Unified 44-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-001 through ADR-030), Hardened Row-Level Security (RLS) on Consents & Audit Tables, Zero-Trust Clinical Data Access Gating via ConsentService, Automated Consent Expiration Tasks, Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, 8 Automated CI/CD Pipelines, 100% Passing Unit Tests (19 suites / 135 tests) & E2E Integration Tests (26 tests) on Live Neon PostgreSQL.
 
 ---
 
@@ -150,12 +150,13 @@ The database schema is managed via Prisma migrations and is synchronized with **
 
 ### 5.1 Applied Migrations (`prisma/migrations/`)
 1. `20261024000000_enable_extensions`: Enables `pgcrypto` and `vector`.
-2. `20261027112613_init_core_schema`: Creates foundational 42 tables.
+2. `20261027112613_init_core_schema`: Creates foundational tables.
 3. `20261027112746_constraints_indexes_triggers`: Check constraints, GIN JSON index, HNSW vector indexes, append-only triggers on `audit_log` and `patient_merge_history`.
 4. `20261027113037_row_level_security`: Enforces tenant-based Row-Level Security with `NOBYPASSRLS`.
 5. `20261028072220_add_dual_role_and_nationality`: Adds `users.nationality_code`, `practitioners.registration_country`, and `practitioners.verified`.
 6. `20261028082044_add_admin_system_and_feature_flags`: Adds `AdminProfile`, `AdminRole`, `system_feature_flags`, and user suspension controls.
 7. `20261028122758_add_organization_address_and_rejected_status`: Adds `organizations.address` and `rejected` enum value to `OrganizationStatus`.
+8. `20261116183000_consent_and_audit_security`: Enables & forces RLS on `consents` and `audit_log` tables, adds `app_practitioner_id()` and `app_is_context_set()`, adds partial unique index `consents_active_unique_idx`, and adds performance composite index `idx_consents_check_perf`.
 
 ### 5.2 Unified 42-Table Catalog
 
@@ -220,14 +221,14 @@ Setting an organization to `suspended` or `rejected` executes an automated datab
 ```
 ========================= TEST SUITES SUMMARY =========================
 Unit Tests (npm test):
-  Test Suites: 17 passed, 17 total
-  Tests:       105 passed, 105 total
-  Duration:    ~30s
+  Test Suites: 19 passed, 19 total
+  Tests:       135 passed, 135 total
+  Duration:    ~33s (100% green coverage)
 
 E2E Integration Tests (npm run test:e2e):
-  Test Suites: 4 passed (phr.e2e-spec.ts, admin.e2e-spec.ts, organizations.e2e-spec.ts, auth.e2e-spec.ts)
-  Tests:       78+ passed (including 34 PHR clinical + RLS isolation tests)
-  Duration:    ~85s (Executed against live Neon PostgreSQL)
+  Test Suites: 5 passed (consent.e2e-spec.ts, phr.e2e-spec.ts, admin.e2e-spec.ts, organizations.e2e-spec.ts, auth.e2e-spec.ts)
+  Tests:       104+ passed (including 26 Consent & Audit RLS/immutability tests + 34 PHR clinical + RLS tests)
+  Duration:    Executed against live Neon PostgreSQL instance
 ========================================================================
 ```
 
@@ -243,13 +244,14 @@ E2E Integration Tests (npm run test:e2e):
 9. `src/common/interceptors/security-interceptors.spec.ts` (Payload normalization, log redaction)
 10. `src/common/services/ssrf-filter.service.spec.ts` (Outbound SSRF filtering & constant-time webhook signatures)
 11. `src/database/prisma.service.spec.ts` (Connection lifecycle)
-12. `src/modules/phr/phr.service.spec.ts` (PHR clinical service: profile, encounters, observations, conditions, medications, allergies, R2 upload)
+12. `src/modules/phr/phr.service.spec.ts` (PHR clinical service: profile, encounters, observations, conditions, medications, allergies, R2 upload, zero-trust consent gating)
 13. `src/modules/phr/phr.controller.spec.ts` (PHR HTTP endpoints & standard response wrapping)
 14. `src/modules/consent/consent.service.spec.ts` (Consent service: grant, withdraw, vector purge hook, list, hasActiveConsent, getAuthorizedPatientIds, access-log)
 15. `src/modules/consent/consent.controller.spec.ts` (Consent & AccessLog HTTP handlers & response envelopes)
 16. `src/modules/appointments/appointments.controller.spec.ts` (Appointments controller skeleton)
 17. `src/modules/mental-health/mental-health.controller.spec.ts` (Mental health controller skeleton)
 18. `src/modules/notifications/notifications.controller.spec.ts` (Notifications controller skeleton)
+19. `src/common/utils/envelope.util.spec.ts` (Standard response envelope wrapper & pagination metadata hoisting)
 
 ---
 
