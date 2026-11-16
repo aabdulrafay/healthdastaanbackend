@@ -15,7 +15,10 @@ export class LoginDto {
   @MinLength(8, { message: 'Password must be at least 8 characters long' })
   password: string;
 
-  @ApiPropertyOptional({ example: 'fcm_device_token_abc', description: 'FCM push notification token' })
+  @ApiPropertyOptional({
+    example: 'fcm_device_token_abc',
+    description: 'FCM push notification token',
+  })
   @IsOptional()
   @IsString()
   deviceToken?: string;

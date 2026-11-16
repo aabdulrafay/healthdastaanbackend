@@ -1,10 +1,5 @@
 import { GlobalExceptionFilter } from './global-exception.filter';
-import {
-  ArgumentsHost,
-  HttpStatus,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
+import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 describe('GlobalExceptionFilter', () => {

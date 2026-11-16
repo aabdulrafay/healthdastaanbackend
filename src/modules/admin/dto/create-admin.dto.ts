@@ -52,7 +52,11 @@ export class CreateAdminDto {
   @IsEnum(AdminRole, { each: true, message: 'Invalid admin role in array' })
   roles: AdminRole[];
 
-  @ApiPropertyOptional({ example: false, default: false, description: 'Grants Master Admin powers' })
+  @ApiPropertyOptional({
+    example: false,
+    default: false,
+    description: 'Grants Master Admin powers',
+  })
   @IsBoolean()
   @IsOptional()
   isSuperAdmin?: boolean = false;

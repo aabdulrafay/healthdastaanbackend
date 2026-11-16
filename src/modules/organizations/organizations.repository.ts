@@ -1,5 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, Organization, OrganizationMember, ApiClient, OrganizationStatus, ApiClientStatus, VerificationPurpose } from '@prisma/client';
+import {
+  Prisma,
+  Organization,
+  OrganizationMember,
+  ApiClient,
+  OrganizationStatus,
+  ApiClientStatus,
+  VerificationPurpose,
+} from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { ListOrganizationsQueryDto } from './dto';
 

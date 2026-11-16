@@ -35,4 +35,3 @@ export class ListOrganizationsQueryDto {
   @IsString()
   search?: string;
 }
-

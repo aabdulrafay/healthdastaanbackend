@@ -83,12 +83,7 @@ export class FileUploadValidator {
 
     // PDF: %PDF (0x25 0x50 0x44 0x46)
     if (mimetype === 'application/pdf') {
-      return (
-        buffer[0] === 0x25 &&
-        buffer[1] === 0x50 &&
-        buffer[2] === 0x44 &&
-        buffer[3] === 0x46
-      );
+      return buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46;
     }
 
     // JPEG: 0xFF 0xD8 0xFF
@@ -98,15 +93,9 @@ export class FileUploadValidator {
 
     // PNG: 0x89 0x50 0x4E 0x47 (0x89 'P' 'N' 'G')
     if (mimetype === 'image/png') {
-      return (
-        buffer[0] === 0x89 &&
-        buffer[1] === 0x50 &&
-        buffer[2] === 0x4e &&
-        buffer[3] === 0x47
-      );
+      return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
     }
 
     return true;
   }
 }
-

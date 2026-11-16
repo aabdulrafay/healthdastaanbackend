@@ -1047,6 +1047,7 @@ model Consent {
   @@index([patientId, granteeType, granteeId, status])
   @@index([status, periodEnd])
   @@index([patientId])
+  @@index([patientId, granteeType, granteeId, status, dataType, purpose, periodStart, periodEnd], name: "idx_consents_check_perf")
   @@map("consents")
 }
 

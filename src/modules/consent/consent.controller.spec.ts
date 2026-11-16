@@ -1,14 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Reflector } from '@nestjs/core';
 import { ConsentController } from './consent.controller';
 import { AccessLogController } from './access-log.controller';
 import { ConsentService } from './consent.service';
+import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
+import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
-import {
-  ConsentGranteeType,
-  ConsentDataType,
-  ConsentPurpose,
-  ConsentStatus,
-} from '@prisma/client';
+
+import { ConsentGranteeType, ConsentDataType, ConsentPurpose, ConsentStatus } from '@prisma/client';
 
 describe('ConsentController & AccessLogController (Unit Tests)', () => {
   let consentController: ConsentController;
@@ -40,8 +41,20 @@ describe('ConsentController & AccessLogController (Unit Tests)', () => {
       controllers: [ConsentController, AccessLogController],
       providers: [
         { provide: ConsentService, useValue: mockService },
+        {
+          provide: FeatureFlagsService,
+          useValue: { getFlagDetails: jest.fn().mockResolvedValue({ isEnabled: true }) },
+        },
+        Reflector,
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(FeatureFlagsGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     consentController = module.get<ConsentController>(ConsentController);
     accessLogController = module.get<AccessLogController>(AccessLogController);
@@ -81,6 +94,7 @@ describe('ConsentController & AccessLogController (Unit Tests)', () => {
       });
       expect(consentService.grantConsent).toHaveBeenCalledWith(
         mockUser,
+        expect.any(Object),
         expect.any(Object),
       );
     });

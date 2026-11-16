@@ -1,20 +1,6 @@
 import { Throttle } from '@nestjs/throttler';
-import {
-  Controller,
-  Post,
-  Get,
-  Body,
-  Req,
-  HttpCode,
-  HttpStatus,
-  UseGuards,
-} from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { Controller, Post, Get, Body, Req, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -65,9 +51,7 @@ export class AuthController {
     status: HttpStatus.CONFLICT,
     description: 'Email or phone number already in use',
   })
-  async registerPatient(
-    @Body() dto: RegisterPatientDto,
-  ): Promise<RegisterResponseDto> {
+  async registerPatient(@Body() dto: RegisterPatientDto): Promise<RegisterResponseDto> {
     return this.authService.registerPatient(dto);
   }
 
@@ -90,9 +74,7 @@ export class AuthController {
     status: HttpStatus.CONFLICT,
     description: 'Email or phone number already in use',
   })
-  async registerPractitioner(
-    @Body() dto: RegisterPractitionerDto,
-  ): Promise<RegisterResponseDto> {
+  async registerPractitioner(@Body() dto: RegisterPractitionerDto): Promise<RegisterResponseDto> {
     return this.authService.registerPractitioner(dto);
   }
 
@@ -117,10 +99,7 @@ export class AuthController {
     status: HttpStatus.FORBIDDEN,
     description: 'Account is locked, suspended, or pending verification',
   })
-  async login(
-    @Body() dto: LoginDto,
-    @Req() req: Request,
-  ): Promise<AuthResponseDto> {
+  async login(@Body() dto: LoginDto, @Req() req: Request): Promise<AuthResponseDto> {
     const ip = req.ip || (req.socket?.remoteAddress as string);
     const userAgent = req.headers['user-agent'];
     return this.authService.login(dto, ip, userAgent);
@@ -157,9 +136,7 @@ export class AuthController {
     description: 'Reset code sent if account exists (enumeration-safe)',
     type: MessageResponseDto,
   })
-  async forgotPassword(
-    @Body() dto: ForgotPasswordDto,
-  ): Promise<MessageResponseDto> {
+  async forgotPassword(@Body() dto: ForgotPasswordDto): Promise<MessageResponseDto> {
     return this.authService.forgotPassword(dto);
   }
 
@@ -178,9 +155,7 @@ export class AuthController {
     status: HttpStatus.BAD_REQUEST,
     description: 'Invalid or expired code, or password does not meet requirements',
   })
-  async resetPassword(
-    @Body() dto: ResetPasswordDto,
-  ): Promise<MessageResponseDto> {
+  async resetPassword(@Body() dto: ResetPasswordDto): Promise<MessageResponseDto> {
     return this.authService.resetPassword(dto);
   }
 
@@ -232,21 +207,15 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'OAuth2 Client Credentials Grant for system-to-system integrations',
-    description: 'Exchange client_id and client_secret for a machine-to-machine access token with scopes',
+    description:
+      'Exchange client_id and client_secret for a machine-to-machine access token with scopes',
   })
   @ApiResponse({ status: HttpStatus.OK, description: 'Access token issued' })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid client credentials' })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Organization is not active' })
-  async clientCredentialsLogin(
-    @Body() dto: ClientCredentialsLoginDto,
-    @Req() req: Request,
-  ) {
+  async clientCredentialsLogin(@Body() dto: ClientCredentialsLoginDto, @Req() req: Request) {
     const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
-    return this.orgService.authenticateClientCredentials(
-      dto.clientId,
-      dto.clientSecret,
-      ip,
-    );
+    return this.orgService.authenticateClientCredentials(dto.clientId, dto.clientSecret, ip);
   }
 
   // ============================================================================
@@ -265,9 +234,7 @@ export class AuthController {
     status: HttpStatus.UNAUTHORIZED,
     description: 'Unauthorized or token expired',
   })
-  async getProfile(
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<UserProfileSummaryDto> {
+  async getProfile(@CurrentUser() user: AuthenticatedUser): Promise<UserProfileSummaryDto> {
     return this.authService.getProfile(user.id);
   }
 }

@@ -131,6 +131,9 @@ async function main() {
     { key: 'auth.forgot_password', description: 'Forgot password reset requests' },
     { key: 'appointments.create', description: 'Appointment booking creation' },
     { key: 'phr.document_upload', description: 'Clinical document uploads' },
+    { key: 'organizations.register', description: 'Healthcare organization registration' },
+    { key: 'consents.grant', description: 'Patient consent grant operations' },
+    { key: 'consents.withdraw', description: 'Patient consent withdrawal operations' },
   ];
 
   for (const flag of defaultFlags) {

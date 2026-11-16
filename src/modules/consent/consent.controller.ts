@@ -11,54 +11,40 @@ import {
   HttpCode,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-  ApiParam,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { ConsentService } from './consent.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
+import { RequireFeatureFlag } from '../feature-flags/feature-flag.decorator';
+import { envelope } from 'src/common/utils/envelope.util';
 import {
   GrantConsentDto,
   WithdrawConsentDto,
   QueryConsentsDto,
   QueryReceivedConsentsDto,
   QueryAccessLogDto,
+  ConsentResponseDto,
+  AccessLogEntryDto,
 } from './dto';
 
 @ApiTags('Consent Management')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard)
 @Controller('consents')
 export class ConsentController {
   constructor(private readonly consentService: ConsentService) {}
 
-  private envelope<T>(data: T, req: Request) {
-    const isPaginated = data && typeof data === 'object' && 'items' in data && 'meta' in data;
-    const requestId =
-      (req as any)?.requestId ||
-      (req?.headers?.['x-request-id'] as string) ||
-      (req as any)?.id ||
-      'unknown';
-
-    if (isPaginated) {
-      const p = data as any;
-      return {
-        success: true,
-        data: p.items,
-        meta: p.meta,
-        requestId,
-      };
-    }
-
+  private extractRequestContext(req: Request) {
     return {
-      success: true,
-      data,
-      requestId,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'] as string | undefined,
+      requestId:
+        (req as any)?.requestId || (req?.headers?.['x-request-id'] as string) || (req as any)?.id,
     };
   }
 
@@ -68,21 +54,36 @@ export class ConsentController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @Roles('patient')
+  @RequireFeatureFlag('consents.grant')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({
     summary: 'Grant clinical data access consent to a practitioner or healthcare organization',
     description:
       'Creates a time-bound, purpose-restricted, and data-type-scoped consent policy. Only the patient who owns the record can grant consent.',
   })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Consent granted successfully' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid date boundaries or validation error' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Consent granted successfully',
+    type: ConsentResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid date boundaries or validation error',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Duplicate active consent already exists',
+  })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Target grantee entity not found' })
   async grantConsent(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: GrantConsentDto,
     @Req() req: Request,
   ) {
-    const data = await this.consentService.grantConsent(user, dto);
-    return this.envelope(data, req);
+    const reqContext = this.extractRequestContext(req);
+    const data = await this.consentService.grantConsent(user, dto, reqContext);
+    return envelope(data, req);
   }
 
   // ============================================================================
@@ -90,18 +91,24 @@ export class ConsentController {
   // ============================================================================
 
   @Get('me')
+  @Roles('patient')
   @ApiOperation({
     summary: 'List all consents granted by current patient',
-    description: 'Retrieves paginated list of consents granted by the authenticated patient with optional filters.',
+    description:
+      'Retrieves paginated list of consents granted by the authenticated patient with optional filters.',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'List of patient consents with pagination metadata' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'List of patient consents with pagination metadata',
+    type: [ConsentResponseDto],
+  })
   async listMyConsents(
     @CurrentUser() user: AuthenticatedUser,
     @Query() filters: QueryConsentsDto,
     @Req() req: Request,
   ) {
     const data = await this.consentService.listMyConsents(user, filters);
-    return this.envelope(data, req);
+    return envelope(data, req);
   }
 
   // ============================================================================
@@ -110,15 +117,28 @@ export class ConsentController {
 
   @Post(':id/withdraw')
   @HttpCode(HttpStatus.OK)
+  @Roles('patient')
+  @RequireFeatureFlag('consents.withdraw')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({
     summary: 'Withdraw an active consent',
     description:
       'Revokes an existing active consent immediately. Triggers automated purge of any AI vector embeddings associated with this consent.',
   })
   @ApiParam({ name: 'id', description: 'UUID of the consent record to withdraw' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Consent withdrawn successfully' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Consent is not active or already withdrawn' })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Consent does not belong to the authenticated patient' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Consent withdrawn successfully',
+    type: ConsentResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Consent is not active or already withdrawn',
+  })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Consent does not belong to the authenticated patient',
+  })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Consent not found' })
   async withdrawConsent(
     @CurrentUser() user: AuthenticatedUser,
@@ -126,8 +146,9 @@ export class ConsentController {
     @Body() dto: WithdrawConsentDto,
     @Req() req: Request,
   ) {
-    const data = await this.consentService.withdrawConsent(user, id, dto);
-    return this.envelope(data, req);
+    const reqContext = this.extractRequestContext(req);
+    const data = await this.consentService.withdrawConsent(user, id, dto, reqContext);
+    return envelope(data, req);
   }
 
   // ============================================================================
@@ -135,38 +156,53 @@ export class ConsentController {
   // ============================================================================
 
   @Get('received')
+  @Roles('practitioner', 'doctor', 'nurse', 'facility_admin', 'org_staff', 'admin')
   @ApiOperation({
     summary: 'List consents received by current practitioner or organization',
     description:
       'Retrieves consents where the calling practitioner or their organization is designated as the authorized grantee.',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'List of received consents with pagination metadata' })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Caller lacks practitioner or organization credentials' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'List of received consents with pagination metadata',
+    type: [ConsentResponseDto],
+  })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Caller lacks practitioner or organization credentials',
+  })
   async listReceivedConsents(
     @CurrentUser() user: AuthenticatedUser,
     @Query() filters: QueryReceivedConsentsDto,
     @Req() req: Request,
   ) {
     const data = await this.consentService.listReceivedConsents(user, filters);
-    return this.envelope(data, req);
+    return envelope(data, req);
   }
 
   // ============================================================================
-  // 5. PATIENT ACCESS LOG (Sub-route alias under consents)
+  // 5. PATIENT ACCESS LOG (Sub-route alias under consents - Deprecated)
   // ============================================================================
 
   @Get('access-log/me')
+  @Roles('patient')
   @ApiOperation({
     summary: 'View patient access audit log (alias)',
-    description: 'Retrieves paginated audit log of all access events concerning the authenticated patient.',
+    description:
+      'Retrieves paginated audit log of all access events concerning the authenticated patient. Deprecated: use GET /v1/access-log/me instead.',
+    deprecated: true,
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Patient access audit logs returned' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Patient access audit logs returned',
+    type: [AccessLogEntryDto],
+  })
   async getAccessLogsUnderConsents(
     @CurrentUser() user: AuthenticatedUser,
     @Query() filters: QueryAccessLogDto,
     @Req() req: Request,
   ) {
     const data = await this.consentService.getPatientAccessLogs(user, filters);
-    return this.envelope(data, req);
+    return envelope(data, req);
   }
 }

@@ -37,4 +37,3 @@ export class FeatureFlagsGuard implements CanActivate {
     return true;
   }
 }
-

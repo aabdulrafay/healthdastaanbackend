@@ -13,13 +13,7 @@ import {
   HttpCode,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-  ApiParam,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AdminService } from './admin.service';
 import {
@@ -30,10 +24,7 @@ import {
   UpdateFeatureFlagDto,
   ListAuditLogsQueryDto,
 } from './dto';
-import {
-  ListOrganizationsQueryDto,
-  UpdateOrganizationStatusDto,
-} from '../organizations/dto';
+import { ListOrganizationsQueryDto, UpdateOrganizationStatusDto } from '../organizations/dto';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -76,9 +67,7 @@ export class AdminController {
   @ApiParam({ name: 'id', description: 'User UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'User details retrieved' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found' })
-  async getUserById(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-  ) {
+  async getUserById(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.adminService.getUserById(id);
   }
 
@@ -94,12 +83,7 @@ export class AdminController {
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.adminService.updateUserStatus(
-      id,
-      dto,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.adminService.updateUserStatus(id, dto, admin.id, this.getClientIp(req));
   }
 
   @Post('users/:id/revoke-tokens')
@@ -113,11 +97,7 @@ export class AdminController {
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.adminService.revokeUserTokens(
-      id,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.adminService.revokeUserTokens(id, admin.id, this.getClientIp(req));
   }
 
   // ============================================================================
@@ -142,11 +122,7 @@ export class AdminController {
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.adminService.createAdmin(
-      dto,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.adminService.createAdmin(dto, admin.id, this.getClientIp(req));
   }
 
   @Patch('admins/:id')
@@ -154,19 +130,17 @@ export class AdminController {
   @ApiOperation({ summary: 'Update admin roles, department, or privileges (Super Admin only)' })
   @ApiParam({ name: 'id', description: 'Admin User UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'Admin profile updated' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Cannot demote the last super admin' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Cannot demote the last super admin',
+  })
   async updateAdmin(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdateAdminDto,
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.adminService.updateAdmin(
-      id,
-      dto,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.adminService.updateAdmin(id, dto, admin.id, this.getClientIp(req));
   }
 
   @Delete('admins/:id')
@@ -174,17 +148,16 @@ export class AdminController {
   @ApiOperation({ summary: 'Delete an admin account (Super Admin only)' })
   @ApiParam({ name: 'id', description: 'Admin User UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'Admin account removed' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Cannot delete self or the last super admin' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Cannot delete self or the last super admin',
+  })
   async deleteAdmin(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.adminService.deleteAdmin(
-      id,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.adminService.deleteAdmin(id, admin.id, this.getClientIp(req));
   }
 
   // ============================================================================
@@ -211,12 +184,7 @@ export class AdminController {
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.adminService.updateFeatureFlag(
-      key,
-      dto,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.adminService.updateFeatureFlag(key, dto, admin.id, this.getClientIp(req));
   }
 
   // ============================================================================
@@ -266,11 +234,6 @@ export class AdminController {
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.orgService.updateOrganizationStatus(
-      id,
-      dto,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.orgService.updateOrganizationStatus(id, dto, admin.id, this.getClientIp(req));
   }
 }

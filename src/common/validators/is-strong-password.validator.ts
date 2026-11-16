@@ -1,8 +1,4 @@
-import {
-  registerDecorator,
-  ValidationOptions,
-  ValidationArguments,
-} from 'class-validator';
+import { registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
 
 /**
  * Validates that a password satisfies strong security standards:
@@ -43,4 +39,3 @@ export function IsStrongPassword(validationOptions?: ValidationOptions) {
     });
   };
 }
-

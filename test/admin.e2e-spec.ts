@@ -80,12 +80,10 @@ describe('Admin & Feature Flags System (e2e)', () => {
     targetUserId = targetUser.id;
 
     // Login as Super Admin
-    const loginRes = await request(app.getHttpServer())
-      .post('/v1/auth/login')
-      .send({
-        identifier: superAdminEmail,
-        password,
-      });
+    const loginRes = await request(app.getHttpServer()).post('/v1/auth/login').send({
+      identifier: superAdminEmail,
+      password,
+    });
 
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.user.roles).toContain('super_admin');
@@ -169,11 +167,9 @@ describe('Admin & Feature Flags System (e2e)', () => {
     });
 
     it('POST /v1/auth/forgot-password should return 503 when feature is disabled', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/v1/auth/forgot-password')
-        .send({
-          identifier: testUserEmail,
-        });
+      const res = await request(app.getHttpServer()).post('/v1/auth/forgot-password').send({
+        identifier: testUserEmail,
+      });
 
       expect(res.status).toBe(503);
       expect(res.body.message).toContain('Emergency maintenance on mail gateway');
@@ -229,12 +225,10 @@ describe('Admin & Feature Flags System (e2e)', () => {
     });
 
     it('POST /v1/auth/login should reject login for blocked user', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/v1/auth/login')
-        .send({
-          identifier: testUserEmail,
-          password,
-        });
+      const res = await request(app.getHttpServer()).post('/v1/auth/login').send({
+        identifier: testUserEmail,
+        password,
+      });
 
       expect(res.status).toBe(403);
       expect(res.body.message).toContain('Account has been blocked');
@@ -254,12 +248,10 @@ describe('Admin & Feature Flags System (e2e)', () => {
     });
 
     it('POST /v1/auth/login should now succeed for re-activated user', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/v1/auth/login')
-        .send({
-          identifier: testUserEmail,
-          password,
-        });
+      const res = await request(app.getHttpServer()).post('/v1/auth/login').send({
+        identifier: testUserEmail,
+        password,
+      });
 
       expect(res.status).toBe(200);
       expect(res.body.accessToken).toBeDefined();
@@ -287,12 +279,10 @@ describe('Admin & Feature Flags System (e2e)', () => {
 
     it('Non-super admin cannot access /v1/admin/admins', async () => {
       // Login as support admin
-      const loginRes = await request(app.getHttpServer())
-        .post('/v1/auth/login')
-        .send({
-          identifier: supportAdminEmail,
-          password,
-        });
+      const loginRes = await request(app.getHttpServer()).post('/v1/auth/login').send({
+        identifier: supportAdminEmail,
+        password,
+      });
 
       expect(loginRes.status).toBe(200);
       supportAdminToken = loginRes.body.accessToken;
@@ -336,12 +326,9 @@ describe('Admin & Feature Flags System (e2e)', () => {
       expect(
         actionCodes.some(
           (code: string) =>
-            code === 'USER_BLOCKED' ||
-            code === 'FEATURE_FLAG_DISABLED' ||
-            code === 'ADMIN_CREATED',
+            code === 'USER_BLOCKED' || code === 'FEATURE_FLAG_DISABLED' || code === 'ADMIN_CREATED',
         ),
       ).toBe(true);
     });
   });
 });
-

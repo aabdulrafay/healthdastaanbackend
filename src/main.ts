@@ -110,7 +110,9 @@ async function bootstrap() {
     SwaggerModule.setup('v1/docs', app, document);
     pinoLogger.log(`Swagger OpenAPI documentation available at http://localhost:${port}/v1/docs`);
   } else {
-    pinoLogger.log('Swagger documentation is disabled in production for security (anti-reconnaissance)');
+    pinoLogger.log(
+      'Swagger documentation is disabled in production for security (anti-reconnaissance)',
+    );
   }
 
   await app.listen(port);

@@ -1,0 +1,22 @@
+title = "Gitleaks config for HealthDastaan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore test suites, mock credentials, and documentation"
+paths = [
+    '''(?i)^test/.*''',
+    '''(?i)^ai-service/tests/.*''',
+    '''(?i).*\.spec\.ts$''',
+    '''(?i).*\.test\.ts$''',
+    '''(?i)prisma/seed\.ts$''',
+    '''(?i)docs/.*''',
+]
+stopwords = [
+    "mock",
+    "dummy",
+    "test",
+    "wrong-secret",
+    "invalid_secret",
+]
