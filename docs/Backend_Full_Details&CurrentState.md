@@ -1,7 +1,7 @@
 # HealthDastaan Backend — Full Architecture Details & Current System State
 
-> **Last Updated**: November 16, 2026  
-> **Status**: Production-Ready Authentication, Dual Role Support, Unified 44-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-001 through ADR-030), Hardened Row-Level Security (RLS) on Consents & Audit Tables, Zero-Trust Clinical Data Access Gating via ConsentService, Automated Consent Expiration Tasks, Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, 8 Automated CI/CD Pipelines, 100% Passing Unit Tests (19 suites / 135 tests) & E2E Integration Tests (26 tests) on Live Neon PostgreSQL.
+> **Last Updated**: November 17, 2026  
+> **Status**: Production-Ready Authentication, Dual Role Support, Unified 44-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-001 through ADR-030), M3 Identity Matching & Merge Module (Master Patient Index, Duplicate Detection with Conflicting Identifiers Penalty, Review Tasks with Atomic Resolution, Patient Merge & Complete Reversible Undo, Mislinked Record Relinking, Row-Level Deterministic Lock Serialization, Consent Collision Preservation), Hardened Row-Level Security (RLS) on Consents & Audit Tables, Zero-Trust Clinical Data Access Gating via ConsentService, Automated Consent Expiration Tasks, Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, 8 Automated CI/CD Pipelines, 100% Passing Unit Tests (20 suites / 173 tests) & E2E Integration Tests (38/38 M3 E2E tests) on Live Neon PostgreSQL.
 
 ---
 
@@ -34,7 +34,8 @@
           │   - consent        - appointments│
           │   - mental-health  - notification│
           │   - organizations  - admin       │
-          │   - health         - database    │
+          │   - identity       - health      │
+          │   - database                     │
           └──────────────┬─────────────┬─────┘
                          │             │ Internal Docker Network (healthdastaan-net)
                          ▼             ▼
@@ -106,6 +107,7 @@ src/
     ├── notifications/         # Multi-platform device push notification registry
     ├── organizations/         # Multi-tenant Hospital/Clinic governance & OAuth2 API Clients
     ├── admin/                 # RBAC Admin controls, User Blocking/Suspension, Audit Log views
+    ├── identity/              # M3 Master Patient Index, Duplicate Detection, Review Tasks, Patient Merge & Complete Undo, Mislinked Record Relinking
     ├── feature-flags/         # Dynamic API Kill-Switch & Maintenance Mode
     └── health/                # System probe checking DB and AI microservice
 ```
@@ -366,3 +368,11 @@ E2E Integration Tests (npm run test:e2e):
 | `GET`  | `/v1/consents/received` | Bearer | Global | List consents where caller or facility is the authorized grantee |
 | `GET`  | `/v1/access-log/me` | Bearer | Global | View patient access audit log (forensic event trail) |
 | `GET`  | `/v1/consents/access-log/me` | Bearer | Global | View patient access audit log (alias route) |
+| `GET`  | `/v1/identity/review-tasks` | Admin Bearer | Global | List open/resolved identity review tasks |
+| `GET`  | `/v1/identity/review-tasks/:id` | Admin Bearer | Global | Get single identity review task detail with candidate profiles |
+| `POST` | `/v1/identity/review-tasks/:id/resolve` | Admin Bearer | Global | Resolve task (confirm same / different / dismiss, triggers merge if confirmed same) |
+| `POST` | `/v1/identity/detect-duplicates` | Super Admin | Global | Run deterministic duplicate detection engine (score 0-100) |
+| `POST` | `/v1/identity/merge` | Super Admin | Global | Safely merge two patient records with append-only history and comprehensive snapshot |
+| `GET`  | `/v1/identity/patients/:id/merge-history` | Admin Bearer | Global | Retrieve complete merge history of a patient |
+| `POST` | `/v1/identity/merge/:historyId/undo` | Super Admin | Global | Fully undo merge with complete transactional reversal of clinical records, identifiers, account, and superseded consents |
+| `POST` | `/v1/identity/move-record` | Admin Bearer | Global | Reassign mislinked clinical record to correct patient with encounter child cascade |
