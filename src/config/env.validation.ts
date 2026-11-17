@@ -54,6 +54,10 @@ export const envSchema = z.object({
   EMBEDDING_MODEL: z.string().default('nomic-embed-text'),
   OLLAMA_BASE_URL: z.string().default('http://ollama:11434'),
 
+  // HAPI FHIR Server Integration
+  HAPI_FHIR_BASE_URL: z.string().url().default('https://fhir.healthdastaan.com'),
+  HAPI_FHIR_API_KEY: z.string().optional(),
+
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),
