@@ -19,6 +19,7 @@ import { AuditModule } from './modules/audit/audit.module';
 import { FeatureFlagsModule } from './modules/feature-flags/feature-flags.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { IdentityModule } from './modules/identity/identity.module';
 
 @Module({
   imports: [
@@ -107,6 +108,7 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
     FeatureFlagsModule,
     AdminModule,
     OrganizationsModule,
+    IdentityModule,
   ],
   providers: [
     {
