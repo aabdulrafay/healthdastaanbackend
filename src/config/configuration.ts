@@ -52,6 +52,10 @@ export default registerAs('app', () => ({
     embeddingModel: process.env.EMBEDDING_MODEL || 'nomic-embed-text',
     ollamaBaseUrl: process.env.OLLAMA_BASE_URL || 'http://ollama:11434',
   },
+  fhir: {
+    hapiBaseUrl: process.env.HAPI_FHIR_BASE_URL || 'https://fhir.healthdastaan.com',
+    apiKey: process.env.HAPI_FHIR_API_KEY,
+  },
   defaults: {
     locale: process.env.DEFAULT_LOCALE || 'en-PK',
     timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Karachi',
