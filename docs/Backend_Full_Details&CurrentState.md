@@ -2,6 +2,7 @@
 
 > **Last Updated**: November 17, 2026  
 > **Status**: Production-Ready Authentication, Dual Role Support, Unified 44-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-001 through ADR-030), Module M5 (FHIR Repository + Core Mappers + HAPI FHIR Client Bridge), Hardened Row-Level Security (RLS) on Consents & Audit Tables, Zero-Trust Clinical Data Access Gating via ConsentService, Automated Consent Expiration Tasks, Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, 8 Automated CI/CD Pipelines with Gitleaks Security Scanning, 100% Passing Unit Tests (22 suites / 154 tests) & Full E2E Test Coverage (PHR, Organizations, Consent, Admin, Auth) on Live Neon PostgreSQL.
+> **Status**: Production-Ready Authentication, Dual Role Support, Unified 44-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-001 through ADR-030), M3 Identity Matching & Merge Module (Master Patient Index, Duplicate Detection with Conflicting Identifiers Penalty, Review Tasks with Atomic Resolution, Patient Merge & Complete Reversible Undo, Mislinked Record Relinking, Row-Level Deterministic Lock Serialization, Consent Collision Preservation), Hardened Row-Level Security (RLS) on Consents & Audit Tables, Zero-Trust Clinical Data Access Gating via ConsentService, Automated Consent Expiration Tasks, Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, 8 Automated CI/CD Pipelines, 100% Passing Unit Tests (20 suites / 173 tests) & E2E Integration Tests (38/38 M3 E2E tests) on Live Neon PostgreSQL.
 
 ---
 
@@ -35,7 +36,8 @@
           │   - consent        - appointments│
           │   - mental-health  - notification│
           │   - organizations  - admin       │
-          │   - health         - database    │
+          │   - identity       - health      │
+          │   - database                     │
           └──────────────┬─────────────┬─────┘
                          │             │ Internal Docker Network (healthdastaan-net)
                          ▼             ▼
@@ -108,6 +110,7 @@ src/
     ├── notifications/         # Multi-platform device push notification registry
     ├── organizations/         # Multi-tenant Hospital/Clinic governance & OAuth2 API Clients
     ├── admin/                 # RBAC Admin controls, User Blocking/Suspension, Audit Log views
+    ├── identity/              # M3 Master Patient Index, Duplicate Detection, Review Tasks, Patient Merge & Complete Undo, Mislinked Record Relinking
     ├── feature-flags/         # Dynamic API Kill-Switch & Maintenance Mode
     └── health/                # System probe checking DB and AI microservice
 ```
@@ -391,3 +394,80 @@ E2E Integration Tests (npm run test:e2e):
 | `GET`    | `/v1/fhir/patients/:id/$everything`    | Bearer        | Global        | Export full patient longitudinal history as FHIR R4 Bundle (`application/fhir+json`) |
 | `GET`    | `/v1/fhir/:resourceType/:id`           | Bearer        | Global        | Retrieve single FHIR R4 resource (Patient, Observation, Encounter, etc.)   |
 | `POST`   | `/v1/fhir/patients/:id/sync`           | Bearer        | Global        | Synchronize patient FHIR resources to central HAPI FHIR server              |
+| Method | Endpoint | Auth | Rate Limit | Description |
+|---|---|---|---|---|
+| `POST` | `/v1/auth/register/patient` | None | Global | Register patient account & dispatch OTP |
+| `POST` | `/v1/auth/register/practitioner` | None | Global | Register practitioner account & dispatch OTP |
+| `POST` | `/v1/auth/verify-otp` | None | Global | Verify 6-digit OTP to activate account or approve password reset |
+| `POST` | `/v1/auth/login` | None | **5 req/min** | Authenticate with email/phone & password (anti-enumeration protected) |
+| `GET`  | `/v1/auth/me` | Bearer | Global | Retrieve profile of authenticated user (returns `roles: string[]`) |
+| `POST` | `/v1/auth/forgot-password` | None | Global | Request password reset 6-digit OTP code |
+| `POST` | `/v1/auth/reset-password` | None | Global | Reset password using verified OTP code |
+| `POST` | `/v1/auth/refresh` | None | Global | Rotate refresh token for a new token pair |
+| `POST` | `/v1/auth/logout` | Bearer | Global | Revoke refresh token and terminate session |
+| `POST` | `/v1/organizations/register` | None | Global | Register healthcare facility (Hospital/Clinic/Lab) & admin |
+| `GET`  | `/v1/organizations/me/api-clients` | Bearer | Global | List provisioned API clients for organization |
+| `POST` | `/v1/organizations/me/api-clients` | Bearer | Global | Provision new OAuth2 API client credentials |
+| `DELETE`| `/v1/organizations/me/api-clients/:id` | Bearer | Global | Revoke OAuth2 API client credentials |
+| `POST` | `/v1/auth/client-credentials` | Client Secret | Global | Exchange API client credentials for machine-to-machine JWT |
+| `GET`  | `/v1/admin/organizations` | Admin Bearer | Global | Paginated list of healthcare organizations with filters |
+| `GET`  | `/v1/admin/organizations/:id` | Admin Bearer | Global | Complete organization dossier & provisioned API clients |
+| `PATCH`| `/v1/admin/organizations/:id/status` | Admin Bearer | Global | Update status (`verified`, `suspended`, `rejected`) with cascade revocation |
+| `GET`  | `/v1/admin/users` | Admin Bearer | Global | List registered users with status & search filters |
+| `GET`  | `/v1/admin/users/:id` | Admin Bearer | Global | Retrieve full user profile & block audit history |
+| `PATCH`| `/v1/admin/users/:id/status` | Admin Bearer | Global | Block, suspend, or re-activate user account |
+| `POST` | `/v1/admin/users/:id/revoke-tokens` | Admin Bearer | Global | Batch revoke all active refresh tokens for user |
+| `GET`  | `/v1/admin/admins` | Super Admin | Global | List system administrators |
+| `POST` | `/v1/admin/admins` | Super Admin | Global | Create privileged admin account (with phone/password regex) |
+| `PATCH`| `/v1/admin/admins/:id` | Super Admin | Global | Update administrator roles, privileges, or department |
+| `DELETE`| `/v1/admin/admins/:id` | Super Admin | Global | Delete admin account (with self & last super admin protection) |
+| `GET`  | `/v1/admin/feature-flags` | Admin Bearer | Global | List system feature flags & maintenance states |
+| `PATCH`| `/v1/admin/feature-flags/:key` | Admin Bearer | Global | Enable or disable system feature flag / API |
+| `GET`  | `/v1/admin/audit-logs` | Admin Bearer | Global | Filter immutable regulatory audit trail |
+| `GET`  | `/v1/health` | None | Global | System probe checking database and AI microservice |
+| `GET`  | `/v1/phr/me` | Bearer | Global | Retrieve authenticated patient's profile & identifiers |
+| `PATCH`| `/v1/phr/me` | Bearer | Global | Update patient demographics (gender, bloodType, etc.) |
+| `POST` | `/v1/phr/me/identifiers` | Bearer | Global | Register national identity credential (CNIC HMAC hashing) |
+| `GET`  | `/v1/phr/me/identifiers` | Bearer | Global | List registered patient identifiers |
+| `POST` | `/v1/phr/encounters` | Bearer | Global | Record new clinical encounter / visit |
+| `GET`  | `/v1/phr/encounters` | Bearer | Global | List clinical encounters (paginated & filtered) |
+| `GET`  | `/v1/phr/encounters/:id` | Bearer | Global | Get single encounter details with nested clinical records |
+| `PATCH`| `/v1/phr/encounters/:id` | Bearer | Global | Update encounter status or closing period |
+| `POST` | `/v1/phr/observations` | Bearer | Global | Log vitals or laboratory observation |
+| `GET`  | `/v1/phr/observations` | Bearer | Global | List observations (filtered by category, code, date) |
+| `GET`  | `/v1/phr/observations/:id` | Bearer | Global | Retrieve single observation by UUID |
+| `PATCH`| `/v1/phr/observations/:id` | Bearer | Global | Update observation or soft delete (`isActive: false`) |
+| `POST` | `/v1/phr/conditions` | Bearer | Global | Record health condition / diagnosis |
+| `GET`  | `/v1/phr/conditions` | Bearer | Global | List conditions (filter by clinical/verification status) |
+| `GET`  | `/v1/phr/conditions/:id` | Bearer | Global | Retrieve single condition record |
+| `PATCH`| `/v1/phr/conditions/:id` | Bearer | Global | Update condition clinical status or abatement date |
+| `POST` | `/v1/phr/medication-requests` | Bearer | Global | Log prescribed medication order |
+| `GET`  | `/v1/phr/medication-requests` | Bearer | Global | List prescribed medications |
+| `GET`  | `/v1/phr/medication-requests/:id` | Bearer | Global | Retrieve single prescription record |
+| `PATCH`| `/v1/phr/medication-requests/:id` | Bearer | Global | Update prescription status (active, completed, stopped) |
+| `POST` | `/v1/phr/medication-statements`| Bearer | Global | Log patient-reported over-the-counter or herbal drug |
+| `GET`  | `/v1/phr/medication-statements` | Bearer | Global | List patient-reported medications |
+| `GET`  | `/v1/phr/medication-statements/:id`| Bearer | Global | Retrieve single medication statement |
+| `PATCH`| `/v1/phr/medication-statements/:id`| Bearer | Global | Update medication statement |
+| `POST` | `/v1/phr/allergies` | Bearer | Global | Record allergy intolerance |
+| `GET`  | `/v1/phr/allergies` | Bearer | Global | List allergy intolerances |
+| `GET`  | `/v1/phr/allergies/:id` | Bearer | Global | Retrieve single allergy record |
+| `PATCH`| `/v1/phr/allergies/:id` | Bearer | Global | Update allergy clinical status (active, resolved) |
+| `POST` | `/v1/phr/documents` | Bearer | Global | Upload clinical report (PDF/JPEG/PNG) to Cloudflare R2 |
+| `GET`  | `/v1/phr/documents` | Bearer | Global | List document references |
+| `GET`  | `/v1/phr/documents/:id` | Bearer | Global | Get single document metadata |
+| `PATCH`| `/v1/phr/documents/:id` | Bearer | Global | Update description or supersede document reference |
+| `POST` | `/v1/consents` | Bearer | Global | Grant clinical data access consent to practitioner or organization |
+| `GET`  | `/v1/consents/me` | Bearer | Global | List all consents granted by the authenticated patient |
+| `POST` | `/v1/consents/:id/withdraw` | Bearer | Global | Withdraw active consent & purge associated vector embeddings |
+| `GET`  | `/v1/consents/received` | Bearer | Global | List consents where caller or facility is the authorized grantee |
+| `GET`  | `/v1/access-log/me` | Bearer | Global | View patient access audit log (forensic event trail) |
+| `GET`  | `/v1/consents/access-log/me` | Bearer | Global | View patient access audit log (alias route) |
+| `GET`  | `/v1/identity/review-tasks` | Admin Bearer | Global | List open/resolved identity review tasks |
+| `GET`  | `/v1/identity/review-tasks/:id` | Admin Bearer | Global | Get single identity review task detail with candidate profiles |
+| `POST` | `/v1/identity/review-tasks/:id/resolve` | Admin Bearer | Global | Resolve task (confirm same / different / dismiss, triggers merge if confirmed same) |
+| `POST` | `/v1/identity/detect-duplicates` | Super Admin | Global | Run deterministic duplicate detection engine (score 0-100) |
+| `POST` | `/v1/identity/merge` | Super Admin | Global | Safely merge two patient records with append-only history and comprehensive snapshot |
+| `GET`  | `/v1/identity/patients/:id/merge-history` | Admin Bearer | Global | Retrieve complete merge history of a patient |
+| `POST` | `/v1/identity/merge/:historyId/undo` | Super Admin | Global | Fully undo merge with complete transactional reversal of clinical records, identifiers, account, and superseded consents |
+| `POST` | `/v1/identity/move-record` | Admin Bearer | Global | Reassign mislinked clinical record to correct patient with encounter child cascade |
