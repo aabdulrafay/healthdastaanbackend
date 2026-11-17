@@ -45,6 +45,7 @@ api.healthdastaan.com              staging.healthdastaan.com
 |---|---|---|---|
 | `api.healthdastaan.com` | `backend:3000` | Public (via Nginx HTTPS) | Production NestJS Monolith |
 | `staging.healthdastaan.com` | `backend_staging:3000` | Public / VPN-restricted | Staging NestJS Monolith |
+| `fhir.healthdastaan.com` | Central HAPI FHIR R4 Server | Public / Mutual TLS / API Key | Central FHIR R4 interoperability server |
 | *Internal Network* | `ai-service:8000` | **Private Only** | Python FastAPI AI service; no public routes |
 | *Internal Network* | `postgres:5432` | **Private Only** | Primary PostgreSQL with pgvector & pgcrypto |
 | *Internal Network* | `minio:9000` | Private / Signed URLs | Object storage for medical files |

@@ -8,6 +8,6 @@ import { ConsentModule } from '../consent/consent.module';
   imports: [ConsentModule],
   controllers: [PhrController],
   providers: [PhrService, PhrRepository],
-  exports: [PhrService],
+  exports: [PhrService, PhrRepository],
 })
 export class PhrModule {}
