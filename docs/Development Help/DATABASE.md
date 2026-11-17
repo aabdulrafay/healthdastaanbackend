@@ -344,7 +344,7 @@ Because Neon superuser connections (`neondb_owner`) have `BYPASSRLS` privileges,
    ```
 
 4. **Configure Runtime App Connection**:
-   Set `DATABASE_URL_APP` in your deployment environment variables (e.g. Faable, Doppler, or Kubernetes):
+   Set `DATABASE_URL_APP` in your deployment environment variables (e.g. Doppler, AWS, or Kubernetes):
    ```env
    DATABASE_URL_APP=postgresql://healthdastaan_app:<STRONG_PASSWORD>@ep-gentle-bread-b3ypkyol-pooler.c-4.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
    ```
