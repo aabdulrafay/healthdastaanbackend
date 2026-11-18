@@ -39,13 +39,16 @@ api.healthdastaan.com              staging.healthdastaan.com
 
 ---
 
-## 2. Domain Routing
+## 2. Domain & Ecosystem Routing
 
-| Domain | Target | Access Level | Description |
+| Domain / Client | Target / Role | Target Users | Description |
 |---|---|---|---|
-| `api.healthdastaan.com` | `backend:3000` | Public (via Nginx HTTPS) | Production NestJS Monolith |
-| `staging.healthdastaan.com` | `backend_staging:3000` | Public / VPN-restricted | Staging NestJS Monolith |
-| `fhir.healthdastaan.com` | Central HAPI FHIR R4 Server | Public / Mutual TLS / API Key | Central FHIR R4 interoperability server |
+| `admin.healthdastaan.com` | Internal Platform Admin Web Portal | **HealthDastaan Platform Admins ONLY** (Super Admin, Compliance, Support) | Internal platform administration, organization approvals, global user management, system audit trails, feature flags. |
+| `healthdastaan.com` | Healthcare Web Portal | **Doctors & Organizations** (Hospitals, Clinics, Labs, Admins & Staff) | Hospital facility management, staff invitations, OAuth2 API client provisioning, desktop clinical consultations & EHR. |
+| `healthdastaanmobileapp` | Flutter Mobile Application (iOS & Android) | **Both Patients and Doctors** | Patient PHR sovereignty, vitals tracking, file uploads, dynamic consent management; Doctor mobile clinical record review. |
+| `api.healthdastaan.com` | `backend:3000` | **Universal (All Clients & Services)** | Central NestJS Monolith backend serving all portals, mobile apps, and API clients with strict 4-tier & RLS isolation. |
+| `staging.healthdastaan.com` | `backend_staging:3000` | Staging / QA Environment | Staging NestJS Monolith |
+| `fhir.healthdastaan.com` | Central HAPI FHIR R4 Server | HL7 FHIR Standard Interoperability | Central FHIR R4 interoperability server bridge |
 | *Internal Network* | `ai-service:8000` | **Private Only** | Python FastAPI AI service; no public routes |
 | *Internal Network* | `postgres:5432` | **Private Only** | Primary PostgreSQL with pgvector & pgcrypto |
 | *Internal Network* | `minio:9000` | Private / Signed URLs | Object storage for medical files |

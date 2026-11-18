@@ -316,6 +316,7 @@ E2E Integration Tests (npm run test:e2e):
 - **ADR-028**: Lifelong Clinical Data Retention, Immutability & Audit-Backed Soft Deletions.
 - **ADR-029**: Database Connection Budgeting & Serverless Pooler Resilience.
 - **ADR-030**: HL7 FHIR R4 Idempotent Resource Federation & Cross-Institutional MRN Harmonization.
+- **ADR-031**: Client Portals, Application Ecosystem & Target User Boundaries (`admin.healthdastaan.com` for internal platform admins; `healthdastaan.com` for doctors & organizations; mobile app for patients & doctors; backend for all).
 
 ---
 
