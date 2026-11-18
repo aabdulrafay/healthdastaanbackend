@@ -56,6 +56,8 @@ export const envSchema = z.object({
 
   // HAPI FHIR Server Integration
   HAPI_FHIR_BASE_URL: z.string().url().default('https://fhir.healthdastaan.com'),
+  HAPI_FHIR_USERNAME: z.string().optional(),
+  HAPI_FHIR_PASSWORD: z.string().optional(),
   HAPI_FHIR_API_KEY: z.string().optional(),
 
   // Regional Defaults
