@@ -7,12 +7,20 @@ export class HapiFhirClient {
   private readonly logger = new Logger(HapiFhirClient.name);
   private readonly baseUrl: string;
   private readonly apiKey?: string;
+  private readonly username?: string;
+  private readonly password?: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.baseUrl = this.configService
-      .get<string>('app.fhir.hapiBaseUrl', 'https://fhir.healthdastaan.com')
+    let url = this.configService
+      .get<string>('app.fhir.hapiBaseUrl', 'https://fhir.healthdastaan.com/fhir')
       .replace(/\/+$/, '');
+    if (!url.endsWith('/fhir')) {
+      url = `${url}/fhir`;
+    }
+    this.baseUrl = url;
     this.apiKey = this.configService.get<string>('app.fhir.apiKey');
+    this.username = this.configService.get<string>('app.fhir.username');
+    this.password = this.configService.get<string>('app.fhir.password');
   }
 
   private getHeaders(): Record<string, string> {
@@ -20,7 +28,10 @@ export class HapiFhirClient {
       'Content-Type': 'application/fhir+json',
       Accept: 'application/fhir+json',
     };
-    if (this.apiKey) {
+    if (this.username && this.password) {
+      const basicToken = Buffer.from(`${this.username}:${this.password}`).toString('base64');
+      headers['Authorization'] = `Basic ${basicToken}`;
+    } else if (this.apiKey) {
       headers['Authorization'] = `Bearer ${this.apiKey}`;
     }
     return headers;
