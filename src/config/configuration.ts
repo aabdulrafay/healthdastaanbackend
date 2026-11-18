@@ -54,6 +54,8 @@ export default registerAs('app', () => ({
   },
   fhir: {
     hapiBaseUrl: process.env.HAPI_FHIR_BASE_URL || 'https://fhir.healthdastaan.com',
+    username: process.env.HAPI_FHIR_USERNAME,
+    password: process.env.HAPI_FHIR_PASSWORD,
     apiKey: process.env.HAPI_FHIR_API_KEY,
   },
   defaults: {
