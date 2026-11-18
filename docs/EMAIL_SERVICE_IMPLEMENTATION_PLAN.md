@@ -103,16 +103,14 @@ Below is the production template structure meeting all specified layout requirem
 <body>
   <center class="wrapper">
     <table class="main" width="100%">
-      <!-- 1. TOP LOGO & HEALTHDASTAAN BRAND -->
+      <!-- 1. TOP LOGO FROM public/logo & HEALTHDASTAAN BRAND -->
       <tr>
         <td class="header">
-          <div class="logo-container">
-            <svg class="logo-img" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path>
-            </svg>
+          <div class="logo-container" style="background: none; width: auto; height: auto;">
+            <img src="https://healthdastaan.com/public/logo/logo-white.png" alt="HealthDastaan Logo" style="height: 52px; max-width: 220px; display: inline-block; vertical-align: middle;" />
           </div>
-          <h1 class="brand-name">HealthDastaan</h1>
-          <div class="tagline">Pakistan National PHR Ecosystem</div>
+          <h1 class="brand-name" style="margin-top: 10px;">HealthDastaan</h1>
+          <div class="tagline">Connected Care Infrastructure</div>
         </td>
       </tr>
 
