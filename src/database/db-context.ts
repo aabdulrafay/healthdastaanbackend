@@ -6,6 +6,7 @@ export interface DbContext {
   userId?: string;
   organizationId?: string;
   patientId?: string;
+  practitionerId?: string;
   authorizedPatientIds?: string[];
   identityCorrection?: boolean;
 }

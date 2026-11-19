@@ -12,11 +12,7 @@ import {
   Equals,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsStrongPassword,
-  RequireAtLeastOne,
-  IsPastDate,
-} from 'src/common/validators';
+import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from 'src/common/validators';
 
 @RequireAtLeastOne(['email', 'phone'], {
   message: 'Either email or phone number must be provided for registration',

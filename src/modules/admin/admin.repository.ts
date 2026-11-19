@@ -150,10 +150,7 @@ export class AdminRepository {
   async findAdmins() {
     return this.prisma.user.findMany({
       where: {
-        OR: [
-          { role: 'admin' },
-          { adminProfile: { isNot: null } },
-        ],
+        OR: [{ role: 'admin' }, { adminProfile: { isNot: null } }],
       },
       orderBy: { createdAt: 'desc' },
       include: {
@@ -245,4 +242,3 @@ export class AdminRepository {
     return client.user.delete({ where: { id: userId } });
   }
 }
-

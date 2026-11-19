@@ -1,17 +1,10 @@
-import {
-  registerDecorator,
-  ValidationOptions,
-  ValidationArguments,
-} from 'class-validator';
+import { registerDecorator, ValidationOptions, ValidationArguments } from 'class-validator';
 
 /**
  * Class-level validator that checks whether at least one of the specified properties is provided and non-empty.
  * Example: @RequireAtLeastOne(['email', 'phone'])
  */
-export function RequireAtLeastOne(
-  fields: string[],
-  validationOptions?: ValidationOptions,
-) {
+export function RequireAtLeastOne(fields: string[], validationOptions?: ValidationOptions) {
   return function (target: any) {
     registerDecorator({
       name: 'requireAtLeastOne',
@@ -39,4 +32,3 @@ export function RequireAtLeastOne(
     });
   };
 }
-

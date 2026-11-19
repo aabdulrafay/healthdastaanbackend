@@ -31,9 +31,9 @@ describe('SsrfFilterService & WebhookSignature', () => {
       await expect(service.validateOutboundUrl('http://localhost:3000')).rejects.toThrow(
         BadRequestException,
       );
-      await expect(service.validateOutboundUrl('http://169.254.169.254/latest/meta-data')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.validateOutboundUrl('http://169.254.169.254/latest/meta-data'),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should reject non-http(s) protocols', async () => {
@@ -68,4 +68,3 @@ describe('SsrfFilterService & WebhookSignature', () => {
     });
   });
 });
-

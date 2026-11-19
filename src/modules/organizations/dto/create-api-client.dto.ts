@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayNotEmpty, IsArray, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 export class CreateApiClientDto {
   @ApiProperty({
@@ -30,4 +39,3 @@ export class CreateApiClientDto {
   @IsUUID('4', { message: 'organizationId must be a valid UUIDv4' })
   organizationId?: string;
 }
-

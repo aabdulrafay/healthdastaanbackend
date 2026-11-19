@@ -4,12 +4,14 @@ import {
   ConflictException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { UserStatus, AdminRole, Prisma } from '@prisma/client';
 import { AdminRepository } from './admin.repository';
 import { AuditService } from '../audit/audit.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
+import { MailService } from '../mail/mail.service';
 import {
   ListUsersQueryDto,
   UpdateUserStatusDto,
@@ -27,6 +29,7 @@ export class AdminService {
     private readonly adminRepository: AdminRepository,
     private readonly auditService: AuditService,
     private readonly featureFlagsService: FeatureFlagsService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -61,8 +64,7 @@ export class AdminService {
     }
 
     const previousStatus = user.status;
-    const isBlockingOrSuspending =
-      dto.status === 'blocked' || dto.status === 'suspended';
+    const isBlockingOrSuspending = dto.status === 'blocked' || dto.status === 'suspended';
 
     const updateData: {
       status: UserStatus;
@@ -78,10 +80,7 @@ export class AdminService {
       blockedBy: isBlockingOrSuspending ? adminUserId : null,
     };
 
-    const updatedUser = await this.adminRepository.updateUserStatus(
-      userId,
-      updateData,
-    );
+    const updatedUser = await this.adminRepository.updateUserStatus(userId, updateData);
 
     let revokedTokensCount = 0;
     if (isBlockingOrSuspending) {
@@ -117,6 +116,15 @@ export class AdminService {
     this.logger.log(
       `[Admin] User ${userId} status changed from ${previousStatus} to ${dto.status} by admin ${adminUserId}`,
     );
+
+    if (user.email) {
+      void this.mailService?.sendSecurityAlertEmail(
+        user.email,
+        (user as any).patient?.givenName || (user as any).practitioner?.givenName || 'Valued User',
+        `Account Status Updated: ${dto.status.toUpperCase()}`,
+        `Your HealthDastaan account status has been changed from ${previousStatus} to ${dto.status}.${updateData.blockedReason ? ` Reason: ${updateData.blockedReason}` : ''}`,
+      );
+    }
 
     return {
       message: `User status successfully updated to ${dto.status}`,
@@ -221,22 +229,14 @@ export class AdminService {
     return this.sanitizeUser(createdAdmin);
   }
 
-  async updateAdmin(
-    adminId: string,
-    dto: UpdateAdminDto,
-    adminUserId: string,
-    ipAddress?: string,
-  ) {
+  async updateAdmin(adminId: string, dto: UpdateAdminDto, adminUserId: string, ipAddress?: string) {
     const adminUser = await this.adminRepository.findUserById(adminId);
     if (!adminUser || (!adminUser.adminProfile && adminUser.role !== 'admin')) {
       throw new NotFoundException(`Admin with ID '${adminId}' not found`);
     }
 
     // Safety check: Cannot demote the last active super admin
-    if (
-      dto.isSuperAdmin === false ||
-      (dto.roles && !dto.roles.includes(AdminRole.super_admin))
-    ) {
+    if (dto.isSuperAdmin === false || (dto.roles && !dto.roles.includes(AdminRole.super_admin))) {
       if (adminUser.adminProfile?.isSuperAdmin) {
         const activeSuperAdminCount = await this.adminRepository.countSuperAdmins();
         if (activeSuperAdminCount <= 1) {
@@ -258,10 +258,7 @@ export class AdminService {
       profileData.department = dto.department;
     }
 
-    const updatedProfile = await this.adminRepository.updateAdminProfile(
-      adminId,
-      profileData,
-    );
+    const updatedProfile = await this.adminRepository.updateAdminProfile(adminId, profileData);
 
     await this.auditService.log({
       actorUserId: adminUserId,
@@ -293,9 +290,7 @@ export class AdminService {
     if (adminUser.adminProfile?.isSuperAdmin) {
       const activeSuperAdminCount = await this.adminRepository.countSuperAdmins();
       if (activeSuperAdminCount <= 1) {
-        throw new BadRequestException(
-          'Cannot delete the last active Super Admin of the system',
-        );
+        throw new BadRequestException('Cannot delete the last active Super Admin of the system');
       }
     }
 
@@ -379,4 +374,3 @@ export class AdminService {
     };
   }
 }
-

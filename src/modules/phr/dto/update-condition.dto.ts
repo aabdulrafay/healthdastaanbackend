@@ -3,17 +3,28 @@ import { IsOptional, IsEnum, IsDateString, IsString, MaxLength } from 'class-val
 import { ConditionClinicalStatus, ConditionVerificationStatus } from '@prisma/client';
 
 export class UpdateConditionDto {
-  @ApiPropertyOptional({ enum: ConditionClinicalStatus, example: ConditionClinicalStatus.resolved, description: 'Updated clinical status' })
+  @ApiPropertyOptional({
+    enum: ConditionClinicalStatus,
+    example: ConditionClinicalStatus.resolved,
+    description: 'Updated clinical status',
+  })
   @IsOptional()
   @IsEnum(ConditionClinicalStatus)
   clinicalStatus?: ConditionClinicalStatus;
 
-  @ApiPropertyOptional({ enum: ConditionVerificationStatus, example: ConditionVerificationStatus.confirmed, description: 'Updated verification status' })
+  @ApiPropertyOptional({
+    enum: ConditionVerificationStatus,
+    example: ConditionVerificationStatus.confirmed,
+    description: 'Updated verification status',
+  })
   @IsOptional()
   @IsEnum(ConditionVerificationStatus)
   verificationStatus?: ConditionVerificationStatus;
 
-  @ApiPropertyOptional({ example: 'Essential hypertension well-managed under medication', description: 'Updated clinical description' })
+  @ApiPropertyOptional({
+    example: 'Essential hypertension well-managed under medication',
+    description: 'Updated clinical description',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(255)
@@ -24,9 +35,11 @@ export class UpdateConditionDto {
   @IsDateString()
   onsetDate?: string;
 
-  @ApiPropertyOptional({ example: '2026-11-01', description: 'Date condition was resolved or went into remission' })
+  @ApiPropertyOptional({
+    example: '2026-11-01',
+    description: 'Date condition was resolved or went into remission',
+  })
   @IsOptional()
   @IsDateString()
   abatementDate?: string;
 }
-

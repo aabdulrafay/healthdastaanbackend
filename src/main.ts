@@ -1,14 +1,21 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
+import { join } from 'path';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
+  });
+
+  // Serve static assets from public/ (e.g. public/logo/ for emails and UI branding)
+  app.useStaticAssets(join(process.cwd(), 'public'), {
+    prefix: '/public/',
   });
 
   // Attach nestjs-pino structured logger
@@ -110,7 +117,9 @@ async function bootstrap() {
     SwaggerModule.setup('v1/docs', app, document);
     pinoLogger.log(`Swagger OpenAPI documentation available at http://localhost:${port}/v1/docs`);
   } else {
-    pinoLogger.log('Swagger documentation is disabled in production for security (anti-reconnaissance)');
+    pinoLogger.log(
+      'Swagger documentation is disabled in production for security (anti-reconnaissance)',
+    );
   }
 
   await app.listen(port);

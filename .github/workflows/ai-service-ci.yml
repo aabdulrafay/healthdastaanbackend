@@ -32,5 +32,7 @@ jobs:
         run: ruff check ai-service
 
       - name: Run Pytest
+        env:
+          PYTHONPATH: ai-service
         run: pytest ai-service/tests
 

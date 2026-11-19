@@ -5,7 +5,9 @@ export default registerAs('app', () => ({
   port: parseInt(process.env.PORT || '3000', 10),
   appName: process.env.APP_NAME || 'HealthDastaanBackend',
   appVersion: process.env.APP_VERSION || '1.0.0',
-  enableSwagger: process.env.ENABLE_SWAGGER === 'true' || (process.env.NODE_ENV !== 'production' && process.env.ENABLE_SWAGGER !== 'false'),
+  enableSwagger:
+    process.env.ENABLE_SWAGGER === 'true' ||
+    (process.env.NODE_ENV !== 'production' && process.env.ENABLE_SWAGGER !== 'false'),
   database: {
     url: process.env.DATABASE_URL,
     directUrl: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,
@@ -49,6 +51,17 @@ export default registerAs('app', () => ({
     llmModel: process.env.LLM_MODEL || 'llama3.2',
     embeddingModel: process.env.EMBEDDING_MODEL || 'nomic-embed-text',
     ollamaBaseUrl: process.env.OLLAMA_BASE_URL || 'http://ollama:11434',
+  },
+  fhir: {
+    hapiBaseUrl: process.env.HAPI_FHIR_BASE_URL || 'https://fhir.healthdastaan.com',
+    username: process.env.HAPI_FHIR_USERNAME,
+    password: process.env.HAPI_FHIR_PASSWORD,
+    apiKey: process.env.HAPI_FHIR_API_KEY,
+  },
+  email: {
+    apiKey: process.env.EMAIL_API_KEY,
+    from: process.env.EMAIL_FROM || 'HealthDastaan <noreply@healthdastaan.com>',
+    frontendUrl: process.env.FRONTEND_URL || 'https://healthdastaan.com',
   },
   defaults: {
     locale: process.env.DEFAULT_LOCALE || 'en-PK',

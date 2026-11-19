@@ -35,9 +35,7 @@ export const envSchema = z.object({
   S3_BUCKET_NAME: z.string().default('healthdastaan-docs'),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
-  S3_USE_SSL: z
-    .preprocess((val) => val === true || val === 'true', z.boolean())
-    .default(true),
+  S3_USE_SSL: z.preprocess((val) => val === true || val === 'true', z.boolean()).default(true),
 
   MINIO_ENDPOINT: z.string().optional().default('localhost'),
   MINIO_PORT: z.coerce.number().optional().default(9000),
@@ -55,6 +53,17 @@ export const envSchema = z.object({
   LLM_MODEL: z.string().default('llama3.2'),
   EMBEDDING_MODEL: z.string().default('nomic-embed-text'),
   OLLAMA_BASE_URL: z.string().default('http://ollama:11434'),
+
+  // HAPI FHIR Server Integration
+  HAPI_FHIR_BASE_URL: z.string().url().default('https://fhir.healthdastaan.com'),
+  HAPI_FHIR_USERNAME: z.string().optional(),
+  HAPI_FHIR_PASSWORD: z.string().optional(),
+  HAPI_FHIR_API_KEY: z.string().optional(),
+
+  // Transactional Email Service (Resend)
+  EMAIL_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().default('HealthDastaan <noreply@healthdastaan.com>'),
+  FRONTEND_URL: z.string().default('https://healthdastaan.com'),
 
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),

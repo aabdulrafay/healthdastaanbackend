@@ -22,10 +22,7 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { OrganizationsService } from './organizations.service';
-import {
-  RegisterOrganizationDto,
-  CreateApiClientDto,
-} from './dto';
+import { RegisterOrganizationDto, CreateApiClientDto } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
@@ -59,11 +56,11 @@ export class OrganizationsController {
   })
   @ApiResponse({ status: HttpStatus.CREATED, description: 'Organization successfully registered' })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation failed' })
-  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'Official email or admin email/phone already registered' })
-  async registerOrganization(
-    @Body() dto: RegisterOrganizationDto,
-    @Req() req: Request,
-  ) {
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Official email or admin email/phone already registered',
+  })
+  async registerOrganization(@Body() dto: RegisterOrganizationDto, @Req() req: Request) {
     return this.orgService.registerOrganization(dto, this.getClientIp(req));
   }
 
@@ -97,8 +94,14 @@ export class OrganizationsController {
       'Generates clientId and a raw clientSecret. The clientSecret is shown only once upon creation and cannot be retrieved later.',
   })
   @ApiResponse({ status: HttpStatus.CREATED, description: 'API Client created with credentials' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Organization not in verified status' })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Requires owner or admin role in organization' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Organization not in verified status',
+  })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Requires owner or admin role in organization',
+  })
   async createApiClient(
     @Body() dto: CreateApiClientDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -123,4 +126,3 @@ export class OrganizationsController {
     return this.orgService.deleteApiClient(user.id, id, this.getClientIp(req));
   }
 }
-

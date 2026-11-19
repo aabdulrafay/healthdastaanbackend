@@ -22,9 +22,10 @@ Comprehensive developer reference for all Personal Health Record (PHR) APIs in t
 
 ### Zero Client Trust & Security Architecture
 1. **Server-Side Patient Scoping**: Clients cannot pass arbitrary `patientId` parameters in clinical mutations or queries. The backend extracts `user.patientId` directly from the validated JWT session or resolves the user's active patient record server-side.
-2. **PostgreSQL RLS Parameterization**: Every database query executes through `PrismaService.withContext(ctx, tx => ...)` setting `app.current_patient_id`, `app.user_id`, and `app.current_org_id` in database session variables.
-3. **Defense-in-Depth ID Scoping**: Every individual record fetch (`GET /:id`) and update (`PATCH /:id`) enforces `where: { id, patientId: ctx.patientId }` at both the database and repository layers, guaranteeing cross-tenant isolation.
-4. **Clinical Document Security (ADR-BE-007)**: Multipart uploads enforce binary magic bytes sniffing, 5MB size limit, unconditional SVG rejection (stored XSS prevention), and SHA-256 cryptographic checksum calculation.
+2. **PostgreSQL RLS Parameterization**: Every database query executes through `PrismaService.withContext(ctx, tx => ...)` setting `app.current_patient_id`, `app.current_practitioner_id`, `app.user_id`, and `app.current_org_id` in database session variables.
+3. **Zero-Trust Consent Enforcement (ADR-023)**: When a practitioner or healthcare organization accesses clinical records, `PhrService` invokes `ConsentService.hasActiveConsent()` gating encounters, vitals, conditions, medications, allergies, and documents. If active consent is missing or expired, the request fails with `403 Forbidden`.
+4. **Defense-in-Depth ID Scoping**: Every individual record fetch (`GET /:id`) and update (`PATCH /:id`) verifies caller authorization and consent before returning clinical data, guaranteeing cross-tenant isolation.
+5. **Clinical Document Security (ADR-BE-007)**: Multipart uploads enforce binary magic bytes sniffing, 5MB size limit, unconditional SVG rejection (stored XSS prevention), and SHA-256 cryptographic checksum calculation.
 
 ---
 

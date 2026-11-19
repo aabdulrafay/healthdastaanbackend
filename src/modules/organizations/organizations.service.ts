@@ -6,6 +6,7 @@ import {
   BadRequestException,
   UnauthorizedException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
@@ -14,6 +15,7 @@ import { ConfigService } from '@nestjs/config';
 import { OrganizationStatus, OrgStaffRole, MemberStatus, UserStatus } from '@prisma/client';
 import { OrganizationsRepository } from './organizations.repository';
 import { AuditService } from '../audit/audit.service';
+import { MailService } from '../mail/mail.service';
 import {
   RegisterOrganizationDto,
   UpdateOrganizationStatusDto,
@@ -31,6 +33,7 @@ export class OrganizationsService {
     private readonly auditService: AuditService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   // ============================================================================
@@ -116,6 +119,20 @@ export class OrganizationsService {
       },
     });
 
+    // Non-blocking email dispatch to admin and official contact
+    void this.mailService?.sendOtpEmail(
+      adminEmail,
+      dto.admin_full_name || 'Administrator',
+      code,
+      'verify_account',
+    );
+    void this.mailService?.sendOrganizationStatusEmail(
+      officialEmail,
+      dto.admin_full_name || 'Administrator',
+      result.organization.name,
+      'pending',
+    );
+
     return {
       organization: {
         id: result.organization.id,
@@ -180,7 +197,10 @@ export class OrganizationsService {
     const updated = await this.orgRepository.updateOrganizationStatus(id, targetStatus);
 
     // ADR-BE-002: Cascade Token Revocation & Kill-Switch on Suspension or Rejection
-    if (targetStatus === OrganizationStatus.suspended || targetStatus === OrganizationStatus.rejected) {
+    if (
+      targetStatus === OrganizationStatus.suspended ||
+      targetStatus === OrganizationStatus.rejected
+    ) {
       await this.orgRepository.revokeAllApiClientsForOrg(id);
       this.logger.warn(
         `[Organizations] Revoked active API clients for ${targetStatus} organization ${id}`,
@@ -205,6 +225,16 @@ export class OrganizationsService {
     this.logger.log(
       `[Organizations] Status of ${org.name} (${id}) updated from ${org.status} to ${targetStatus} by admin ${adminUserId}`,
     );
+
+    if (org.contactEmail) {
+      void this.mailService?.sendOrganizationStatusEmail(
+        org.contactEmail,
+        org.name,
+        org.name,
+        targetStatus,
+        dto.reason,
+      );
+    }
 
     return {
       id: updated.id,
@@ -379,7 +409,10 @@ export class OrganizationsService {
       throw new ForbiddenException('User does not belong to the specified organization');
     }
 
-    if (membership.staffRole !== OrgStaffRole.owner && membership.staffRole !== OrgStaffRole.admin) {
+    if (
+      membership.staffRole !== OrgStaffRole.owner &&
+      membership.staffRole !== OrgStaffRole.admin
+    ) {
       throw new ForbiddenException(
         `Insufficient privileges: requires organization 'owner' or 'admin' role (user has '${membership.staffRole}')`,
       );
@@ -402,4 +435,3 @@ export class OrganizationsService {
     return { code, codeHash };
   }
 }
-

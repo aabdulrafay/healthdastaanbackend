@@ -18,4 +18,3 @@ export class ClientCredentialsLoginDto {
   @IsString({ message: 'clientSecret must be a string' })
   clientSecret: string;
 }
-

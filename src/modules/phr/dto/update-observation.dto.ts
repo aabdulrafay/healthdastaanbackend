@@ -1,10 +1,22 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsEnum, IsNumber, IsString, IsBoolean, IsDateString, MaxLength } from 'class-validator';
+import {
+  IsOptional,
+  IsEnum,
+  IsNumber,
+  IsString,
+  IsBoolean,
+  IsDateString,
+  MaxLength,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ObservationStatus } from '@prisma/client';
 
 export class UpdateObservationDto {
-  @ApiPropertyOptional({ enum: ObservationStatus, example: ObservationStatus.amended, description: 'Updated observation status' })
+  @ApiPropertyOptional({
+    enum: ObservationStatus,
+    example: ObservationStatus.amended,
+    description: 'Updated observation status',
+  })
   @IsOptional()
   @IsEnum(ObservationStatus)
   status?: ObservationStatus;
@@ -43,14 +55,19 @@ export class UpdateObservationDto {
   @Transform(({ value }) => (value !== undefined && value !== null ? Number(value) : value))
   referenceHigh?: number;
 
-  @ApiPropertyOptional({ example: true, description: 'Active state of observation (set false for soft delete)' })
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Active state of observation (set false for soft delete)',
+  })
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
 
-  @ApiPropertyOptional({ example: '2026-11-10T09:15:00.000Z', description: 'Updated effective date/time' })
+  @ApiPropertyOptional({
+    example: '2026-11-10T09:15:00.000Z',
+    description: 'Updated effective date/time',
+  })
   @IsOptional()
   @IsDateString()
   effectiveTime?: string;
 }
-

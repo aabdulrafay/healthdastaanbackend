@@ -283,12 +283,10 @@ describe('Organizations & API Clients System (e2e)', () => {
 
   describe('5. POST /v1/auth/client-credentials', () => {
     it('should authenticate client credentials and return access token', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/v1/auth/client-credentials')
-        .send({
-          clientId: createdClientId,
-          clientSecret: createdClientSecret,
-        });
+      const res = await request(app.getHttpServer()).post('/v1/auth/client-credentials').send({
+        clientId: createdClientId,
+        clientSecret: createdClientSecret,
+      });
 
       expect(res.status).toBe(200);
       expect(res.body.access_token).toBeDefined();
@@ -297,12 +295,10 @@ describe('Organizations & API Clients System (e2e)', () => {
     });
 
     it('should reject invalid client secret with 401', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/v1/auth/client-credentials')
-        .send({
-          clientId: createdClientId,
-          clientSecret: 'invalid_secret_wrong_123',
-        });
+      const res = await request(app.getHttpServer()).post('/v1/auth/client-credentials').send({
+        clientId: createdClientId,
+        clientSecret: 'wrong-secret',
+      });
 
       expect(res.status).toBe(401);
     });
@@ -370,4 +366,3 @@ describe('Organizations & API Clients System (e2e)', () => {
     });
   });
 });
-

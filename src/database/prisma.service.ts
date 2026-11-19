@@ -64,15 +64,22 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   async withContext<T>(
     ctx: DbContext,
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number },
   ): Promise<T> {
     if (ctx.userId) validateUuid(ctx.userId, 'userId');
     if (ctx.organizationId) validateUuid(ctx.organizationId, 'organizationId');
     if (ctx.patientId) validateUuid(ctx.patientId, 'patientId');
+    if (ctx.practitionerId) validateUuid(ctx.practitionerId, 'practitionerId');
     if (ctx.authorizedPatientIds && ctx.authorizedPatientIds.length > 0) {
       for (const authId of ctx.authorizedPatientIds) {
         validateUuid(authId, 'authorizedPatientId');
       }
     }
+
+    const txOptions = {
+      maxWait: options?.maxWait ?? 10000,
+      timeout: options?.timeout ?? (ctx.identityCorrection ? 30000 : 10000),
+    };
 
     return this.$transaction(async (tx) => {
       if (ctx.userId) {
@@ -84,16 +91,19 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       if (ctx.patientId) {
         await tx.$executeRaw`SELECT set_config('app.current_patient_id', ${ctx.patientId}, true)`;
       }
+      if (ctx.practitionerId) {
+        await tx.$executeRaw`SELECT set_config('app.current_practitioner_id', ${ctx.practitionerId}, true)`;
+      }
       if (ctx.authorizedPatientIds && ctx.authorizedPatientIds.length > 0) {
         const joined = ctx.authorizedPatientIds.join(',');
         await tx.$executeRaw`SELECT set_config('app.authorized_patient_ids', ${joined}, true)`;
       }
-      if (ctx.identityCorrection !== undefined) {
-        const flag = ctx.identityCorrection ? 'true' : 'false';
+      if (ctx.identityCorrection) {
+        const flag = 'true';
         await tx.$executeRaw`SELECT set_config('app.identity_correction', ${flag}, true)`;
       }
 
       return await fn(tx);
-    });
+    }, txOptions);
   }
 }

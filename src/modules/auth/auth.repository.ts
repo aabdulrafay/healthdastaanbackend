@@ -104,10 +104,7 @@ export class AuthRepository {
   /**
    * Create a new user record
    */
-  async createUser(
-    data: Prisma.UserCreateInput,
-    tx?: Prisma.TransactionClient,
-  ): Promise<User> {
+  async createUser(data: Prisma.UserCreateInput, tx?: Prisma.TransactionClient): Promise<User> {
     const client = tx || this.prisma;
     return client.user.create({ data });
   }
@@ -350,9 +347,7 @@ export class AuthRepository {
   /**
    * Find or create system organization for patient onboarding
    */
-  async findOrCreateSystemOrganization(
-    tx?: Prisma.TransactionClient,
-  ): Promise<string> {
+  async findOrCreateSystemOrganization(tx?: Prisma.TransactionClient): Promise<string> {
     const client = tx || this.prisma;
     const systemOrg = await client.organization.findFirst({
       where: { isSystem: true },
@@ -378,11 +373,7 @@ export class AuthRepository {
   /**
    * Upsert device push notification token
    */
-  async saveDeviceToken(
-    userId: string,
-    token: string,
-    platform: DevicePlatform,
-  ) {
+  async saveDeviceToken(userId: string, token: string, platform: DevicePlatform) {
     return this.prisma.deviceToken.upsert({
       where: { token },
       update: {

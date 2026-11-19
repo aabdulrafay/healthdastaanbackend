@@ -1,19 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsOptional,
-  IsUUID,
-  IsInt,
-  Min,
-  Max,
-} from 'class-validator';
+import { IsEnum, IsOptional, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
-import {
-  ConsentStatus,
-  ConsentGranteeType,
-  ConsentDataType,
-  ConsentPurpose,
-} from '@prisma/client';
+import { ConsentStatus, ConsentGranteeType, ConsentDataType, ConsentPurpose } from '@prisma/client';
 
 export class QueryConsentsDto {
   @ApiPropertyOptional({
@@ -84,4 +72,3 @@ export class QueryConsentsDto {
   @Max(100)
   limit?: number = 20;
 }
-
