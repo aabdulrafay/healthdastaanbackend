@@ -58,6 +58,11 @@ export default registerAs('app', () => ({
     password: process.env.HAPI_FHIR_PASSWORD,
     apiKey: process.env.HAPI_FHIR_API_KEY,
   },
+  email: {
+    apiKey: process.env.EMAIL_API_KEY,
+    from: process.env.EMAIL_FROM || 'HealthDastaan <noreply@healthdastaan.com>',
+    frontendUrl: process.env.FRONTEND_URL || 'https://healthdastaan.com',
+  },
   defaults: {
     locale: process.env.DEFAULT_LOCALE || 'en-PK',
     timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Karachi',

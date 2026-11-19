@@ -5,9 +5,11 @@ import {
   ForbiddenException,
   ConflictException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ConsentRepository } from './consent.repository';
 import { AuditService } from '../audit/audit.service';
+import { MailService } from '../mail/mail.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { DbContext } from 'src/database/db-context';
 import {
@@ -34,6 +36,7 @@ export class ConsentService {
   constructor(
     private readonly consentRepository: ConsentRepository,
     private readonly auditService: AuditService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   // ============================================================================
@@ -95,11 +98,13 @@ export class ConsentService {
     }
 
     // Verify polymorphic grantee existence
+    let granteeName = dto.granteeId;
     if (dto.granteeType === ConsentGranteeType.practitioner) {
       const practitioner = await this.consentRepository.findPractitionerById(dto.granteeId);
       if (!practitioner) {
         throw new NotFoundException(`Practitioner grantee not found with ID ${dto.granteeId}`);
       }
+      granteeName = `Dr. ${practitioner.givenName} ${practitioner.familyName}`;
     } else if (dto.granteeType === ConsentGranteeType.organization) {
       const organization = await this.consentRepository.findOrganizationById(dto.granteeId);
       if (!organization) {
@@ -110,6 +115,7 @@ export class ConsentService {
           'Cannot grant consent to an unverified, inactive, or suspended organization',
         );
       }
+      granteeName = organization.name;
     }
 
     // Duplicate active consent prevention (Finding S-06)
@@ -128,7 +134,7 @@ export class ConsentService {
     }
 
     // Transactional consent record + audit log creation (Findings S-05, S-07, S-10)
-    return this.consentRepository.withTransaction(ctx, async (tx) => {
+    const createdConsent = await this.consentRepository.withTransaction(ctx, async (tx) => {
       const consent = await this.consentRepository.createConsentInTransaction(tx, {
         patientId,
         granteeType: dto.granteeType,
@@ -166,6 +172,18 @@ export class ConsentService {
 
       return consent;
     });
+
+    if (user.email) {
+      void this.mailService?.sendConsentNotification(user.email, user.fullName || 'Valued Patient', {
+        event: 'granted',
+        granteeName,
+        granteeType: dto.granteeType,
+        dataTypes: [dto.dataType],
+        periodEnd: periodEndDate.toISOString().split('T')[0],
+      });
+    }
+
+    return createdConsent;
   }
 
   // ============================================================================
@@ -251,6 +269,15 @@ export class ConsentService {
       this.logger.log(
         `Purged ${deletedEmbeddingsCount} patient vector embeddings for withdrawn consent ${id}`,
       );
+    }
+
+    if (user.email) {
+      void this.mailService?.sendConsentNotification(user.email, user.fullName || 'Valued Patient', {
+        event: 'withdrawn',
+        granteeName: `Grantee (${consent.granteeType})`,
+        granteeType: consent.granteeType,
+        withdrawnReason: dto?.withdrawnReason?.trim() || 'Revoked by patient',
+      });
     }
 
     return updated;

@@ -4,12 +4,14 @@ import {
   ConflictException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { UserStatus, AdminRole, Prisma } from '@prisma/client';
 import { AdminRepository } from './admin.repository';
 import { AuditService } from '../audit/audit.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
+import { MailService } from '../mail/mail.service';
 import {
   ListUsersQueryDto,
   UpdateUserStatusDto,
@@ -27,6 +29,7 @@ export class AdminService {
     private readonly adminRepository: AdminRepository,
     private readonly auditService: AuditService,
     private readonly featureFlagsService: FeatureFlagsService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -113,6 +116,15 @@ export class AdminService {
     this.logger.log(
       `[Admin] User ${userId} status changed from ${previousStatus} to ${dto.status} by admin ${adminUserId}`,
     );
+
+    if (user.email) {
+      void this.mailService?.sendSecurityAlertEmail(
+        user.email,
+        (user as any).patient?.givenName || (user as any).practitioner?.givenName || 'Valued User',
+        `Account Status Updated: ${dto.status.toUpperCase()}`,
+        `Your HealthDastaan account status has been changed from ${previousStatus} to ${dto.status}.${updateData.blockedReason ? ` Reason: ${updateData.blockedReason}` : ''}`,
+      );
+    }
 
     return {
       message: `User status successfully updated to ${dto.status}`,
