@@ -33,9 +33,10 @@ This repository hosts the backend system engineered as a high-performance **Modu
      │ │  • auth             • phr (FHIR R4 longitudinal)   │ │
      │ │  • admin            • organizations & clinics      │ │
      │ │  • audit            • consent & cross-access       │ │
-     │ │  • feature-flags    • appointments & scheduling    │ │
-     │ │  • mental-health    • notifications                │ │
-     │ │  • health           • database (Prisma + RLS ctx)  │ │
+     │ │  • identity (MPI)   • fhir (HL7 R4 + HAPI bridge)  │ │
+     │ │  • mail (Resend)    • feature-flags                │ │
+     │ │  • appointments     • mental-health                │ │
+     │ │  • notifications    • health & database (RLS ctx)  │ │
      │ └────────────────────────────────────────────────────┘ │
      └───────┬───────────────────┬─────────────────────┬──────┘
              │                   │                     │
@@ -188,6 +189,13 @@ curl http://localhost:3000/v1/health
 | `LLM_MODEL` | Swappable LLM model name | `llama3.2` |
 | `EMBEDDING_MODEL` | Swappable embedding model name | `nomic-embed-text` |
 | `OLLAMA_BASE_URL` | Inference host URL | `http://ollama:11434` |
+| `HAPI_FHIR_BASE_URL` | External HAPI FHIR server base endpoint | `https://fhir.healthdastaan.com` |
+| `HAPI_FHIR_USERNAME` | Basic auth username for HAPI FHIR server | `admin` |
+| `HAPI_FHIR_PASSWORD` | Basic auth password for HAPI FHIR server | `password` |
+| `HAPI_FHIR_API_KEY` | Optional API key token for FHIR gateway | `your-fhir-api-key` |
+| `EMAIL_API_KEY` | Resend API key (omitted/empty activates simulation mode) | `re_your_resend_api_key` |
+| `EMAIL_FROM` | Transactional email sender display & address | `HealthDastaan <noreply@healthdastaan.com>` |
+| `FRONTEND_URL` | Web portal base URL for email action links | `https://healthdastaan.com` |
 | `DEFAULT_LOCALE` | System regional locale | `en-PK` |
 | `DEFAULT_TIMEZONE` | System default timezone | `Asia/Karachi` |
 
