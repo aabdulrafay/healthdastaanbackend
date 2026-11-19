@@ -203,7 +203,9 @@ RLS is enabled and forced (`FORCE ROW LEVEL SECURITY`) across 23 tables:
   OR app_identity_correction()
   ```
 
-#### Special Policy Exceptions
+#### Special Policy Exceptions & Governance Tables
+- **`consents` (RLS Protected)**: Gated by patient ownership, authorized practitioner grantee ID (`app_practitioner_id()`), organization ID (`app_org_id()`), or authorized patient list (`app_authorized_patient_ids()`). Hardened with partial unique index `consents_active_unique_idx` preventing duplicate active grants and high-speed composite index `idx_consents_check_perf`.
+- **`audit_log` (RLS Protected & Append-Only)**: SELECT is restricted to patient records (`patient_id = app_patient_id()`), actor user (`actor_user_id = app_user_id()`), or facility (`org_id = app_org_id()`). `INSERT` allows audit trail writes (`WITH CHECK (true)`). Mutating queries (`UPDATE`/`DELETE`) are unconditionally blocked by database trigger `audit_log_prevent_mutation`.
 - **`fhir_resources`**: `patient_id` may be NULL (for practitioner and organization resources). When NULL, visibility is strictly restricted to `organization_id = app_org_id()`.
 - **`goals`**: Has no direct `patient_id` or `organization_id`. Policies join through parent `care_plans`:
   ```sql
@@ -229,7 +231,7 @@ The `app_authorized_patient_ids()` function is the extension point for cross-org
 
 ## 5. Tables Excluded from RLS
 
-The following 21 tables do **not** have Row-Level Security enabled. They are accessible only through privileged central services:
+The following 19 tables do **not** have Row-Level Security enabled. They are accessible only through privileged central services:
 
 | Table Name | Rationale for Exclusion |
 |---|---|
@@ -247,8 +249,6 @@ The following 21 tables do **not** have Row-Level Security enabled. They are acc
 | `practitioner_credentials` | Licensing verification documents audited exclusively by central system administrators. |
 | `practitioner_roles` | Public scheduling and directory data (consultation fees, language proficiencies). |
 | `availability_slots` | Publicly viewable schedule slots required for patient appointment booking. |
-| `consents` | Global policy engine evaluated by `ConsentService` to calculate `authorizedPatientIds`. |
-| `audit_log` | Central compliance repository protected against modification by append-only triggers. |
 | `idempotency_keys` | Distributed HTTP request cache evaluated by middleware before tenant context resolution. |
 | `knowledge_chunks` | Shared clinical and mental health RAG knowledge base (generic medical literature). |
 | `device_tokens` | Notification dispatch registry addressed by user UUID for push alerts. |

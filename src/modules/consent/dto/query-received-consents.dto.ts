@@ -1,22 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsOptional,
-  IsUUID,
-  IsInt,
-  Min,
-  Max,
-} from 'class-validator';
+import { IsEnum, IsOptional, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
-import {
-  ConsentStatus,
-  ConsentDataType,
-  ConsentPurpose,
-} from '@prisma/client';
+import { ConsentStatus, ConsentDataType, ConsentPurpose } from '@prisma/client';
 
 export class QueryReceivedConsentsDto {
   @ApiPropertyOptional({
-    description: 'Filter for a specific organization UUID when caller belongs to multiple facilities',
+    description:
+      'Filter for a specific organization UUID when caller belongs to multiple facilities',
     example: 'd3b07384-d113-494b-9c8e-aa8939a06f33',
   })
   @IsOptional()
@@ -74,4 +64,3 @@ export class QueryReceivedConsentsDto {
   @Max(100)
   limit?: number = 20;
 }
-

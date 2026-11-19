@@ -1,4 +1,13 @@
-import { PrismaClient, UserRole, UserStatus, Gender, IdentifierType, AppointmentStatus, AppointmentType, ObservationStatus } from '@prisma/client';
+import {
+  PrismaClient,
+  UserRole,
+  UserStatus,
+  Gender,
+  IdentifierType,
+  AppointmentStatus,
+  AppointmentType,
+  ObservationStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../src/database/prisma.service';
 
 const shouldRun = process.env.RUN_DB_TESTS === 'true' && Boolean(process.env.DATABASE_URL_APP);

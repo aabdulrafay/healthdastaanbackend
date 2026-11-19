@@ -72,7 +72,10 @@ export class PhrRepository {
     return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : op(this.prisma);
   }
 
-  async createPatientIdentifier(data: Prisma.PatientIdentifierUncheckedCreateInput, ctx?: DbContext) {
+  async createPatientIdentifier(
+    data: Prisma.PatientIdentifierUncheckedCreateInput,
+    ctx?: DbContext,
+  ) {
     const op = (tx: Prisma.TransactionClient | PrismaService) =>
       tx.patientIdentifier.create({
         data,
@@ -108,7 +111,9 @@ export class PhrRepository {
           organization: { select: { id: true, name: true, typeCode: true } },
           practitionerRole: {
             include: {
-              practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
+              practitioner: {
+                select: { id: true, givenName: true, familyName: true, category: true },
+              },
             },
           },
         },
@@ -147,7 +152,9 @@ export class PhrRepository {
             organization: { select: { id: true, name: true, typeCode: true } },
             practitionerRole: {
               include: {
-                practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
+                practitioner: {
+                  select: { id: true, givenName: true, familyName: true, category: true },
+                },
               },
             },
             _count: {
@@ -177,12 +184,14 @@ export class PhrRepository {
   async findEncounterById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.encounter.findFirst({
-        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        where: { id },
         include: {
           organization: { select: { id: true, name: true, typeCode: true } },
           practitionerRole: {
             include: {
-              practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
+              practitioner: {
+                select: { id: true, givenName: true, familyName: true, category: true },
+              },
             },
           },
           observations: {
@@ -290,7 +299,7 @@ export class PhrRepository {
   async findObservationById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.observation.findFirst({
-        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        where: { id },
         include: {
           organization: { select: { id: true, name: true } },
           encounter: { select: { id: true, status: true, periodStart: true } },
@@ -368,7 +377,7 @@ export class PhrRepository {
   async findConditionById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.condition.findFirst({
-        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        where: { id },
         include: {
           organization: { select: { id: true, name: true } },
           encounter: { select: { id: true, status: true } },
@@ -391,7 +400,10 @@ export class PhrRepository {
   // 5. MEDICATION REQUESTS (Prescribed)
   // ============================================================================
 
-  async createMedicationRequest(data: Prisma.MedicationRequestUncheckedCreateInput, ctx: DbContext) {
+  async createMedicationRequest(
+    data: Prisma.MedicationRequestUncheckedCreateInput,
+    ctx: DbContext,
+  ) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.medicationRequest.create({
         data,
@@ -403,7 +415,11 @@ export class PhrRepository {
     );
   }
 
-  async findMedicationRequests(patientId: string, query: QueryMedicationRequestsDto, ctx: DbContext) {
+  async findMedicationRequests(
+    patientId: string,
+    query: QueryMedicationRequestsDto,
+    ctx: DbContext,
+  ) {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
@@ -451,7 +467,7 @@ export class PhrRepository {
   async findMedicationRequestById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.medicationRequest.findFirst({
-        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        where: { id },
         include: {
           organization: { select: { id: true, name: true } },
           encounter: { select: { id: true, status: true } },
@@ -465,7 +481,11 @@ export class PhrRepository {
     );
   }
 
-  async updateMedicationRequest(id: string, data: Prisma.MedicationRequestUpdateInput, ctx: DbContext) {
+  async updateMedicationRequest(
+    id: string,
+    data: Prisma.MedicationRequestUpdateInput,
+    ctx: DbContext,
+  ) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.medicationRequest.update({
         where: { id },
@@ -478,7 +498,10 @@ export class PhrRepository {
   // 6. MEDICATION STATEMENTS (Patient-Reported)
   // ============================================================================
 
-  async createMedicationStatement(data: Prisma.MedicationStatementUncheckedCreateInput, ctx: DbContext) {
+  async createMedicationStatement(
+    data: Prisma.MedicationStatementUncheckedCreateInput,
+    ctx: DbContext,
+  ) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.medicationStatement.create({
         data,
@@ -489,7 +512,11 @@ export class PhrRepository {
     );
   }
 
-  async findMedicationStatements(patientId: string, query: QueryMedicationStatementsDto, ctx: DbContext) {
+  async findMedicationStatements(
+    patientId: string,
+    query: QueryMedicationStatementsDto,
+    ctx: DbContext,
+  ) {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
@@ -531,7 +558,7 @@ export class PhrRepository {
   async findMedicationStatementById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.medicationStatement.findFirst({
-        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        where: { id },
         include: {
           organization: { select: { id: true, name: true } },
         },
@@ -539,7 +566,11 @@ export class PhrRepository {
     );
   }
 
-  async updateMedicationStatement(id: string, data: Prisma.MedicationStatementUpdateInput, ctx: DbContext) {
+  async updateMedicationStatement(
+    id: string,
+    data: Prisma.MedicationStatementUpdateInput,
+    ctx: DbContext,
+  ) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.medicationStatement.update({
         where: { id },
@@ -605,7 +636,7 @@ export class PhrRepository {
   async findAllergyById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.allergyIntolerance.findFirst({
-        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        where: { id },
         include: {
           organization: { select: { id: true, name: true } },
         },
@@ -626,7 +657,10 @@ export class PhrRepository {
   // 8. DOCUMENT REFERENCES
   // ============================================================================
 
-  async createDocumentReference(data: Prisma.DocumentReferenceUncheckedCreateInput, ctx: DbContext) {
+  async createDocumentReference(
+    data: Prisma.DocumentReferenceUncheckedCreateInput,
+    ctx: DbContext,
+  ) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.documentReference.create({
         data,
@@ -689,7 +723,7 @@ export class PhrRepository {
   async findDocumentReferenceById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.documentReference.findFirst({
-        where: { id, ...(ctx.patientId ? { patientId: ctx.patientId } : {}) },
+        where: { id },
         include: {
           organization: { select: { id: true, name: true } },
           encounter: { select: { id: true, status: true } },
@@ -699,7 +733,11 @@ export class PhrRepository {
     );
   }
 
-  async updateDocumentReference(id: string, data: Prisma.DocumentReferenceUpdateInput, ctx: DbContext) {
+  async updateDocumentReference(
+    id: string,
+    data: Prisma.DocumentReferenceUpdateInput,
+    ctx: DbContext,
+  ) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.documentReference.update({
         where: { id },

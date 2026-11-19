@@ -370,6 +370,30 @@ This document tracks all foundational architecture, security, and engineering de
 
 ---
 
+### ADR-031: Client Portals, Application Ecosystem & Target User Boundaries
+- **Status**: Accepted & Enforced
+- **Context**: In an enterprise healthcare ecosystem with diverse actors (platform operators, hospitals, clinics, medical practitioners, and patients), ambiguity around client applications, domain routing, and target user personas leads to confused UI boundaries, mixed authorization models, and security leakage. A strict architectural separation of client interfaces and user responsibilities is mandatory.
+- **Decision**:
+  1. **Platform Admin Portal (`admin.healthdastaan.com`) — Internal Platform Governance**:
+     - **Intended Audience**: HealthDastaan Internal Platform Team ONLY (Super Admins, Compliance Officers, System Support Admins).
+     - **Purpose & Scope**: System-wide platform governance, healthcare organization verification & approval/suspension, global user status management (blocking/suspension), feature flags & maintenance kill-switches, regulatory audit logs, and infrastructure health monitoring.
+     - **Access Control**: Strictly restricted to internal admin roles (`super_admin`, `compliance_admin`, `support_admin`). Never accessible to external hospital staff, doctors, or patients.
+  2. **Main Healthcare Web Portal (`healthdastaan.com`) — Institutional & Practitioner Hub**:
+     - **Intended Audience**: Healthcare Organizations (Hospitals, Clinics, Diagnostic Labs, Pharmacy Networks) and Medical Practitioners (Doctors).
+     - **Organization Staff & Admin Scope**: Facility profile management, provisioning and revocation of OAuth2 API client credentials (for EMR/HMIS bridge integration), staff membership management, and institutional audit trails.
+     - **Doctor Scope**: Desktop clinical dashboard, viewing consented patient records, longitudinal medical timelines, recording encounter notes, reviewing lab reports, and issuing digital prescriptions.
+     - **Access Control**: Role-based access for `organization_admin`, `organization_staff`, and `practitioner`.
+  3. **HealthDastaan Mobile App (`healthdastaanmobileapp`) — Unified Patient & Doctor Mobile Client**:
+     - **Intended Audience**: Both Patients and Healthcare Practitioners (Doctors).
+     - **Patient Scope**: Personal Health Record (PHR) sovereignty, vitals tracking, viewing encounters, uploading medical files (prescriptions/labs to Cloudflare R2), managing active consents (granting or revoking doctor access with immediate effect), and appointment management.
+     - **Doctor Scope**: Mobile-friendly clinical record lookup (strictly gated by active patient consent), reviewing vitals, and receiving patient appointment requests on-the-go.
+  4. **Unified Backend Engine (`api.healthdastaan.com`) — Central Monolith for All**:
+     - **Intended Audience**: Serves ALL client platforms (`admin.healthdastaan.com`, `healthdastaan.com`, Mobile App, and external FHIR/OAuth2 integrators).
+     - **Architecture Mandate**: Enforces Zero Client Trust, server-authoritative JWT authentication, multi-tenant organization boundaries, and PostgreSQL database Row-Level Security (RLS) universally across all client requests regardless of origin.
+- **Consequences**: Eliminates architectural confusion between internal platform administration and healthcare organization management, ensures clean UI/UX separation, and guarantees airtight RBAC and consent enforcement across all devices.
+
+---
+
 ## Part 2: Architectural Decisions & Security Implementation Roadmap (ADR-BE Series)
 
 > **Document Type**: Architecture Decision Record (ADR) & Security Implementation Guide  
@@ -654,6 +678,30 @@ Dependency vulnerabilities in Node.js packages present supply-chain risks.
 
 ---
 
+### ADR-BE-015: HL7 FHIR R4 Repository, Mappers & Central HAPI FHIR Server Integration
+
+#### Status
+Accepted & Implemented
+
+#### Context
+HealthDastaan requires bidirectional healthcare interoperability adhering strictly to the HL7 FHIR Release 4 standard. An external central HAPI FHIR server is deployed at `https://fhir.healthdastaan.com/`. Clinical records must be accessible to external FHIR-compliant systems while enforcing Zero Client Trust, patient consent policies (`ConsentService.verifyClinicalAccess()`), and immutable historical versioning without leaking unconsented clinical data.
+
+#### Decision
+1. **Hybrid Architecture (Dynamic Mappers + Local Auditable Repository + Remote HAPI Sync)**:
+   - Dynamic bi-directional mappers convert internal domain entities (`Patient`, `Observation`, `Encounter`, `Condition`, `DocumentReference`) to valid FHIR R4 JSON structures on-the-fly.
+   - A local `fhir_resources` table persists FHIR resources with auto-incrementing `version_id` for immutable historical auditing.
+   - A dedicated `HapiFhirClient` provides resilient synchronization (`PUT /<ResourceType>/<id>`) to the central HAPI FHIR server at `https://fhir.healthdastaan.com/`.
+2. **Consent-Gated Clinical Access**:
+   - Access to patient FHIR resources (including `$everything` bundle and single resource queries) strictly checks consent via `ConsentService.verifyClinicalAccess()`.
+   - Patients have immediate self-access (`req.user.id === targetPatientId`). Practitioners and organizations must possess an active, non-withdrawn consent record for the relevant clinical categories.
+3. **FHIR R4 Wire Protocol Compliance**:
+   - Endpoints `/v1/fhir/patients/:id/$everything` and `/v1/fhir/:resourceType/:id` explicitly set `Content-Type: application/fhir+json; charset=utf-8`.
+4. **Mandatory Automated Verification**:
+   - Unit tests covering all mappers (`mappers.spec.ts`), repository queries (`fhir.repository.spec.ts`), service consent checks (`fhir.service.spec.ts`), and HTTP controllers (`fhir.controller.spec.ts`).
+   - End-to-end integration tests (`test/fhir.e2e-spec.ts`) validating live PostgreSQL RLS, HAPI FHIR connectivity, and cross-patient consent denial.
+
+---
+
 ## Part 3: Reusable Security Components & Developer Guide
 
 The backend provides a suite of reusable, cross-cutting security utilities and interceptors located in `src/common/`:
@@ -754,3 +802,5 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-020** | Mandatory Documentation Synchronization & Zero Secrets | **P0** | `docs/Backend_Full_Details&CurrentState.md`, `docs/API/` | **Complete** | Automated secret audit & doc verification |
 | **ADR-021** | Algorithmic Efficiency & Mandatory Server-Side Validation | **P0** | Global pipes, guards, repositories, caching | **Complete** | Code complexity analysis & unit specs |
 | **ADR-022** | Mandatory Automated & E2E Testing Verification Upon API Changes | **P0** | All modules `*.spec.ts`, `test/*.e2e-spec.ts` | **Complete** | Jest test runner (`npm test`, `npm run test:e2e`) |
+| **ADR-BE-015** | FHIR R4 Repository, Mappers & Central HAPI FHIR Server Integration | **P0** | `src/modules/fhir/` | **Complete** | `mappers.spec.ts`, `fhir.*.spec.ts` & `fhir.e2e-spec.ts` |
+| **ADR-031** | Client Portals, Application Ecosystem & Target User Boundaries | **P0** | Platform Architecture, Nginx Routing, CORS | **Complete** | Cross-origin guards & domain specifications |

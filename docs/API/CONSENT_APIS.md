@@ -283,29 +283,38 @@ Comprehensive developer reference for all Consent Management and Access Audit Lo
 
 ---
 
-## 4. Internal Service Interface (For Other Modules)
+## 4. Architectural Integration & Enforcement Model
 
-Other modules (PHR, AI RAG Service, Appointments) can inject `ConsentService` to verify active consent:
+The Consent Module is actively wired into the data plane via `PhrModule` and PostgreSQL Row-Level Security (RLS) to enforce Zero Client Trust (ADR-023).
+
+### 4.1 Data-Plane Enforcement in `PhrService`
+
+All practitioner queries for patient clinical records (encounters, observations, conditions, medication requests/statements, allergies, documents) invoke `ConsentService.hasActiveConsent()` before returning data:
 
 ```typescript
-// 1. Evaluate single access check (records audit event by default)
-const isPermitted: boolean = await this.consentService.hasActiveConsent({
-  patientId: 'fa9c6611-d07f-4c12-a7d5-3977c7b8c001',
+// Enforced inside PhrService.verifyClinicalAccess():
+const hasConsent = await this.consentService.hasActiveConsent({
+  patientId,
   granteeType: ConsentGranteeType.practitioner,
-  granteeId: '550e8400-e29b-41d4-a716-446655440000',
-  dataType: ConsentDataType.vitals,
+  granteeId: practitionerId,
+  dataType: clinicalDataType,
   purpose: ConsentPurpose.treatment,
   actorUserId: user.id,
+  audit: true, // Fail-closed forensic audit trail recorded
 });
 
-// 2. Fetch list of consented patient IDs to feed RLS app.authorized_patient_ids
-const authorizedPatientIds: string[] = await this.consentService.getAuthorizedPatientIds(
-  ConsentGranteeType.practitioner,
-  practitionerId,
-  ConsentDataType.all,
-  ConsentPurpose.treatment,
-);
+if (!hasConsent) {
+  throw new ForbiddenException('Access denied: No active consent policy grants permission for this clinical data');
+}
 ```
+
+### 4.2 Multi-Tenant RLS & Session Context
+
+The database enforces defense-in-depth RLS across `consents`, `audit_log`, and clinical tables using session variables set via `PrismaService.withContext()`:
+- `app.current_patient_id`: Scopes patient operations to their own records.
+- `app.current_practitioner_id`: Authorizes practitioners to access consents granted to them.
+- `app.authorized_patient_ids`: Array of patient UUIDs authorized for bulk practitioner queries via `getAuthorizedPatientIds()`.
+- `audit_log`: Protected by immutable append-only triggers (`audit_log_prevent_mutation`) prohibiting `UPDATE` and `DELETE`.
 
 ---
 
@@ -315,7 +324,11 @@ const authorizedPatientIds: string[] = await this.consentService.getAuthorizedPa
 |---|---|---|
 | `400 Bad Request` | `BAD_REQUEST` | Validation error, `periodEnd` in past, or withdrawing already withdrawn consent |
 | `401 Unauthorized` | `UNAUTHORIZED` | Missing, expired, or invalid JWT access token |
-| `403 Forbidden` | `FORBIDDEN` | Caller attempts to withdraw another patient's consent or access unauthorized received consents |
+| `403 Forbidden` | `FORBIDDEN` | Missing active consent for clinical access, or caller lacks required role |
 | `404 Not Found` | `NOT_FOUND` | Target practitioner or organization does not exist, or consent ID not found |
+| `409 Conflict` | `CONFLICT` | Duplicate active consent already exists with overlapping scope |
+| `429 Too Many Requests` | `THROTTLED` | Exceeded rate limit (10 requests/minute on grant/withdraw) |
+| `503 Service Unavailable` | `SERVICE_UNAVAILABLE` | Feature flag disabled for maintenance |
 | `500 Server Error` | `INTERNAL_SERVER_ERROR` | Unexpected database exception |
+
 

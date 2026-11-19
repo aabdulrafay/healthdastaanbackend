@@ -26,7 +26,11 @@ export class UpdatePatientProfileDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dob must be formatted as YYYY-MM-DD' })
   dob?: string;
 
-  @ApiPropertyOptional({ enum: Gender, example: Gender.male, description: 'Administrative biological gender' })
+  @ApiPropertyOptional({
+    enum: Gender,
+    example: Gender.male,
+    description: 'Administrative biological gender',
+  })
   @IsOptional()
   @IsEnum(Gender)
   gender?: Gender;
@@ -35,7 +39,8 @@ export class UpdatePatientProfileDto {
   @IsOptional()
   @IsString()
   @MaxLength(5)
-  @Matches(/^(A|B|AB|O)[+-]$/, { message: 'bloodType must be a valid ABO/Rh type (e.g. A+, B-, O+, AB+)' })
+  @Matches(/^(A|B|AB|O)[+-]$/, {
+    message: 'bloodType must be a valid ABO/Rh type (e.g. A+, B-, O+, AB+)',
+  })
   bloodType?: string;
 }
-

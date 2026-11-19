@@ -8,15 +8,9 @@ import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 
 @Module({
-  imports: [
-    DatabaseModule,
-    AuditModule,
-    FeatureFlagsModule,
-    forwardRef(() => OrganizationsModule),
-  ],
+  imports: [DatabaseModule, AuditModule, FeatureFlagsModule, forwardRef(() => OrganizationsModule)],
   controllers: [AdminController],
   providers: [AdminRepository, AdminService],
   exports: [AdminService, AdminRepository],
 })
 export class AdminModule {}
-

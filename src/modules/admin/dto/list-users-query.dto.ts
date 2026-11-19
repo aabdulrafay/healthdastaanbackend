@@ -19,7 +19,10 @@ export class ListUsersQueryDto {
   @Max(100, { message: 'limit cannot exceed 100' })
   limit?: number = 20;
 
-  @ApiPropertyOptional({ example: 'fatima@example.com', description: 'Search email, phone, or name' })
+  @ApiPropertyOptional({
+    example: 'fatima@example.com',
+    description: 'Search email, phone, or name',
+  })
   @IsOptional()
   @IsString()
   search?: string;

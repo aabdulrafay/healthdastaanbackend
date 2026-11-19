@@ -51,6 +51,10 @@ jobs:
       LLM_MODEL: llama3.2
       EMBEDDING_MODEL: nomic-embed-text
       OLLAMA_BASE_URL: http://localhost:11434
+      HAPI_FHIR_BASE_URL: https://fhir.healthdastaan.com
+      HAPI_FHIR_USERNAME: admin
+      HAPI_FHIR_PASSWORD: dev_ci_fhir_password
+      HAPI_FHIR_API_KEY: dev_hapi_fhir_api_key_ci
       DEFAULT_LOCALE: en-PK
       DEFAULT_TIMEZONE: Asia/Karachi
 
