@@ -21,6 +21,7 @@ import { FeatureFlagsModule } from './modules/feature-flags/feature-flags.module
 import { AdminModule } from './modules/admin/admin.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { IdentityModule } from './modules/identity/identity.module';
+import { MailModule } from './modules/mail/mail.module';
 
 @Module({
   imports: [
@@ -111,6 +112,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     AdminModule,
     OrganizationsModule,
     IdentityModule,
+    MailModule,
   ],
   providers: [
     {

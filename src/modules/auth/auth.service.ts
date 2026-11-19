@@ -6,12 +6,14 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { MailService } from '../mail/mail.service';
 import {
   VerificationChannel,
   VerificationPurpose,
@@ -49,6 +51,7 @@ export class AuthService {
     private readonly authRepository: AuthRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   // ============================================================================
@@ -102,6 +105,7 @@ export class AuthService {
         );
       }
 
+      let roleLinkOtp: string | null = null;
       await this.authRepository.transaction(async (tx) => {
         if (!existingUser.nationalityCode && nationalityCode) {
           await this.authRepository.updateUser(existingUser.id, { nationalityCode }, tx);
@@ -153,6 +157,7 @@ export class AuthService {
         }
 
         const { code, codeHash } = this.generateOtp();
+        roleLinkOtp = code;
         const channel: VerificationChannel = existingUser.email ? 'email' : 'phone';
 
         await this.authRepository.createVerificationCode(
@@ -171,6 +176,19 @@ export class AuthService {
         );
       });
 
+      if (existingUser.email && roleLinkOtp) {
+        const recipientName =
+          existingUser.practitioner?.givenName ||
+          names.givenName ||
+          'Valued User';
+        void this.mailService?.sendOtpEmail(
+          existingUser.email,
+          recipientName,
+          roleLinkOtp,
+          'verify_account',
+        );
+      }
+
       const updatedUser = await this.authRepository.findUserById(existingUser.id);
       const roles = updatedUser ? this.getUserRoles(updatedUser) : ['practitioner', 'patient'];
 
@@ -187,6 +205,7 @@ export class AuthService {
     // New patient registration
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
+    let newPatientOtp: string | null = null;
     const user = await this.authRepository.transaction(async (tx) => {
       const newUser = await this.authRepository.createUser(
         {
@@ -245,6 +264,7 @@ export class AuthService {
       }
 
       const { code, codeHash } = this.generateOtp();
+      newPatientOtp = code;
       const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
 
       await this.authRepository.createVerificationCode(
@@ -264,6 +284,15 @@ export class AuthService {
 
       return newUser;
     });
+
+    if (user.email && newPatientOtp) {
+      void this.mailService?.sendOtpEmail(
+        user.email,
+        names.givenName || 'Valued Patient',
+        newPatientOtp,
+        'verify_account',
+      );
+    }
 
     return {
       userId: user.id,
@@ -328,6 +357,7 @@ export class AuthService {
         );
       }
 
+      let roleLinkOtp: string | null = null;
       await this.authRepository.transaction(async (tx) => {
         if (!existingUser.nationalityCode && nationalityCode) {
           await this.authRepository.updateUser(existingUser.id, { nationalityCode }, tx);
@@ -390,6 +420,7 @@ export class AuthService {
         }
 
         const { code, codeHash } = this.generateOtp();
+        roleLinkOtp = code;
         const channel: VerificationChannel = existingUser.email ? 'email' : 'phone';
 
         await this.authRepository.createVerificationCode(
@@ -408,6 +439,19 @@ export class AuthService {
         );
       });
 
+      if (existingUser.email && roleLinkOtp) {
+        const recipientName =
+          dto.givenName ||
+          existingUser.patient?.givenName ||
+          'Doctor';
+        void this.mailService?.sendOtpEmail(
+          existingUser.email,
+          recipientName,
+          roleLinkOtp,
+          'verify_account',
+        );
+      }
+
       const updatedUser = await this.authRepository.findUserById(existingUser.id);
       const roles = updatedUser ? this.getUserRoles(updatedUser) : ['patient', 'practitioner'];
 
@@ -424,6 +468,7 @@ export class AuthService {
     // New practitioner registration
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
+    let newPractitionerOtp: string | null = null;
     const user = await this.authRepository.transaction(async (tx) => {
       const newUser = await this.authRepository.createUser(
         {
@@ -494,6 +539,7 @@ export class AuthService {
       }
 
       const { code, codeHash } = this.generateOtp();
+      newPractitionerOtp = code;
       const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
 
       await this.authRepository.createVerificationCode(
@@ -513,6 +559,15 @@ export class AuthService {
 
       return newUser;
     });
+
+    if (user.email && newPractitionerOtp) {
+      void this.mailService?.sendOtpEmail(
+        user.email,
+        names.givenName || 'Doctor',
+        newPractitionerOtp,
+        'verify_account',
+      );
+    }
 
     return {
       userId: user.id,
@@ -653,6 +708,19 @@ export class AuthService {
         updateData.phoneVerifiedAt = new Date();
       }
       await this.authRepository.updateUser(dto.userId, updateData);
+
+      const verifiedUser = await this.authRepository.findUserById(dto.userId);
+      if (verifiedUser?.email) {
+        const recipientName =
+          verifiedUser.patient?.givenName ||
+          verifiedUser.practitioner?.givenName ||
+          'Valued User';
+        void this.mailService?.sendWelcomeEmail(
+          verifiedUser.email,
+          recipientName,
+          verifiedUser.role,
+        );
+      }
     }
 
     return {
@@ -696,6 +764,20 @@ export class AuthService {
     });
 
     this.logger.log(`[DEV OTP] Password reset OTP for ${dto.identifier} (${user.id}): ${code}`);
+
+    const recipientEmail = user.email || (isEmail ? dto.identifier.trim().toLowerCase() : null);
+    if (recipientEmail) {
+      const recipientName =
+        user.patient?.givenName ||
+        user.practitioner?.givenName ||
+        'User';
+      void this.mailService?.sendOtpEmail(
+        recipientEmail,
+        recipientName,
+        code,
+        'reset_password',
+      );
+    }
 
     return {
       message:
