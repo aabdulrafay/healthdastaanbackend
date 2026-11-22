@@ -43,7 +43,7 @@ In HealthDastaan, every clinical encounter, appointment, and observation belongs
 
 ### 3.1 Organization Registration
 
-Creates a new healthcare facility in `pending` status, registers its primary administrative account, links the owner in `organization_members`, and dispatches an OTP verification code.
+Creates a new healthcare facility in `pending` status, registers its primary administrative account, links the owner in `organization_members`, dispatches an admin OTP verification email, and sends an organization registration confirmation email (`organization-email.template.ts`).
 
 - **Endpoint**: `POST /v1/organizations/register`
 - **Feature Flag Key**: `organizations.register` (returns HTTP 503 if disabled)
@@ -194,6 +194,7 @@ Authorization: Bearer <SUPER_ADMIN_JWT>
   > **Security & Validation Rules (ADR-BE-002)**:
   > - `reason` is **required** and must be at least 5 characters long (max 500 characters).
   > - **Cascade Token Revocation & Kill-Switch**: Setting status to `suspended` or `rejected` automatically invalidates all active OAuth2 client credentials (`status = 'revoked'`, `revokedAt = NOW()`) in `api_clients` for that facility.
+  > - **Transactional Status Email**: Dispatches an automated status update notification email to the facility's official email address (`organization-email.template.ts`).
   > - Automatically logged to append-only `audit_log` under event code `ORGANIZATION_STATUS_UPDATED`.
 
 #### Response (`200 OK`)

@@ -48,7 +48,7 @@ Comprehensive developer reference for all Consent Management and Access Audit Lo
 - **Method**: `POST`
 - **Path**: `/v1/consents`
 - **Roles Allowed**: `patient`
-- **Description**: Grants time-bound, purpose-restricted, and data-type-scoped consent to an organization or practitioner.
+- **Description**: Grants time-bound, purpose-restricted, and data-type-scoped consent to an organization or practitioner. Automatically dispatches an email notification to the grantee (`consent-email.template.ts` with action `grant`) informing them of the granted access policy.
 
 #### Request Body
 ```json
@@ -157,7 +157,7 @@ Comprehensive developer reference for all Consent Management and Access Audit Lo
 - **Method**: `POST`
 - **Path**: `/v1/consents/:id/withdraw`
 - **Roles Allowed**: `patient`
-- **Description**: Revokes an active consent policy immediately and initiates the automated deletion of any vector embeddings tied to this consent in `patient_embeddings`.
+- **Description**: Revokes an active consent policy immediately, initiates the automated deletion of any vector embeddings tied to this consent in `patient_embeddings`, and dispatches an email notification to the grantee (`consent-email.template.ts` with action `withdraw`) indicating data access has been revoked.
 
 #### Request Body
 ```json
@@ -315,6 +315,13 @@ The database enforces defense-in-depth RLS across `consents`, `audit_log`, and c
 - `app.current_practitioner_id`: Authorizes practitioners to access consents granted to them.
 - `app.authorized_patient_ids`: Array of patient UUIDs authorized for bulk practitioner queries via `getAuthorizedPatientIds()`.
 - `audit_log`: Protected by immutable append-only triggers (`audit_log_prevent_mutation`) prohibiting `UPDATE` and `DELETE`.
+
+### 4.3 Automated Consent Expiration Task
+
+The backend runs a scheduled background task (`ConsentExpirationTask`) that periodically inspects `consents`:
+- Identifies records where `status = 'active'` and `periodEnd < NOW()`.
+- Transitions their status to `expired` atomically.
+- Records `consent.expire` events into `audit_log`.
 
 ---
 
