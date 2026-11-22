@@ -103,4 +103,7 @@ export class TokenRefreshResponseDto {
 export class MessageResponseDto {
   @ApiProperty({ example: 'Operation completed successfully' })
   message: string;
+
+  @ApiPropertyOptional({ example: 'c0000000-0000-4000-8000-000000000001' })
+  userId?: string;
 }
