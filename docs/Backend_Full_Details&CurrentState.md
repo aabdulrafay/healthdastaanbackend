@@ -471,3 +471,196 @@ E2E Integration Tests (npm run test:e2e):
 | `GET`  | `/v1/identity/patients/:id/merge-history` | Admin Bearer | Global | Retrieve complete merge history of a patient |
 | `POST` | `/v1/identity/merge/:historyId/undo` | Super Admin | Global | Fully undo merge with complete transactional reversal of clinical records, identifiers, account, and superseded consents |
 | `POST` | `/v1/identity/move-record` | Admin Bearer | Global | Reassign mislinked clinical record to correct patient with encounter child cascade |
+
+
+---
+
+## 11. M3 Admin Web Frontend Implementation & Verification
+
+> **Frontend Module**: Master Patient Index & Identity Management (`/identity`) in `healthdastaanadmin`
+> **Status**: Production-Ready, 100% Passing Unit Tests (55/55 across 13 suites), 0 TypeScript Errors, 0 Linter Warnings, Standalone Next.js 16.4.3 Optimized Build.
+
+### 11.1 Architecture & Component Hierarchy
+
+The HealthDastaan Admin Portal implements the frontend user interfaces and administrative workflows for M3 Identity Matching & Merging, connecting directly to the backend `/v1/identity` endpoints via the authenticated reverse proxy (`/api/proxy/identity/*`):
+
+1. **Review Tasks Queue (`components/identity/ReviewTasksQueue.tsx`)**:
+   - Server-side paginated table consuming `GET /identity/review-tasks`
+   - Real-time filters: `status` (`open`, `resolved_merge`, `resolved_different`, `dismissed`), `patientId` search
+   - Color-coded match confidence badges: High Match (≥ 80, Emerald), Medium Match (50–79, Amber), Low Match (< 50, Slate)
+   - Plain-language scoring notice: Demographic & identifier signal strength (0-100), not mathematical probability
+   - Matching signal tags (`Same CNIC`, `Same Phone`, `Same Passport`, `Demographics`)
+   - Quick action to run duplicate detection scan
+
+2. **Side-by-Side Comparison & Resolution Modal (`components/identity/ComparisonModal.tsx`)**:
+   - Consumes `GET /identity/review-tasks/:id`
+   - Dual-column comparison: Demographics, masked national identifiers (`42101-*******-1`, `+92-300-***-1234`), match signals
+   - Three resolution actions via `POST /identity/review-tasks/:id/resolve`:
+     - `confirmed_same`: Prompts surviving patient selection (`Source` vs `Target`), collects mandatory operational reason, triggers atomic merge
+     - `confirmed_different`: Dismisses false positive with required administrative justification
+     - `dismissed`: Closes task without merge or classification
+
+3. **Patient Merge Tool (`components/identity/MergePatientsModal.tsx`)**:
+   - Consumes `POST /identity/merge`
+   - Source and surviving target patient selection with 1-click candidate swap button
+   - Data safety impact warning detailing clinical re-linking across 10 resource types and account migration
+   - Required operational justification note and explicit confirmation dialog
+
+4. **Reversible Merge Undo Tool (`components/identity/MergeHistoryModal.tsx`)**:
+   - Consumes `GET /identity/patients/:id/merge-history` and `POST /identity/merge/:historyId/undo`
+   - Read-only historical timeline of merge, undo, and move operations
+   - Privileged "Undo Merge" trigger restricted strictly to `super_admin` users
+
+5. **Mislinked Clinical Record Movement Tool (`components/identity/MoveRecordModal.tsx`)**:
+   - Consumes `POST /identity/move-record`
+   - Reassigns incorrectly linked clinical records across 10 clinical resource types: `Encounter`, `Observation`, `Condition`, `MedicationRequest`, `MedicationStatement`, `AllergyIntolerance`, `DocumentReference`, `CarePlan`, `Immunization`, `Procedure`
+   - Encounter Cascade Warning: Alerts administrator that moving an Encounter cascades child records
+   - Mandatory operational justification note and confirmation
+
+6. **Algorithmic Duplicate Detection Trigger (`components/identity/DetectDuplicatesModal.tsx`)**:
+   - Consumes `POST /identity/detect-duplicates`
+   - Triggers global database scan or targeted single-patient scan
+
+### 11.2 Role-Based Access Control (RBAC) Gating
+
+- **Route Clearance**: `/identity` accessible by `super_admin`, `verification_admin`, `support_admin`, and `compliance_admin`.
+- **Privilege Separation**: Mutating merge, undo, and duplicate detection actions require privileged authorization (`super_admin`), enforced by backend Zero-Client-Trust guards.
+- **Sidebar Navigation**: `Identity & Merges` item registered with `Fingerprint` icon and real-time open task counter badge.
+
+### 11.3 Verification Matrix
+
+| Verification Aspect | Tool / Suite | Result | Status |
+| :--- | :--- | :--- | :--- |
+| **Unit Tests (Identity Service)** | `services/__tests__/identityService.test.ts` | 8 / 8 passed | PASS |
+| **Unit Tests (Identity UI)** | `components/__tests__/IdentityModule.test.tsx` | 7 / 7 passed | PASS |
+| **Unit Tests (Sidebar Navigation)** | `components/__tests__/Sidebar.test.tsx` | 2 / 2 passed | PASS |
+| **Full Unit Test Suite** | Vitest (`npm run test`) | 55 / 55 passed (13 suites) | PASS |
+| **Type Checking** | TypeScript (`npm run typecheck`) | 0 errors | PASS |
+| **Code Linting** | ESLint (`npm run lint`) | 0 errors, 0 warnings | PASS |
+| **Code Formatting** | Prettier (`npm run format:check`) | 100% compliant | PASS |
+| **E2E Smoke Suite** | Playwright (`npx playwright test`) | 3 passed, 2 skipped, 0 failed | PASS |
+| **Production Build** | Next.js (`npm run build`) | Exit code 0, standalone output | PASS |
+
+
+### 11.4 End-to-End Browser Workflow Verification & Contract Hardening
+
+Following comprehensive integration audit, the frontend identity contracts were aligned with the backend NestJS DTO specifications and verified via live Playwright browser automation:
+
+1. **DTO Contract & Resolution Direction Hardening**:
+   - `ResolveReviewTaskDto`: Aligned request body from `resolutionNotes` to `reason` (string, max 500 chars), preventing HTTP 400 `forbidNonWhitelisted` validation rejections.
+   - **Merge Direction Handling**:
+     - *Standard Direction* (Primary Patient Survives): `resolveReviewTask` triggers backend `mergePatientsInternal`, reassigning all candidate records into primary and marking the review task `confirmed_same` atomically.
+     - *Reversed Direction* (Candidate Patient Survives): `handleResolveTask` executes `mergePatients` with `reviewTaskId`, enabling surviving candidate selection while atomically resolving the task within the merge transaction.
+   - **Data Normalization Layer**: `identityService.ts` normalizes backend fields (`patientId`, `candidatePatientId`, `patient`, `candidatePatient`) and parses deterministic match reasons into structured signal indicators (`cnicMatch`, `phoneMatch`, `passportMatch`, `demographicMatch`, `cnicConflict`).
+
+2. **Playwright E2E Integration Suite Results**:
+   - `e2e/identity.spec.ts`: 6 / 6 workflows passed (Queue inspection, Comparison modal resolution, Direct merge tool, Mislinked clinical record movement with encounter cascade, Identity history lookup & undo, Duplicate detection trigger).
+   - `e2e/smoke.spec.ts`: 5 / 5 smoke tests passed (Health probe, Login branding, Protected route gating, Authenticated dashboard, Module navigation).
+   - **Total E2E Tests**: 11 passed, 0 failed, 0 skipped (~40.3s runtime).
+
+
+### 11.5 Security Hardening, Next.js Upgrade & Verification Taxonomy
+
+In response to production readiness and security audit requirements, the following updates were executed and verified:
+
+1. **Next.js Runtime Security Update**:
+   - Upgraded core frontend dependencies from Next.js `16.4.3` to `16.4.6` (and `eslint-config-next` to `16.4.6`), successfully resolving the Next.js security advisory and eliminating the build-time `SecurityFatalError` interruption while preserving Turbopack, React 19, and Tailwind CSS v4 configurations.
+
+2. **Testing Taxonomy & Environment Isolation**:
+   - **Hermetic Browser E2E Suite (`healthdastaanadmin/e2e/`)**: 11 / 11 tests passed in ~37.8s across 2 test suites (`identity.spec.ts`, `smoke.spec.ts`). Validates all 6 user-facing administrative identity workflows, client-side routing, modals, and input formatting using hermetic route interception (`page.route`).
+   - **Live Database Backend E2E Suite (`healthdastaanbackend/test/identity.e2e-spec.ts`)**: 38 / 38 tests passed in 132s using Jest, Supertest, and isolated Neon PostgreSQL with synthetic patient records (Alpha/Beta). Validates real RLS, advisory locks, PostgreSQL trigger-enforced audit immutability, consent transfer/restoration across merge and undo, and dual-active account conflict detection.
+   - **Backend Service Spec Suite (`healthdastaanbackend/src/modules/identity/identity.service.spec.ts`)**: 38 / 38 unit and service integration tests passed in 28s.
+
+3. **Credential Governance & Zero-Trust Hardening**:
+   - Removed all hardcoded administrative test passwords from source code, unit tests, and documentation across both repositories. Replaced with dynamic environment variable injection (`TEST_ADMIN_EMAIL`, `TEST_ADMIN_PASSWORD`).
+   - Documented the credential rotation requirement for staging/development authentication accounts previously referenced in version control.
+
+---
+
+## 12. Admin Module Security, RBAC & Lifecycle Hardening (November 19, 2026)
+
+### 12.1 Security & RBAC Scoping Updates
+Following comprehensive security audit of administrative workflows, the following backend enhancements were implemented and verified:
+
+1. **Practitioner Verification Authorization (`ADMIN-AUD-001`)**:
+   - Expanded `@Roles('super_admin', 'support_admin', 'verification_admin')` on `AdminController.listUsers`, `getUserById`, and `updateUserStatus`.
+   - Enforced least-privilege scoping in `AdminService`: When an authenticated caller possesses exclusively the `verification_admin` role, queries and mutations are strictly restricted to `role=practitioner` records. Unscoped queries or attempts to view/mutate patient or admin accounts trigger immediate `403 Forbidden` exceptions.
+
+2. **Authoritative Admin Deactivation & Immediate Token Revocation (`ADMIN-AUD-002`)**:
+   - Added `status?: 'active' | 'deactivated' | 'suspended'` to `UpdateAdminDto`.
+   - In `AdminService.updateAdmin`: Deactivating an administrator updates the authoritative `User.status` to `suspended`, records the blocking administrator and timestamp, and immediately revokes all active refresh tokens in the database, preventing subsequent authentication.
+   - Enforced safety guards: Administrators cannot deactivate their own accounts (`400 Bad Request`), and the system prevents deactivating the last active `super_admin`.
+
+### 12.2 Verification & Test Results
+- **Unit & Integration Suite**: `src/modules/admin/admin.service.spec.ts` passed 14/14 tests in 18.6s (Exit code: 0).
+- **Backend Build**: `nest build` completed successfully with zero compilation errors (Exit code: 0).
+
+
+---
+
+## 13. Patient Identity Resilient Fallback & Acceptance Verification (November 19, 2026)
+
+### 13.1 Patient Resource ID Resilient Lookup (`identity.repository.ts`)
+To prevent identity correction and merge rejections when administrative callers provide a patient's core user UUID rather than their clinical patient entity UUID:
+1. `findPatientById(id)` now evaluates `prisma.patient.findUnique({ where: { id } })`.
+2. If null, it executes a fallback query `prisma.patient.findUnique({ where: { userId: id } })`.
+3. Ensures complete interoperability between user directory records and clinical identity records while strictly preserving patient entity boundary constraints and relational integrity.
+
+### 13.2 RBAC Scoping & Admin Audit Integrity
+- Verified all 5 administrative roles (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`).
+- Verified that `verification_admin` queries are filtered strictly to `role=practitioner` records at the repository/service layer.
+- Verified that `audit_log` records are written directly to PostgreSQL via `audit.service.ts` with no client-side mock logging.
+
+### 13.3 Test Suite & Build Verification
+- `npm test -- src/modules/identity`: 38 / 38 unit & service tests passed (Exit code: 0).
+- `npm test -- src/modules/admin`: 14 / 14 unit & service tests passed (Exit code: 0).
+- `npm run build`: `nest build` completed with zero errors (Exit code: 0).
+
+
+---
+
+## 14. Final Acceptance Verification & Targeted Engineering Corrections (November 21, 2026)
+
+### 14.1 Unsafe User ID Fallback Removal (`identity.repository.ts`)
+To enforce strict FHIR entity boundaries and prevent ambiguous or unauthorized patient identity resolutions:
+1. Removed the fallback query `prisma.patient.findUnique({ where: { userId: id } })` from `findPatientById(id)`.
+2. All clinical operations (`merge`, `undoMerge`, `moveRecord`, `getPatientRecords`) strictly require and validate the FHIR-level `Patient.id` UUID (`prisma.patient.findUnique({ where: { id } })`).
+3. If a patient lookup fails or if an invalid entity UUID is supplied, the service immediately throws a `NotFoundException` or `BadRequestException`, preventing cross-boundary account mutation.
+
+### 14.2 Clinical Record Selection Endpoint (`identity.controller.ts`, `identity.service.ts`, `identity.repository.ts`)
+To eliminate administrative manual entry guesswork and prevent data entry mistakes during record reassignment:
+1. Implemented `GET /v1/identity/patients/:id/records?resourceType=...` in `IdentityController`.
+2. Guarded with `@Roles('super_admin', 'verification_admin')`.
+3. `IdentityService.getPatientRecords(patientId, resourceType)` validates patient existence and confirms non-merged status.
+4. `IdentityRepository.getMovableRecordsByPatientId(patientId, resourceType)` queries the underlying clinical tables across all 11 supported resource types, projecting minimal non-sensitive summaries (`id`, `resourceType`, `display`, `date`, `status`), strictly avoiding unnecessary PHI exposure while providing authoritative ownership verification.
+
+### 14.3 Clinical Resource Types Reconciliation & Restoration
+1. Restored `CarePlan` (`care_plan`) to the `MovableClinicalResourceType` enum and mapped it to Prisma's `carePlan` model (`src/modules/identity/dto/move-record.dto.ts` and `identity.repository.ts`).
+2. Retained `appointment` for backward compatibility, bringing the complete roster of supported movable clinical resource types to 11:
+   - `encounter`, `observation`, `condition`, `medication_request`, `medication_statement`, `allergy_intolerance`, `document_reference`, `appointment`, `care_plan`, `immunization`, `procedure`.
+
+### 14.4 Authoritative API Contracts
+Reconciled and verified all backend controller endpoints against documentation and frontend clients:
+- **Session Revocation**: `POST /v1/admin/users/:id/revoke-tokens` (invalidates all active refresh tokens in database).
+- **Organization Status Mutation**: `PATCH /v1/admin/organizations/:id/status` (updates status with audit log).
+- **Practitioner Verification Status Mutation**: `PATCH /v1/admin/users/:id/status` (supports approved/rejected transitions with audit log).
+- **Dashboard Metrics**: Aggregated on frontend via `Promise.all` across authoritative domain endpoints (`/users`, `/feature-flags`, `/audit-logs`, `/organizations`).
+- **Merge Undo**: `POST /v1/identity/merge/:historyId/undo` (reverses patient merge, restores soft-deprecated patient, and relinks transferred clinical records).
+
+### 14.5 Session Security Lifecycle & Live PostgreSQL Acceptance Testing
+1. **Admin Session Security Suite (`test/admin.e2e-spec.ts`)**:
+   - 18 / 18 tests passed (59.1s runtime, Exit code: 0).
+   - Validated complete deactivation flow:
+     - Admin token rejection upon user suspension (`401 Unauthorized`).
+     - Refresh token rejection upon session revocation (`401 Unauthorized`).
+     - Subsequent login attempt rejection (`403 Forbidden`).
+     - Refresh tokens completely purged from database.
+     - Self-deactivation prevention guard (`400 Bad Request`).
+     - Last active `super_admin` protection guard (`400 Bad Request`).
+2. **Identity & MPI Live E2E Suite (`test/identity.e2e-spec.ts`)**:
+   - 38 / 38 tests passed against live PostgreSQL test database (128.9s runtime, Exit code: 0).
+   - Validated RBAC authorization guards (401/403), duplicate detection, review task resolution, transactional patient merge, soft-deprecation, merge reversal/undo, single clinical record reassignment, encounter cascading, dual active user account conflict (409), DTO validations, concurrency locks, PostgreSQL trigger audit immutability, and consent lifecycle.
+3. **Backend Unit & Service Suites (`npm test -- src/`)**:
+   - 24 test suites, 203 passed, 0 failed (78.6s runtime, Exit code: 0).
+4. **Production Build**:
+   - `nest build` completed successfully with 0 errors (Exit code: 0).

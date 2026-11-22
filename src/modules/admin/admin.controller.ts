@@ -54,25 +54,28 @@ export class AdminController {
   // ============================================================================
 
   @Get('users')
-  @Roles('super_admin', 'support_admin')
+  @Roles('super_admin', 'support_admin', 'verification_admin')
   @ApiOperation({ summary: 'List all registered users with pagination and search' })
   @ApiResponse({ status: HttpStatus.OK, description: 'User list retrieved successfully' })
-  async listUsers(@Query() query: ListUsersQueryDto) {
-    return this.adminService.listUsers(query);
+  async listUsers(@Query() query: ListUsersQueryDto, @CurrentUser() admin: AuthenticatedUser) {
+    return this.adminService.listUsers(query, admin);
   }
 
   @Get('users/:id')
-  @Roles('super_admin', 'support_admin')
+  @Roles('super_admin', 'support_admin', 'verification_admin')
   @ApiOperation({ summary: 'Get full profile and status details for a user' })
   @ApiParam({ name: 'id', description: 'User UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'User details retrieved' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'User not found' })
-  async getUserById(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.adminService.getUserById(id);
+  async getUserById(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ) {
+    return this.adminService.getUserById(id, admin);
   }
 
   @Patch('users/:id/status')
-  @Roles('super_admin', 'support_admin')
+  @Roles('super_admin', 'support_admin', 'verification_admin')
   @ApiOperation({ summary: 'Change user status (active, suspended, blocked)' })
   @ApiParam({ name: 'id', description: 'User UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'User status successfully updated' })
@@ -83,7 +86,7 @@ export class AdminController {
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.adminService.updateUserStatus(id, dto, admin.id, this.getClientIp(req));
+    return this.adminService.updateUserStatus(id, dto, admin.id, this.getClientIp(req), admin);
   }
 
   @Post('users/:id/revoke-tokens')

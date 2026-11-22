@@ -35,7 +35,8 @@ export class FhirController {
   @Get('health')
   @ApiOperation({
     summary: 'Check HAPI FHIR Server Health',
-    description: 'Probes connectivity and latency against the live HAPI FHIR server at https://fhir.healthdastaan.com/metadata',
+    description:
+      'Probes connectivity and latency against the live HAPI FHIR server at https://fhir.healthdastaan.com/metadata',
   })
   @ApiResponse({ status: 200, description: 'HAPI FHIR connection status and latency' })
   async checkHealth() {
@@ -45,10 +46,15 @@ export class FhirController {
   @Get('patients/:id/\\$everything')
   @ApiOperation({
     summary: 'Export Patient Record ($everything)',
-    description: 'Generates a standard HL7 FHIR R4 collection Bundle containing all consented clinical records for the patient.',
+    description:
+      'Generates a standard HL7 FHIR R4 collection Bundle containing all consented clinical records for the patient.',
   })
   @ApiParam({ name: 'id', description: 'Patient UUID' })
-  @ApiResponse({ status: 200, description: 'FHIR R4 Bundle containing Patient, Encounters, Observations, Conditions, Documents' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'FHIR R4 Bundle containing Patient, Encounters, Observations, Conditions, Documents',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden - No active consent granted' })
   @ApiResponse({ status: 404, description: 'Patient not found' })
   async exportPatientBundle(
@@ -64,7 +70,8 @@ export class FhirController {
   @Get(':resourceType/:id')
   @ApiOperation({
     summary: 'Get Single FHIR Resource',
-    description: 'Exports a single consented clinical record as standard FHIR R4 JSON (Patient, Encounter, Observation, Condition, DocumentReference).',
+    description:
+      'Exports a single consented clinical record as standard FHIR R4 JSON (Patient, Encounter, Observation, Condition, DocumentReference).',
   })
   @ApiParam({ name: 'resourceType', description: 'FHIR Resource Type', example: 'Observation' })
   @ApiParam({ name: 'id', description: 'Resource UUID' })
@@ -86,10 +93,15 @@ export class FhirController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Synchronize Consented Patient to HAPI FHIR',
-    description: 'Exports consented patient records and publishes them to the remote HAPI FHIR server, auditing the sync in fhir_resources.',
+    description:
+      'Exports consented patient records and publishes them to the remote HAPI FHIR server, auditing the sync in fhir_resources.',
   })
   @ApiParam({ name: 'id', description: 'Patient UUID' })
-  @ApiQuery({ name: 'organizationId', required: false, description: 'Originating Organization UUID' })
+  @ApiQuery({
+    name: 'organizationId',
+    required: false,
+    description: 'Originating Organization UUID',
+  })
   @ApiResponse({ status: 200, description: 'Sync summary with count of published resources' })
   @ApiResponse({ status: 403, description: 'Forbidden - No active consent' })
   async syncPatientToHapi(

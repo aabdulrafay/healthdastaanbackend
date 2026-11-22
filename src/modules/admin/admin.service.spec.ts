@@ -210,4 +210,121 @@ describe('AdminService', () => {
       );
     });
   });
+
+  describe('updateAdmin (Deactivation & Status Governance)', () => {
+    it('should throw BadRequestException if administrator attempts to deactivate own account', async () => {
+      const mockAdmin = {
+        id: 'admin-1',
+        email: 'admin1@healthdastaan.com',
+        role: 'admin',
+        adminProfile: { id: 'prof-1', isSuperAdmin: false, roles: [AdminRole.support_admin] },
+      };
+      adminRepository.findUserById.mockResolvedValue(mockAdmin as any);
+
+      await expect(
+        service.updateAdmin('admin-1', { status: 'deactivated' }, 'admin-1'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should throw BadRequestException if attempting to deactivate the last super admin', async () => {
+      const mockAdmin = {
+        id: 'super-admin-1',
+        email: 'master@healthdastaan.com',
+        role: 'admin',
+        adminProfile: { id: 'prof-1', isSuperAdmin: true, roles: [AdminRole.super_admin] },
+      };
+      adminRepository.findUserById.mockResolvedValue(mockAdmin as any);
+      adminRepository.countSuperAdmins.mockResolvedValue(1);
+
+      await expect(
+        service.updateAdmin('super-admin-1', { status: 'deactivated' }, 'super-admin-2'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should suspend user account, revoke tokens, and log ADMIN_DEACTIVATED when deactivating an admin', async () => {
+      const mockAdmin = {
+        id: 'target-admin-id',
+        email: 'staff@healthdastaan.com',
+        role: 'admin',
+        status: UserStatus.active,
+        adminProfile: { id: 'prof-target', isSuperAdmin: false, roles: [AdminRole.support_admin] },
+      };
+      adminRepository.findUserById.mockResolvedValue(mockAdmin as any);
+      adminRepository.updateAdminProfile.mockResolvedValue({ id: 'prof-target' } as any);
+      adminRepository.updateUserStatus.mockResolvedValue({
+        ...mockAdmin,
+        status: UserStatus.suspended,
+      } as any);
+      adminRepository.revokeUserTokens.mockResolvedValue(2);
+
+      const result = await service.updateAdmin(
+        'target-admin-id',
+        { status: 'deactivated' },
+        'super-admin-id',
+        '10.0.0.1',
+      );
+
+      expect(adminRepository.updateUserStatus).toHaveBeenCalledWith(
+        'target-admin-id',
+        expect.objectContaining({
+          status: UserStatus.suspended,
+          blockedReason: 'Deactivated by administrator',
+          blockedBy: 'super-admin-id',
+        }),
+      );
+      expect(adminRepository.revokeUserTokens).toHaveBeenCalledWith('target-admin-id');
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actionCode: 'ADMIN_DEACTIVATED',
+          resourceType: 'admin_profiles',
+          resourceId: 'prof-target',
+          actorUserId: 'super-admin-id',
+        }),
+      );
+    });
+  });
+
+  describe('verification_admin Least-Privilege Enforcement', () => {
+    const verificationAdminUser = {
+      id: 'verification-admin-id',
+      roles: ['verification_admin'],
+      status: 'active',
+    };
+
+    it('should reject verification_admin querying non-practitioner users in listUsers', async () => {
+      await expect(
+        service.listUsers({ role: 'patient' as any } as any, verificationAdminUser as any),
+      ).rejects.toThrow();
+    });
+
+    it('should reject verification_admin inspecting a patient user in getUserById', async () => {
+      adminRepository.findUserById.mockResolvedValue({
+        id: 'patient-id',
+        role: 'patient',
+        patient: { id: 'pat-1' },
+      } as any);
+
+      await expect(
+        service.getUserById('patient-id', verificationAdminUser as any),
+      ).rejects.toThrow();
+    });
+
+    it('should reject verification_admin updating a non-practitioner status in updateUserStatus', async () => {
+      adminRepository.findUserById.mockResolvedValue({
+        id: 'patient-id',
+        role: 'patient',
+        patient: { id: 'pat-1' },
+      } as any);
+
+      await expect(
+        service.updateUserStatus(
+          'patient-id',
+          { status: 'active' as any },
+          'verification-admin-id',
+          '127.0.0.1',
+          verificationAdminUser as any,
+        ),
+      ).rejects.toThrow();
+    });
+  });
 });

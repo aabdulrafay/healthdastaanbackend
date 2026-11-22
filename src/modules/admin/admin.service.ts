@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
@@ -10,6 +11,7 @@ import { UserStatus, AdminRole, Prisma } from '@prisma/client';
 import { AdminRepository } from './admin.repository';
 import { AuditService } from '../audit/audit.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
+import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import {
   ListUsersQueryDto,
   UpdateUserStatusDto,
@@ -29,11 +31,29 @@ export class AdminService {
     private readonly featureFlagsService: FeatureFlagsService,
   ) {}
 
+  private isVerificationAdminOnly(user?: AuthenticatedUser): boolean {
+    if (!user) return false;
+    const userRoles = Array.isArray(user.roles) ? user.roles : user.role ? [user.role] : [];
+    return (
+      userRoles.includes('verification_admin') &&
+      !userRoles.includes('super_admin') &&
+      !userRoles.includes('support_admin')
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // User Management
   // ---------------------------------------------------------------------------
 
-  async listUsers(query: ListUsersQueryDto) {
+  async listUsers(query: ListUsersQueryDto, callingUser?: AuthenticatedUser) {
+    if (this.isVerificationAdminOnly(callingUser)) {
+      if (query.role && query.role !== 'practitioner') {
+        throw new ForbiddenException(
+          'Verification administrators are only authorized to query practitioner records',
+        );
+      }
+      query.role = 'practitioner';
+    }
     const result = await this.adminRepository.findUsers(query);
     return {
       items: result.items.map((u) => this.sanitizeUser(u)),
@@ -41,10 +61,17 @@ export class AdminService {
     };
   }
 
-  async getUserById(id: string) {
+  async getUserById(id: string, callingUser?: AuthenticatedUser) {
     const user = await this.adminRepository.findUserById(id);
     if (!user) {
       throw new NotFoundException(`User with ID '${id}' not found`);
+    }
+    if (this.isVerificationAdminOnly(callingUser)) {
+      if (user.role !== 'practitioner' && !user.practitioner) {
+        throw new ForbiddenException(
+          'Verification administrators are only authorized to inspect practitioner records',
+        );
+      }
     }
     return this.sanitizeUser(user);
   }
@@ -54,10 +81,19 @@ export class AdminService {
     dto: UpdateUserStatusDto,
     adminUserId: string,
     ipAddress?: string,
+    callingUser?: AuthenticatedUser,
   ) {
     const user = await this.adminRepository.findUserById(userId);
     if (!user) {
       throw new NotFoundException(`User with ID '${userId}' not found`);
+    }
+
+    if (this.isVerificationAdminOnly(callingUser)) {
+      if (user.role !== 'practitioner' && !user.practitioner) {
+        throw new ForbiddenException(
+          'Verification administrators are only authorized to update practitioner verification status',
+        );
+      }
     }
 
     const previousStatus = user.status;
@@ -248,15 +284,55 @@ export class AdminService {
 
     const updatedProfile = await this.adminRepository.updateAdminProfile(adminId, profileData);
 
+    // Handle account status update (deactivate / activate)
+    let statusUpdated = false;
+    if (dto.status) {
+      if (dto.status === 'deactivated' || dto.status === 'suspended') {
+        if (adminId === adminUserId) {
+          throw new BadRequestException('Administrators cannot deactivate their own accounts');
+        }
+        if (adminUser.adminProfile?.isSuperAdmin) {
+          const activeSuperAdminCount = await this.adminRepository.countSuperAdmins();
+          if (activeSuperAdminCount <= 1) {
+            throw new BadRequestException(
+              'Cannot deactivate the last active Super Admin of the system',
+            );
+          }
+        }
+        await this.adminRepository.updateUserStatus(adminId, {
+          status: UserStatus.suspended,
+          blockedReason: 'Deactivated by administrator',
+          blockedAt: new Date(),
+          blockedBy: adminUserId,
+        });
+        await this.adminRepository.revokeUserTokens(adminId);
+        statusUpdated = true;
+      } else if (dto.status === 'active') {
+        await this.adminRepository.updateUserStatus(adminId, {
+          status: UserStatus.active,
+          blockedReason: null,
+          blockedAt: null,
+          blockedBy: null,
+        });
+        statusUpdated = true;
+      }
+    }
+
+    const actionCode =
+      dto.status === 'deactivated' || dto.status === 'suspended'
+        ? 'ADMIN_DEACTIVATED'
+        : 'ADMIN_UPDATED';
+
     await this.auditService.log({
       actorUserId: adminUserId,
-      actionCode: 'ADMIN_UPDATED',
+      actionCode,
       resourceType: 'admin_profiles',
       resourceId: updatedProfile.id,
       ipAddress,
       metadata: {
         targetAdminId: adminId,
         updatedFields: dto,
+        statusUpdated,
       },
     });
 

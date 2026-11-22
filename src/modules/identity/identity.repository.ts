@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, IdentityReviewStatus, IdentityReviewTask, PatientMergeHistory } from '@prisma/client';
+import {
+  Prisma,
+  IdentityReviewStatus,
+  IdentityReviewTask,
+  PatientMergeHistory,
+} from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { QueryReviewTasksDto, MovableClinicalResourceType } from './dto';
 
@@ -163,7 +168,9 @@ export class IdentityRepository {
   /**
    * Check whether a patient record is currently merged into another record.
    */
-  async isPatientMerged(patientId: string): Promise<{ isMerged: boolean; mergedIntoPatientId?: string; mergeHistoryId?: string }> {
+  async isPatientMerged(
+    patientId: string,
+  ): Promise<{ isMerged: boolean; mergedIntoPatientId?: string; mergeHistoryId?: string }> {
     const merges = await this.prisma.patientMergeHistory.findMany({
       where: {
         otherPatientId: patientId,
@@ -315,10 +322,7 @@ export class IdentityRepository {
     const result = await tx.identityReviewTask.updateMany({
       where: {
         status: IdentityReviewStatus.open,
-        OR: [
-          { patientId: deprecatedPatientId },
-          { candidatePatientId: deprecatedPatientId },
-        ],
+        OR: [{ patientId: deprecatedPatientId }, { candidatePatientId: deprecatedPatientId }],
       },
       data: {
         status: IdentityReviewStatus.dismissed,
@@ -677,6 +681,7 @@ export class IdentityRepository {
       [MovableClinicalResourceType.allergy_intolerance]: 'allergyIntolerance',
       [MovableClinicalResourceType.document_reference]: 'documentReference',
       [MovableClinicalResourceType.appointment]: 'appointment',
+      [MovableClinicalResourceType.care_plan]: 'carePlan',
       [MovableClinicalResourceType.immunization]: 'immunization',
       [MovableClinicalResourceType.procedure]: 'procedure',
     };
@@ -730,5 +735,273 @@ export class IdentityRepository {
       primaryRecordMoved: true,
       childRecordIdsMoved,
     };
+  }
+
+  /**
+   * Fetch movable clinical records for a patient with minimal non-sensitive summary projections.
+   */
+  async getMovableRecordsByPatientId(
+    patientId: string,
+    resourceType?: MovableClinicalResourceType,
+  ): Promise<
+    Array<{
+      id: string;
+      resourceType: MovableClinicalResourceType;
+      display: string;
+      date: string | null;
+      status: string | null;
+    }>
+  > {
+    const results: Array<{
+      id: string;
+      resourceType: MovableClinicalResourceType;
+      display: string;
+      date: string | null;
+      status: string | null;
+    }> = [];
+
+    const typesToFetch = resourceType ? [resourceType] : Object.values(MovableClinicalResourceType);
+
+    for (const type of typesToFetch) {
+      switch (type) {
+        case MovableClinicalResourceType.encounter: {
+          const items = await this.prisma.encounter.findMany({
+            where: { patientId },
+            select: {
+              id: true,
+              encounterClass: true,
+              reason: true,
+              periodStart: true,
+              status: true,
+            },
+            orderBy: { periodStart: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Encounter: ${item.reason || item.encounterClass || 'Clinical Visit'}`,
+              date: item.periodStart?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.observation: {
+          const items = await this.prisma.observation.findMany({
+            where: { patientId },
+            select: {
+              id: true,
+              code: true,
+              codeDisplay: true,
+              category: true,
+              status: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Observation: ${item.codeDisplay || item.code || item.category}`,
+              date: item.createdAt?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.condition: {
+          const items = await this.prisma.condition.findMany({
+            where: { patientId },
+            select: {
+              id: true,
+              code: true,
+              codeDisplay: true,
+              clinicalStatus: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Condition: ${item.codeDisplay || item.code}`,
+              date: item.createdAt?.toISOString() ?? null,
+              status: item.clinicalStatus,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.medication_request: {
+          const items = await this.prisma.medicationRequest.findMany({
+            where: { patientId },
+            select: { id: true, code: true, codeDisplay: true, status: true, authoredOn: true },
+            orderBy: { authoredOn: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Prescription: ${item.codeDisplay || item.code}`,
+              date: item.authoredOn?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.medication_statement: {
+          const items = await this.prisma.medicationStatement.findMany({
+            where: { patientId },
+            select: { id: true, code: true, codeDisplay: true, status: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Medication Statement: ${item.codeDisplay || item.code}`,
+              date: item.createdAt?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.allergy_intolerance: {
+          const items = await this.prisma.allergyIntolerance.findMany({
+            where: { patientId },
+            select: {
+              id: true,
+              substanceCode: true,
+              substanceDisplay: true,
+              clinicalStatus: true,
+              recordedDate: true,
+            },
+            orderBy: { recordedDate: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Allergy: ${item.substanceDisplay || item.substanceCode}`,
+              date: item.recordedDate?.toISOString() ?? null,
+              status: item.clinicalStatus,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.document_reference: {
+          const items = await this.prisma.documentReference.findMany({
+            where: { patientId },
+            select: { id: true, docType: true, fileName: true, status: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Document: ${item.fileName || item.docType}`,
+              date: item.createdAt?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.appointment: {
+          const items = await this.prisma.appointment.findMany({
+            where: { patientId },
+            select: {
+              id: true,
+              appointmentType: true,
+              reason: true,
+              status: true,
+              startTime: true,
+            },
+            orderBy: { startTime: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Appointment: ${item.reason || item.appointmentType}`,
+              date: item.startTime?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.care_plan: {
+          const items = await this.prisma.carePlan.findMany({
+            where: { patientId },
+            select: { id: true, title: true, status: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Care Plan: ${item.title}`,
+              date: item.createdAt?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.immunization: {
+          const items = await this.prisma.immunization.findMany({
+            where: { patientId },
+            select: {
+              id: true,
+              vaccineCode: true,
+              vaccineDisplay: true,
+              status: true,
+              occurrenceDate: true,
+            },
+            orderBy: { occurrenceDate: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Immunization: ${item.vaccineDisplay || item.vaccineCode}`,
+              date: item.occurrenceDate?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+        case MovableClinicalResourceType.procedure: {
+          const items = await this.prisma.procedure.findMany({
+            where: { patientId },
+            select: { id: true, code: true, codeDisplay: true, status: true, performedStart: true },
+            orderBy: { performedStart: 'desc' },
+            take: 50,
+          });
+          for (const item of items) {
+            results.push({
+              id: item.id,
+              resourceType: type,
+              display: `Procedure: ${item.codeDisplay || item.code}`,
+              date: item.performedStart?.toISOString() ?? null,
+              status: item.status,
+            });
+          }
+          break;
+        }
+      }
+    }
+
+    return results;
   }
 }
