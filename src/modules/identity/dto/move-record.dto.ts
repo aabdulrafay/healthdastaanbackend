@@ -10,6 +10,7 @@ export enum MovableClinicalResourceType {
   allergy_intolerance = 'allergy_intolerance',
   document_reference = 'document_reference',
   appointment = 'appointment',
+  care_plan = 'care_plan',
   immunization = 'immunization',
   procedure = 'procedure',
 }

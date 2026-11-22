@@ -332,7 +332,7 @@ Verifies the reset OTP and sets a new password. Automatically revokes all existi
 ```json
 {
   "userId": "92f7b889-cb6a-466f-b251-419b3a328c68",
-  "identifier": "fatima.khan@example.com", 
+  "identifier": "fatima.khan@example.com",
   "code": "789123",
   "newPassword": "NewSecurePassword456!"
 }
