@@ -257,6 +257,27 @@ describe('MailService', () => {
       expect(calledPayload.subject).toContain('Security Notice');
       expect(calledPayload.html).toContain('Account Suspended');
     });
+
+    it('should dispatch password changed confirmation email', async () => {
+      const mockFetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'password_changed_001' }),
+      });
+      global.fetch = mockFetch;
+
+      const result = await service.sendPasswordChangedEmail(
+        'user@example.com',
+        'Hamza',
+      );
+
+      expect(result.success).toBe(true);
+      const calledPayload = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(calledPayload.subject).toContain('Password Was Changed');
+      expect(calledPayload.html).toContain('Password Successfully Changed');
+      expect(calledPayload.html).toContain('HealthDastaan');
+      expect(calledPayload.html).not.toContain('🏥');
+    });
   });
 
   describe('Resilience & Fail-Safe Execution', () => {

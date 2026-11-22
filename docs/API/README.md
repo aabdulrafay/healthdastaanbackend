@@ -82,6 +82,7 @@ HealthDastaan integrates an automated transactional email subsystem powered by *
 | Dual-Role Linking | Registered User | `otp` | Verification code to bind second role |
 | Account Verification Success | Verified User | `welcome` | Welcome to HealthDastaan onboarding |
 | Forgot Password Request | Account Owner | `otp` | 6-digit password reset authorization |
+| Password Changed | Account Owner | `password-changed` | Security notice confirming password change and session invalidation |
 | Healthcare Org Registration | Org Admin | `otp` + `org-status` | Facility registration verification OTP |
 | Facility Status Review | Facility Admin | `org-status` | Notification of `verified`, `suspended`, or `rejected` status |
 | Consent Granted | Practitioner / Org | `consent` | Notification of newly granted data access |

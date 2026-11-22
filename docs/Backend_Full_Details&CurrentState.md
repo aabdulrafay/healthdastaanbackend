@@ -1,7 +1,7 @@
 # HealthDastaan Backend — Full Architecture Details & Current System State
 
 > **Last Updated**: November 19, 2026
-> **Status**: Production-Ready — Dual-Role Authentication · 44-Table Unified Schema · Full Implementation of ADR-001 through ADR-031 · M1 PHR (Clinical Core) · M2 Consent & Audit · M3 Identity Matching & Merge (MPI) · M5 FHIR R4 Repository & HAPI FHIR Bridge · Email Notification Service (Resend) with 5 HTML Template Types · Hardened RLS on Clinical, Consent & Audit Tables · Zero-Trust Clinical Access Gating via ConsentService · Automated Consent Expiration Tasks · Multi-Tier Rate Limiting · Anti-Enumeration Timing Equalization · Reusable Cross-Cutting Security Components · 8 Automated CI/CD Pipelines with Gitleaks Secret Scanning · **25 Unit Test Suites / 213 Tests (100% Green)** · Full E2E Coverage (PHR, Organizations, Consent, Admin, Auth, FHIR) on Live Neon PostgreSQL.
+> **Status**: Production-Ready — Dual-Role Authentication · 44-Table Unified Schema · Full Implementation of ADR-001 through ADR-031 · M1 PHR (Clinical Core) · M2 Consent & Audit · M3 Identity Matching & Merge (MPI) · M5 FHIR R4 Repository & HAPI FHIR Bridge · Email Notification Service (Resend) with 6 HTML Template Types · Hardened RLS on Clinical, Consent & Audit Tables · Zero-Trust Clinical Access Gating via ConsentService · Automated Consent Expiration Tasks · Multi-Tier Rate Limiting · Anti-Enumeration Timing Equalization · Reusable Cross-Cutting Security Components · 8 Automated CI/CD Pipelines with Gitleaks Secret Scanning · **25 Unit Test Suites / 215 Tests (100% Green)** · Full E2E Coverage (PHR, Organizations, Consent, Admin, Auth, FHIR) on Live Neon PostgreSQL.
 
 ---
 
@@ -18,7 +18,7 @@
 5. **AI-Driven Clinical Recommendations**: Semantic RAG search using 384-dimensional vector embeddings (`pgvector`) with private network isolation.
 6. **Defense-in-Depth Security**: Strict DTO whitelisting, multi-tier rate limiting, constant-time authentication timing equalization, stored XSS prevention with magic byte sniffing, outbound SSRF defense, and database-level RLS.
 7. **Algorithmic Efficiency & High-Concurrency Scalability (ADR-021)**: Code complexity analysis ($O(1)$ lookups, pagination, connection pooling, $N+1$ avoidance) to ensure sub-50 ms API responsiveness under high user traffic, paired with mandatory zero-client-trust server-side validation.
-8. **Transactional Email Notifications**: Production-grade email delivery via Resend API with 5 HTML template types (OTP, Welcome, Consent, Organization Status, Security Alert), simulation mode, and retry logic.
+8. **Transactional Email Notifications**: Production-grade email delivery via Resend API with 6 HTML template types (OTP, Welcome, Consent, Organization Status, Security Alert, Password Changed), simulation mode, and retry logic.
 
 ### 1.2 System Topology
 
@@ -363,6 +363,7 @@ The Mail module is a **global NestJS module** (`MailModule` imported in `AppModu
 | `welcome-email.template.ts`          | Post-verification welcome email                             |
 | `consent-email.template.ts`          | Consent grant & withdrawal notifications                    |
 | `organization-email.template.ts`     | Organization registration OTP & status change notifications |
+| `password-changed-email.template.ts` | Password change security confirmation & session revocation  |
 
 ### 11.3 Email Dispatch Points
 
@@ -372,6 +373,7 @@ The Mail module is a **global NestJS module** (`MailModule` imported in `AppModu
 | Auth            | Role linking (add second role)               | OTP                    |
 | Auth            | Account verification success                 | Welcome                |
 | Auth            | Forgot password                              | OTP (reset type)       |
+| Auth            | Password reset success                       | Password Changed       |
 | Organizations   | Organization registration (admin OTP)        | OTP + Organization     |
 | Organizations   | Organization status change                   | Organization           |
 | Consent         | Consent granted to grantee                   | Consent (grant)        |

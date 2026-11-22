@@ -80,7 +80,7 @@ export function renderBaseTemplate(options: BaseEmailTemplateOptions): string {
       <tr>
         <td class="header" align="center">
           <div style="display: inline-block; background: rgba(255, 255, 255, 0.15); border-radius: 12px; padding: 10px 18px;">
-            <span style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 22px; font-weight: 800; color: #FFFFFF; letter-spacing: -0.5px;">🏥 HealthDastaan</span>
+            <span style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 22px; font-weight: 800; color: #FFFFFF; letter-spacing: -0.5px;">HealthDastaan</span>
           </div>
           <div class="tagline">Connected Care Infrastructure</div>
         </td>
