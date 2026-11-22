@@ -203,7 +203,8 @@ export class FhirService {
     if (normType === 'observation') {
       const ctx = this.createDbContext(callingUser);
       const observation = await this.phrRepository.findObservationById(id, ctx);
-      if (!observation || !observation.isActive) throw new NotFoundException(`Observation with ID ${id} not found`);
+      if (!observation || !observation.isActive)
+        throw new NotFoundException(`Observation with ID ${id} not found`);
       await this.verifyClinicalAccess(callingUser, observation.patientId, ConsentDataType.vitals);
       return ObservationMapper.toFhir(observation);
     }

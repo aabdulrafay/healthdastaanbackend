@@ -15,6 +15,7 @@ import {
   MergePatientsDto,
   DetectDuplicatesDto,
   MoveRecordDto,
+  MovableClinicalResourceType,
 } from './dto';
 import {
   DuplicatePairResult,
@@ -30,7 +31,7 @@ const WEIGHT_CNIC_HASH = 50;
 const WEIGHT_PHONE = 25;
 const WEIGHT_PASSPORT = 30;
 const WEIGHT_NAME_DOB_GENDER = 25; // applied when name + DOB + gender all match
-const PENALTY_CNIC_CONFLICT = 50;  // penalty when both have different CNICs
+const PENALTY_CNIC_CONFLICT = 50; // penalty when both have different CNICs
 
 @Injectable()
 export class IdentityService {
@@ -90,13 +91,15 @@ export class IdentityService {
         if (previousReview) {
           // Re-evaluate if either patient has new evidence updated after previous review resolution
           const pUpdated = (patient as any).updatedAt ? new Date((patient as any).updatedAt) : null;
-          const cUpdated = (candidate as any).updatedAt ? new Date((candidate as any).updatedAt) : null;
+          const cUpdated = (candidate as any).updatedAt
+            ? new Date((candidate as any).updatedAt)
+            : null;
           const resolvedAt = previousReview.resolvedAt ? new Date(previousReview.resolvedAt) : null;
 
           const hasNewEvidence =
             resolvedAt != null &&
             ((pUpdated != null && pUpdated.getTime() > resolvedAt.getTime()) ||
-             (cUpdated != null && cUpdated.getTime() > resolvedAt.getTime()));
+              (cUpdated != null && cUpdated.getTime() > resolvedAt.getTime()));
 
           if (!hasNewEvidence) {
             tasksSkipped.push(pairKey);
@@ -154,8 +157,22 @@ export class IdentityService {
    *  -50  conflicting CNIC hashes (both possess CNICs but zero match)
    */
   scorePatientPair(
-    a: { id: string; givenName: string; familyName: string; dob: Date | null; gender: string; identifiers: { idType: string; value: string }[] },
-    b: { id: string; givenName: string; familyName: string; dob: Date | null; gender: string; identifiers: { idType: string; value: string }[] },
+    a: {
+      id: string;
+      givenName: string;
+      familyName: string;
+      dob: Date | null;
+      gender: string;
+      identifiers: { idType: string; value: string }[];
+    },
+    b: {
+      id: string;
+      givenName: string;
+      familyName: string;
+      dob: Date | null;
+      gender: string;
+      identifiers: { idType: string; value: string }[];
+    },
   ): DuplicatePairResult {
     const signals: MatchSignal[] = [];
     let rawScore = 0;
@@ -203,7 +220,12 @@ export class IdentityService {
     if (phoneMatch) rawScore += WEIGHT_PHONE;
 
     // --- Signal: Strong demographic match (name + DOB + gender) ---
-    const nameMatch = this.normalizedNamesMatch(a.givenName, a.familyName, b.givenName, b.familyName);
+    const nameMatch = this.normalizedNamesMatch(
+      a.givenName,
+      a.familyName,
+      b.givenName,
+      b.familyName,
+    );
     const dobMatch = a.dob != null && b.dob != null && this.dobsMatch(a.dob, b.dob);
     const genderMatch = a.gender === b.gender && a.gender !== 'unknown';
     const demographicMatch = nameMatch && dobMatch && genderMatch;
@@ -313,9 +335,7 @@ export class IdentityService {
       );
 
       if (!updatedTask) {
-        throw new ConflictException(
-          `Review task '${id}' was modified by a concurrent request.`,
-        );
+        throw new ConflictException(`Review task '${id}' was modified by a concurrent request.`);
       }
     }
 
@@ -409,7 +429,12 @@ export class IdentityService {
    * 7. Log critical audit entry
    */
   private async mergePatientsInternal(
-    dto: { targetPatientId: string; sourcePatientId: string; reason: string; reviewTaskId?: string },
+    dto: {
+      targetPatientId: string;
+      sourcePatientId: string;
+      reason: string;
+      reviewTaskId?: string;
+    },
     doneByUserId: string,
     ipAddress?: string,
   ) {
@@ -418,8 +443,10 @@ export class IdentityService {
       this.identityRepository.findPatientById(dto.sourcePatientId),
     ]);
 
-    if (!targetBefore) throw new NotFoundException(`Target patient '${dto.targetPatientId}' not found`);
-    if (!sourceBefore) throw new NotFoundException(`Source patient '${dto.sourcePatientId}' not found`);
+    if (!targetBefore)
+      throw new NotFoundException(`Target patient '${dto.targetPatientId}' not found`);
+    if (!sourceBefore)
+      throw new NotFoundException(`Source patient '${dto.sourcePatientId}' not found`);
 
     // Verify mergeability
     const [targetMerged, sourceMerged] = await Promise.all([
@@ -532,7 +559,10 @@ export class IdentityService {
         const snapshot: MergeSnapshotData = {
           targetPatientSnapshot: targetBefore as unknown as Record<string, unknown>,
           sourcePatientSnapshot: sourceBefore as unknown as Record<string, unknown>,
-          sourceIdentifiers: (sourceBefore.identifiers ?? []) as unknown as Record<string, unknown>[],
+          sourceIdentifiers: (sourceBefore.identifiers ?? []) as unknown as Record<
+            string,
+            unknown
+          >[],
           movedIdentifierIds: identResult.movedIds,
           deletedDuplicateIdentifiers: identResult.deletedDuplicates,
           movedClinicalRecordIds: clinicalResult.movedIds,
@@ -585,7 +615,7 @@ export class IdentityService {
 
     this.logger.log(
       `[Identity] Merge complete: ${dto.sourcePatientId} → ${dto.targetPatientId} by user ${doneByUserId}. ` +
-      `Identifiers: ${mergeResult.identifiersMoved}, HistoryID: ${mergeResult.historyRecord.id}`,
+        `Identifiers: ${mergeResult.identifiersMoved}, HistoryID: ${mergeResult.historyRecord.id}`,
     );
 
     return {
@@ -669,7 +699,9 @@ export class IdentityService {
           where: { action: 'undo', recordRef: historyId },
         });
         if (existingUndoInTx) {
-          throw new ConflictException(`Merge history record '${historyId}' has already been undone`);
+          throw new ConflictException(
+            `Merge history record '${historyId}' has already been undone`,
+          );
         }
 
         // Step 1: Reverse clinical records using exact moved IDs + restore superseded consents
@@ -692,7 +724,10 @@ export class IdentityService {
         }
 
         // Step 3: Re-create deleted duplicate identifiers on source
-        if (snapshot.deletedDuplicateIdentifiers && snapshot.deletedDuplicateIdentifiers.length > 0) {
+        if (
+          snapshot.deletedDuplicateIdentifiers &&
+          snapshot.deletedDuplicateIdentifiers.length > 0
+        ) {
           for (const dIdent of snapshot.deletedDuplicateIdentifiers as any[]) {
             await tx.patientIdentifier.create({
               data: {
@@ -775,6 +810,33 @@ export class IdentityService {
   // ===========================================================================
 
   /**
+   * Retrieves existing movable clinical records for a patient for selection during record reassignment.
+   * Minimal projection prevents exposing sensitive clinical content.
+   */
+  async getPatientRecords(patientId: string, resourceType?: MovableClinicalResourceType) {
+    const patient = await this.identityRepository.findPatientById(patientId);
+    if (!patient) {
+      throw new NotFoundException(`Patient with ID '${patientId}' not found`);
+    }
+
+    const { isMerged } = await this.identityRepository.isPatientMerged(patientId);
+    if (isMerged) {
+      throw new BadRequestException(`Patient '${patientId}' has been merged into another identity`);
+    }
+
+    const records = await this.identityRepository.getMovableRecordsByPatientId(
+      patientId,
+      resourceType,
+    );
+    return {
+      patientId,
+      patientName: `${patient.givenName} ${patient.familyName}`.trim(),
+      totalRecords: records.length,
+      records,
+    };
+  }
+
+  /**
    * Reassigns a single erroneously linked clinical record to the correct patient identity.
    * If moving an encounter, automatically cascades to all attached encounter children.
    * Records an immutable entry in patient_merge_history with action: 'move'.
@@ -799,10 +861,14 @@ export class IdentityService {
     ]);
 
     if (sourceMerged.isMerged) {
-      throw new BadRequestException(`Cannot move record from merged source patient '${dto.sourcePatientId}'`);
+      throw new BadRequestException(
+        `Cannot move record from merged source patient '${dto.sourcePatientId}'`,
+      );
     }
     if (targetMerged.isMerged) {
-      throw new BadRequestException(`Cannot move record to merged target patient '${dto.targetPatientId}'`);
+      throw new BadRequestException(
+        `Cannot move record to merged target patient '${dto.targetPatientId}'`,
+      );
     }
 
     const moveResult = await this.prisma.withContext(
@@ -822,7 +888,9 @@ export class IdentityService {
             where: { action: 'undo', recordRef: isSourceMergedInTx.id },
           });
           if (!undo) {
-            throw new ConflictException(`Cannot move record: source patient '${dto.sourcePatientId}' is already merged`);
+            throw new ConflictException(
+              `Cannot move record: source patient '${dto.sourcePatientId}' is already merged`,
+            );
           }
         }
 
@@ -834,7 +902,9 @@ export class IdentityService {
             where: { action: 'undo', recordRef: isTargetMergedInTx.id },
           });
           if (!undo) {
-            throw new ConflictException(`Cannot move record: target patient '${dto.targetPatientId}' is already merged`);
+            throw new ConflictException(
+              `Cannot move record: target patient '${dto.targetPatientId}' is already merged`,
+            );
           }
         }
 
