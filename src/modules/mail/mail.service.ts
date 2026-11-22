@@ -10,6 +10,8 @@ import {
   OrganizationEmailOptions,
   renderSecurityAlertEmail,
   SecurityAlertEmailOptions,
+  renderPasswordChangedEmail,
+  PasswordChangedEmailOptions,
 } from './templates';
 
 export interface SendEmailOptions {
@@ -153,6 +155,23 @@ export class MailService {
       recipientName: recipientName || 'Valued User',
       alertTitle,
       alertMessage,
+      frontendUrl: this.frontendUrl,
+    });
+
+    return this.sendEmail({ to, subject, html, text });
+  }
+
+  /**
+   * Dispatches a security confirmation email when the account password has been changed.
+   */
+  async sendPasswordChangedEmail(
+    to: string,
+    recipientName: string,
+    changedAt?: string,
+  ): Promise<SendEmailResult> {
+    const { subject, html, text } = renderPasswordChangedEmail({
+      recipientName: recipientName || 'Valued User',
+      changedAt,
       frontendUrl: this.frontendUrl,
     });
 

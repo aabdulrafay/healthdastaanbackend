@@ -124,6 +124,7 @@ describe('AuthService', () => {
       sendConsentNotification: jest.fn().mockResolvedValue({ success: true }),
       sendOrganizationStatusEmail: jest.fn().mockResolvedValue({ success: true }),
       sendSecurityAlertEmail: jest.fn().mockResolvedValue({ success: true }),
+      sendPasswordChangedEmail: jest.fn().mockResolvedValue({ success: true }),
       sendEmail: jest.fn().mockResolvedValue({ success: true }),
     };
 
@@ -500,6 +501,38 @@ describe('AuthService', () => {
       expect(result.message).toContain('If an account exists with this email or phone');
       expect(repository.createVerificationCode).not.toHaveBeenCalled();
       expect(mailService.sendOtpEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('should reset password and dispatch password changed confirmation email', async () => {
+      const crypto = require('crypto');
+      const resetCode = '654321';
+      const codeHash = crypto.createHash('sha256').update(resetCode).digest('hex');
+
+      repository.findUserByEmail.mockResolvedValueOnce(mockUser);
+      repository.findActiveVerificationCode.mockResolvedValueOnce({
+        id: 'code-1',
+        userId: mockUser.id,
+        codeHash,
+        attempts: 0,
+        purpose: 'reset_password',
+      } as any);
+      repository.findUserById.mockResolvedValueOnce(mockUser);
+
+      const result = await service.resetPassword({
+        identifier: mockUser.email,
+        code: resetCode,
+        newPassword: 'NewPassword123!',
+      });
+
+      expect(result.message).toContain('Password reset successful');
+      expect(repository.updateUser).toHaveBeenCalled();
+      expect(repository.revokeAllUserTokens).toHaveBeenCalledWith(mockUser.id, expect.anything());
+      expect(mailService.sendPasswordChangedEmail).toHaveBeenCalledWith(
+        mockUser.email,
+        'Test User',
+      );
     });
   });
 

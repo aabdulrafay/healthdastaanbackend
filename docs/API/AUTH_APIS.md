@@ -322,7 +322,7 @@ Requests a 6-digit password reset OTP code. If the user account has a registered
 
 ### 7. Reset Password
 
-Verifies the reset OTP and sets a new password. Automatically revokes all existing refresh tokens across all devices.
+Verifies the reset OTP and sets a new password. Automatically revokes all existing refresh tokens across all devices and dispatches an automated security confirmation email (`password-changed-email.template.ts`) notifying the user that their password was changed.
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/reset-password`
@@ -332,6 +332,7 @@ Verifies the reset OTP and sets a new password. Automatically revokes all existi
 ```json
 {
   "userId": "92f7b889-cb6a-466f-b251-419b3a328c68",
+  "identifier": "fatima.khan@example.com", 
   "code": "789123",
   "newPassword": "NewSecurePassword456!"
 }

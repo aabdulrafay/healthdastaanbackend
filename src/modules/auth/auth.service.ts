@@ -851,6 +851,21 @@ export class AuthService {
       await this.authRepository.revokeAllUserTokens(targetUserId, tx);
     });
 
+    // 4. Dispatch password changed security notification email
+    try {
+      const user = await this.authRepository.findUserById(targetUserId);
+      if (user?.email && this.mailService) {
+        const recipientName =
+          (user.patient ? `${user.patient.givenName || ''} ${user.patient.familyName || ''}`.trim() : null) ||
+          (user.practitioner ? `${user.practitioner.givenName || ''} ${user.practitioner.familyName || ''}`.trim() : null) ||
+          'Valued User';
+
+        void this.mailService.sendPasswordChangedEmail(user.email, recipientName);
+      }
+    } catch (err: any) {
+      this.logger.warn(`Failed to dispatch password changed email for user ${targetUserId}: ${err.message}`);
+    }
+
     return {
       message: 'Password reset successful. Please log in with your new password.',
     };
