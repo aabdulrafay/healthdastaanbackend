@@ -782,6 +782,7 @@ export class AuthService {
     return {
       message:
         'If an account exists with this email or phone, a password reset code has been sent.',
+      userId: user.id,
     };
   }
 
@@ -789,8 +790,27 @@ export class AuthService {
   // 6. RESET PASSWORD (Verify OTP & Set New Password)
   // ============================================================================
   async resetPassword(dto: ResetPasswordDto): Promise<MessageResponseDto> {
+    let targetUserId = dto.userId;
+    if (!targetUserId && dto.identifier) {
+      const isEmail = dto.identifier.includes('@');
+      const normalizedPhone = !isEmail ? this.normalizePhone(dto.identifier) : null;
+      const user = isEmail
+        ? await this.authRepository.findUserByEmail(dto.identifier)
+        : (await this.authRepository.findUserByPhone(normalizedPhone || dto.identifier)) ||
+          (normalizedPhone && normalizedPhone !== dto.identifier.trim()
+            ? await this.authRepository.findUserByPhone(dto.identifier)
+            : null);
+      if (user) {
+        targetUserId = user.id;
+      }
+    }
+
+    if (!targetUserId) {
+      throw new BadRequestException('Reset code is invalid or has expired');
+    }
+
     const activeCode = await this.authRepository.findActiveVerificationCode(
-      dto.userId,
+      targetUserId,
       'reset_password',
     );
 
@@ -818,7 +838,7 @@ export class AuthService {
 
       // 2. Update user password
       await this.authRepository.updateUser(
-        dto.userId,
+        targetUserId,
         {
           passwordHash: newPasswordHash,
           failedLoginCount: 0,
@@ -828,7 +848,7 @@ export class AuthService {
       );
 
       // 3. Revoke all existing refresh tokens (force re-login on all devices)
-      await this.authRepository.revokeAllUserTokens(dto.userId, tx);
+      await this.authRepository.revokeAllUserTokens(targetUserId, tx);
     });
 
     return {
