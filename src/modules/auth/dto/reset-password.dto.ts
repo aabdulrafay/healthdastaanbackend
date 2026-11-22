@@ -1,12 +1,17 @@
-import { IsNotEmpty, IsString, Length, IsUUID, Matches } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsString, Length, IsUUID, Matches, IsOptional } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsStrongPassword } from 'src/common/validators';
 
 export class ResetPasswordDto {
-  @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001', description: 'User UUID' })
-  @IsNotEmpty({ message: 'userId is required' })
+  @ApiPropertyOptional({ example: 'c0000000-0000-4000-8000-000000000001', description: 'User UUID' })
+  @IsOptional()
   @IsUUID(4, { message: 'userId must be a valid UUID' })
-  userId: string;
+  userId?: string;
+
+  @ApiPropertyOptional({ example: 'user@example.com', description: 'Registered email or phone number' })
+  @IsOptional()
+  @IsString()
+  identifier?: string;
 
   @ApiProperty({ example: '123456', minLength: 6, maxLength: 6, description: '6-digit OTP code' })
   @IsNotEmpty({ message: 'code is required' })

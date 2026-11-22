@@ -75,6 +75,7 @@
 > - Setting `status` to `blocked` or `suspended` automatically revokes all active refresh tokens for the user immediately.
 > - Any subsequent login attempt returns `403 Forbidden` with the blocked reason.
 > - Setting `status` to `active` clears the block metadata and re-enables login.
+> - **Security Alert Email**: Dispatches an automated security notification email to the user (`sendSecurityAlertEmail`) informing them of the status change and reason.
 > - Automatically logged to append-only `audit_log`.
 
 ### 2.4 Revoke User Sessions (Token Invalidation)

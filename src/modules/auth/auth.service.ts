@@ -6,12 +6,14 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { MailService } from '../mail/mail.service';
 import {
   VerificationChannel,
   VerificationPurpose,
@@ -49,6 +51,7 @@ export class AuthService {
     private readonly authRepository: AuthRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   // ============================================================================
@@ -102,6 +105,7 @@ export class AuthService {
         );
       }
 
+      let roleLinkOtp: string | null = null;
       await this.authRepository.transaction(async (tx) => {
         if (!existingUser.nationalityCode && nationalityCode) {
           await this.authRepository.updateUser(existingUser.id, { nationalityCode }, tx);
@@ -153,6 +157,7 @@ export class AuthService {
         }
 
         const { code, codeHash } = this.generateOtp();
+        roleLinkOtp = code;
         const channel: VerificationChannel = existingUser.email ? 'email' : 'phone';
 
         await this.authRepository.createVerificationCode(
@@ -171,6 +176,19 @@ export class AuthService {
         );
       });
 
+      if (existingUser.email && roleLinkOtp) {
+        const recipientName =
+          existingUser.practitioner?.givenName ||
+          names.givenName ||
+          'Valued User';
+        void this.mailService?.sendOtpEmail(
+          existingUser.email,
+          recipientName,
+          roleLinkOtp,
+          'verify_account',
+        );
+      }
+
       const updatedUser = await this.authRepository.findUserById(existingUser.id);
       const roles = updatedUser ? this.getUserRoles(updatedUser) : ['practitioner', 'patient'];
 
@@ -187,6 +205,7 @@ export class AuthService {
     // New patient registration
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
+    let newPatientOtp: string | null = null;
     const user = await this.authRepository.transaction(async (tx) => {
       const newUser = await this.authRepository.createUser(
         {
@@ -245,6 +264,7 @@ export class AuthService {
       }
 
       const { code, codeHash } = this.generateOtp();
+      newPatientOtp = code;
       const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
 
       await this.authRepository.createVerificationCode(
@@ -264,6 +284,15 @@ export class AuthService {
 
       return newUser;
     });
+
+    if (user.email && newPatientOtp) {
+      void this.mailService?.sendOtpEmail(
+        user.email,
+        names.givenName || 'Valued Patient',
+        newPatientOtp,
+        'verify_account',
+      );
+    }
 
     return {
       userId: user.id,
@@ -328,6 +357,7 @@ export class AuthService {
         );
       }
 
+      let roleLinkOtp: string | null = null;
       await this.authRepository.transaction(async (tx) => {
         if (!existingUser.nationalityCode && nationalityCode) {
           await this.authRepository.updateUser(existingUser.id, { nationalityCode }, tx);
@@ -390,6 +420,7 @@ export class AuthService {
         }
 
         const { code, codeHash } = this.generateOtp();
+        roleLinkOtp = code;
         const channel: VerificationChannel = existingUser.email ? 'email' : 'phone';
 
         await this.authRepository.createVerificationCode(
@@ -408,6 +439,19 @@ export class AuthService {
         );
       });
 
+      if (existingUser.email && roleLinkOtp) {
+        const recipientName =
+          dto.givenName ||
+          existingUser.patient?.givenName ||
+          'Doctor';
+        void this.mailService?.sendOtpEmail(
+          existingUser.email,
+          recipientName,
+          roleLinkOtp,
+          'verify_account',
+        );
+      }
+
       const updatedUser = await this.authRepository.findUserById(existingUser.id);
       const roles = updatedUser ? this.getUserRoles(updatedUser) : ['patient', 'practitioner'];
 
@@ -424,6 +468,7 @@ export class AuthService {
     // New practitioner registration
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
+    let newPractitionerOtp: string | null = null;
     const user = await this.authRepository.transaction(async (tx) => {
       const newUser = await this.authRepository.createUser(
         {
@@ -494,6 +539,7 @@ export class AuthService {
       }
 
       const { code, codeHash } = this.generateOtp();
+      newPractitionerOtp = code;
       const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
 
       await this.authRepository.createVerificationCode(
@@ -513,6 +559,15 @@ export class AuthService {
 
       return newUser;
     });
+
+    if (user.email && newPractitionerOtp) {
+      void this.mailService?.sendOtpEmail(
+        user.email,
+        names.givenName || 'Doctor',
+        newPractitionerOtp,
+        'verify_account',
+      );
+    }
 
     return {
       userId: user.id,
@@ -653,6 +708,19 @@ export class AuthService {
         updateData.phoneVerifiedAt = new Date();
       }
       await this.authRepository.updateUser(dto.userId, updateData);
+
+      const verifiedUser = await this.authRepository.findUserById(dto.userId);
+      if (verifiedUser?.email) {
+        const recipientName =
+          verifiedUser.patient?.givenName ||
+          verifiedUser.practitioner?.givenName ||
+          'Valued User';
+        void this.mailService?.sendWelcomeEmail(
+          verifiedUser.email,
+          recipientName,
+          verifiedUser.role,
+        );
+      }
     }
 
     return {
@@ -697,9 +765,24 @@ export class AuthService {
 
     this.logger.log(`[DEV OTP] Password reset OTP for ${dto.identifier} (${user.id}): ${code}`);
 
+    const recipientEmail = user.email || (isEmail ? dto.identifier.trim().toLowerCase() : null);
+    if (recipientEmail) {
+      const recipientName =
+        user.patient?.givenName ||
+        user.practitioner?.givenName ||
+        'User';
+      void this.mailService?.sendOtpEmail(
+        recipientEmail,
+        recipientName,
+        code,
+        'reset_password',
+      );
+    }
+
     return {
       message:
         'If an account exists with this email or phone, a password reset code has been sent.',
+      userId: user.id,
     };
   }
 
@@ -707,8 +790,27 @@ export class AuthService {
   // 6. RESET PASSWORD (Verify OTP & Set New Password)
   // ============================================================================
   async resetPassword(dto: ResetPasswordDto): Promise<MessageResponseDto> {
+    let targetUserId = dto.userId;
+    if (!targetUserId && dto.identifier) {
+      const isEmail = dto.identifier.includes('@');
+      const normalizedPhone = !isEmail ? this.normalizePhone(dto.identifier) : null;
+      const user = isEmail
+        ? await this.authRepository.findUserByEmail(dto.identifier)
+        : (await this.authRepository.findUserByPhone(normalizedPhone || dto.identifier)) ||
+          (normalizedPhone && normalizedPhone !== dto.identifier.trim()
+            ? await this.authRepository.findUserByPhone(dto.identifier)
+            : null);
+      if (user) {
+        targetUserId = user.id;
+      }
+    }
+
+    if (!targetUserId) {
+      throw new BadRequestException('Reset code is invalid or has expired');
+    }
+
     const activeCode = await this.authRepository.findActiveVerificationCode(
-      dto.userId,
+      targetUserId,
       'reset_password',
     );
 
@@ -736,7 +838,7 @@ export class AuthService {
 
       // 2. Update user password
       await this.authRepository.updateUser(
-        dto.userId,
+        targetUserId,
         {
           passwordHash: newPasswordHash,
           failedLoginCount: 0,
@@ -746,8 +848,23 @@ export class AuthService {
       );
 
       // 3. Revoke all existing refresh tokens (force re-login on all devices)
-      await this.authRepository.revokeAllUserTokens(dto.userId, tx);
+      await this.authRepository.revokeAllUserTokens(targetUserId, tx);
     });
+
+    // 4. Dispatch password changed security notification email
+    try {
+      const user = await this.authRepository.findUserById(targetUserId);
+      if (user?.email && this.mailService) {
+        const recipientName =
+          (user.patient ? `${user.patient.givenName || ''} ${user.patient.familyName || ''}`.trim() : null) ||
+          (user.practitioner ? `${user.practitioner.givenName || ''} ${user.practitioner.familyName || ''}`.trim() : null) ||
+          'Valued User';
+
+        void this.mailService.sendPasswordChangedEmail(user.email, recipientName);
+      }
+    } catch (err: any) {
+      this.logger.warn(`Failed to dispatch password changed email for user ${targetUserId}: ${err.message}`);
+    }
 
     return {
       message: 'Password reset successful. Please log in with your new password.',

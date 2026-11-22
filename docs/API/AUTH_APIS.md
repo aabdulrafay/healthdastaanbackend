@@ -46,7 +46,7 @@ Complete developer reference for all Authentication APIs in the HealthDastaan Ba
 
 ### 1. Register Patient
 
-Creates a new User account, Patient demographic profile, and national identifier record. If the account already exists with another role (e.g., Practitioner), it validates credentials and dynamically links the Patient profile. Automatically generates a 6-digit activation OTP.
+Creates a new User account, Patient demographic profile, and national identifier record. If the account already exists with another role (e.g., Practitioner), it validates credentials and dynamically links the Patient profile. Automatically generates a 6-digit activation OTP and dispatches a verification email via the Transactional Email Service (`MailService` using `otp-email.template.ts`).
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/register/patient`
@@ -107,7 +107,7 @@ Content-Type: application/json
 
 ### 2. Register Practitioner
 
-Registers a healthcare provider (doctor, psychiatrist, etc.). Supports dual-role linking if the user already has a Patient account. Sets initial `verification_status: 'pending'` and `verified: false` for administrative credential verification.
+Registers a healthcare provider (doctor, psychiatrist, etc.). Supports dual-role linking if the user already has a Patient account. Sets initial `verification_status: 'pending'` and `verified: false` for administrative credential verification. Generates a 6-digit activation OTP and dispatches a verification email via `MailService`.
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/register/practitioner`
@@ -170,7 +170,7 @@ Registers a healthcare provider (doctor, psychiatrist, etc.). Supports dual-role
 
 ### 3. Verify OTP
 
-Verifies the 6-digit code sent via Email or SMS. When verified for `verify_account`, the account status is updated from `pending_verification` to `active`.
+Verifies the 6-digit code sent via Email or SMS. When verified for `verify_account`, the account status is updated from `pending_verification` to `active`, and a personalized Welcome email is asynchronously dispatched to the user (`welcome-email.template.ts`).
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/verify-otp`
@@ -295,7 +295,7 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ### 6. Forgot Password
 
-Requests a 6-digit password reset OTP code. 
+Requests a 6-digit password reset OTP code. If the user account has a registered email, a password reset authorization email containing the 6-digit code is dispatched via `MailService` (`otp-email.template.ts` with type `reset`).
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/forgot-password`
@@ -322,7 +322,7 @@ Requests a 6-digit password reset OTP code.
 
 ### 7. Reset Password
 
-Verifies the reset OTP and sets a new password. Automatically revokes all existing refresh tokens across all devices.
+Verifies the reset OTP and sets a new password. Automatically revokes all existing refresh tokens across all devices and dispatches an automated security confirmation email (`password-changed-email.template.ts`) notifying the user that their password was changed.
 
 - **Method**: `POST`
 - **Endpoint**: `/v1/auth/reset-password`
@@ -332,6 +332,7 @@ Verifies the reset OTP and sets a new password. Automatically revokes all existi
 ```json
 {
   "userId": "92f7b889-cb6a-466f-b251-419b3a328c68",
+  "identifier": "fatima.khan@example.com",
   "code": "789123",
   "newPassword": "NewSecurePassword456!"
 }
