@@ -11,11 +11,13 @@ import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
 import { OtpPurpose, PractitionerCategoryDto } from './dto';
+import { MailService } from '../mail/mail.service';
 
 describe('AuthService', () => {
   let service: AuthService;
   let repository: jest.Mocked<AuthRepository>;
   let jwtService: jest.Mocked<JwtService>;
+  let mailService: jest.Mocked<MailService>;
 
   const mockUser: any = {
     id: '11111111-1111-4111-8111-111111111111',
@@ -116,18 +118,30 @@ describe('AuthService', () => {
       }) as any,
     };
 
+    const mockMail = {
+      sendOtpEmail: jest.fn().mockResolvedValue({ success: true }),
+      sendWelcomeEmail: jest.fn().mockResolvedValue({ success: true }),
+      sendConsentNotification: jest.fn().mockResolvedValue({ success: true }),
+      sendOrganizationStatusEmail: jest.fn().mockResolvedValue({ success: true }),
+      sendSecurityAlertEmail: jest.fn().mockResolvedValue({ success: true }),
+      sendPasswordChangedEmail: jest.fn().mockResolvedValue({ success: true }),
+      sendEmail: jest.fn().mockResolvedValue({ success: true }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: AuthRepository, useValue: mockRepo },
         { provide: JwtService, useValue: mockJwt },
         { provide: ConfigService, useValue: mockConfig },
+        { provide: MailService, useValue: mockMail },
       ],
     }).compile();
 
     service = module.get<AuthService>(AuthService);
     repository = module.get(AuthRepository);
     jwtService = module.get(JwtService);
+    mailService = module.get(MailService);
   });
 
   it('should be defined', () => {
@@ -416,6 +430,109 @@ describe('AuthService', () => {
           purpose: OtpPurpose.VERIFY_ACCOUNT,
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should verify account and dispatch welcome email when code is valid', async () => {
+      const crypto = require('crypto');
+      const testCode = '654321';
+      const codeHash = crypto.createHash('sha256').update(testCode).digest('hex');
+
+      repository.findActiveVerificationCode.mockResolvedValueOnce({
+        id: 'code-123',
+        userId: mockUser.id,
+        channel: 'email',
+        purpose: 'verify_account',
+        codeHash,
+        attempts: 0,
+        expiresAt: new Date(Date.now() + 60000),
+      } as any);
+
+      repository.findUserById.mockResolvedValueOnce(mockUser);
+
+      const result = await service.verifyOtp({
+        userId: mockUser.id,
+        code: testCode,
+        purpose: OtpPurpose.VERIFY_ACCOUNT,
+      });
+
+      expect(result.message).toContain('Account verified successfully');
+      expect(repository.consumeVerificationCode).toHaveBeenCalledWith('code-123');
+      expect(repository.updateUser).toHaveBeenCalledWith(mockUser.id, expect.objectContaining({ status: 'active' }));
+      expect(mailService.sendWelcomeEmail).toHaveBeenCalledWith(
+        mockUser.email,
+        mockUser.patient.givenName,
+        mockUser.role,
+      );
+    });
+  });
+
+  describe('forgotPassword', () => {
+    it('should dispatch password reset OTP email when user exists with email', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(mockUser);
+      repository.createVerificationCode.mockResolvedValueOnce({ id: 'reset-code-1' } as any);
+
+      const result = await service.forgotPassword({
+        identifier: 'test@example.com',
+      });
+
+      expect(result.message).toContain('a password reset code has been sent');
+      expect(repository.createVerificationCode).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: mockUser.id,
+          purpose: 'reset_password',
+          channel: 'email',
+        }),
+      );
+      expect(mailService.sendOtpEmail).toHaveBeenCalledWith(
+        mockUser.email,
+        mockUser.patient.givenName,
+        expect.any(String),
+        'reset_password',
+      );
+    });
+
+    it('should return anti-enumeration message without sending email when user does not exist', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+
+      const result = await service.forgotPassword({
+        identifier: 'nonexistent@example.com',
+      });
+
+      expect(result.message).toContain('If an account exists with this email or phone');
+      expect(repository.createVerificationCode).not.toHaveBeenCalled();
+      expect(mailService.sendOtpEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('should reset password and dispatch password changed confirmation email', async () => {
+      const crypto = require('crypto');
+      const resetCode = '654321';
+      const codeHash = crypto.createHash('sha256').update(resetCode).digest('hex');
+
+      repository.findUserByEmail.mockResolvedValueOnce(mockUser);
+      repository.findActiveVerificationCode.mockResolvedValueOnce({
+        id: 'code-1',
+        userId: mockUser.id,
+        codeHash,
+        attempts: 0,
+        purpose: 'reset_password',
+      } as any);
+      repository.findUserById.mockResolvedValueOnce(mockUser);
+
+      const result = await service.resetPassword({
+        identifier: mockUser.email,
+        code: resetCode,
+        newPassword: 'NewPassword123!',
+      });
+
+      expect(result.message).toContain('Password reset successful');
+      expect(repository.updateUser).toHaveBeenCalled();
+      expect(repository.revokeAllUserTokens).toHaveBeenCalledWith(mockUser.id, expect.anything());
+      expect(mailService.sendPasswordChangedEmail).toHaveBeenCalledWith(
+        mockUser.email,
+        'Test User',
+      );
     });
   });
 

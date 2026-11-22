@@ -56,7 +56,14 @@ export const envSchema = z.object({
 
   // HAPI FHIR Server Integration
   HAPI_FHIR_BASE_URL: z.string().url().default('https://fhir.healthdastaan.com'),
+  HAPI_FHIR_USERNAME: z.string().optional(),
+  HAPI_FHIR_PASSWORD: z.string().optional(),
   HAPI_FHIR_API_KEY: z.string().optional(),
+
+  // Transactional Email Service (Resend)
+  EMAIL_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().default('HealthDastaan <noreply@healthdastaan.com>'),
+  FRONTEND_URL: z.string().default('https://healthdastaan.com'),
 
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),

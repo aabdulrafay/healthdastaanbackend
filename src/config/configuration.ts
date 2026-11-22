@@ -54,7 +54,14 @@ export default registerAs('app', () => ({
   },
   fhir: {
     hapiBaseUrl: process.env.HAPI_FHIR_BASE_URL || 'https://fhir.healthdastaan.com',
+    username: process.env.HAPI_FHIR_USERNAME,
+    password: process.env.HAPI_FHIR_PASSWORD,
     apiKey: process.env.HAPI_FHIR_API_KEY,
+  },
+  email: {
+    apiKey: process.env.EMAIL_API_KEY,
+    from: process.env.EMAIL_FROM || 'HealthDastaan <noreply@healthdastaan.com>',
+    frontendUrl: process.env.FRONTEND_URL || 'https://healthdastaan.com',
   },
   defaults: {
     locale: process.env.DEFAULT_LOCALE || 'en-PK',

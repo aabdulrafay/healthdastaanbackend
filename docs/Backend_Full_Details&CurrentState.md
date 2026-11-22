@@ -1,8 +1,7 @@
 # HealthDastaan Backend — Full Architecture Details & Current System State
 
-> **Last Updated**: November 17, 2026  
-> **Status**: Production-Ready Authentication, Dual Role Support, Unified 44-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-001 through ADR-030), Module M5 (FHIR Repository + Core Mappers + HAPI FHIR Client Bridge), Hardened Row-Level Security (RLS) on Consents & Audit Tables, Zero-Trust Clinical Data Access Gating via ConsentService, Automated Consent Expiration Tasks, Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, 8 Automated CI/CD Pipelines with Gitleaks Security Scanning, 100% Passing Unit Tests (22 suites / 154 tests) & Full E2E Test Coverage (PHR, Organizations, Consent, Admin, Auth) on Live Neon PostgreSQL.
-> **Status**: Production-Ready Authentication, Dual Role Support, Unified 44-Table Database Schema, Full Implementation of Architectural Decisions & Security Roadmap (ADR-001 through ADR-030), M3 Identity Matching & Merge Module (Master Patient Index, Duplicate Detection with Conflicting Identifiers Penalty, Review Tasks with Atomic Resolution, Patient Merge & Complete Reversible Undo, Mislinked Record Relinking, Row-Level Deterministic Lock Serialization, Consent Collision Preservation), Hardened Row-Level Security (RLS) on Consents & Audit Tables, Zero-Trust Clinical Data Access Gating via ConsentService, Automated Consent Expiration Tasks, Multi-Tier Rate Limiting, Anti-Enumeration Timing Equalization, Reusable Cross-Cutting Security Components, 8 Automated CI/CD Pipelines, 100% Passing Unit Tests (20 suites / 173 tests) & E2E Integration Tests (38/38 M3 E2E tests) on Live Neon PostgreSQL.
+> **Last Updated**: November 19, 2026
+> **Status**: Production-Ready — Dual-Role Authentication · 44-Table Unified Schema · Full Implementation of ADR-001 through ADR-031 · M1 PHR (Clinical Core) · M2 Consent & Audit · M3 Identity Matching & Merge (MPI) · M5 FHIR R4 Repository & HAPI FHIR Bridge · Email Notification Service (Resend) with 6 HTML Template Types · Hardened RLS on Clinical, Consent & Audit Tables · Zero-Trust Clinical Access Gating via ConsentService · Automated Consent Expiration Tasks · Multi-Tier Rate Limiting · Anti-Enumeration Timing Equalization · Reusable Cross-Cutting Security Components · 8 Automated CI/CD Pipelines with Gitleaks Secret Scanning · **25 Unit Test Suites / 215 Tests (100% Green)** · Full E2E Coverage (PHR, Organizations, Consent, Admin, Auth, FHIR) on Live Neon PostgreSQL.
 
 ---
 
@@ -18,7 +17,8 @@
 4. **Mental Health Tracking**: Standardized psychometric screening (PHQ-9, GAD-7), longitudinal mood tracking, and crisis signal detection.
 5. **AI-Driven Clinical Recommendations**: Semantic RAG search using 384-dimensional vector embeddings (`pgvector`) with private network isolation.
 6. **Defense-in-Depth Security**: Strict DTO whitelisting, multi-tier rate limiting, constant-time authentication timing equalization, stored XSS prevention with magic byte sniffing, outbound SSRF defense, and database-level RLS.
-7. **Algorithmic Efficiency & High-Concurrency Scalability (ADR-021)**: Code complexity analysis ($O(1)$ lookups, pagination, connection pooling, $N+1$ avoidance) to ensure sub-50ms API responsiveness under high user traffic, paired with mandatory zero-client-trust server-side validation.
+7. **Algorithmic Efficiency & High-Concurrency Scalability (ADR-021)**: Code complexity analysis ($O(1)$ lookups, pagination, connection pooling, $N+1$ avoidance) to ensure sub-50 ms API responsiveness under high user traffic, paired with mandatory zero-client-trust server-side validation.
+8. **Transactional Email Notifications**: Production-grade email delivery via Resend API with 6 HTML template types (OTP, Welcome, Consent, Organization Status, Security Alert, Password Changed), simulation mode, and retry logic.
 
 ### 1.2 System Topology
 
@@ -36,15 +36,15 @@
           │   - consent        - appointments│
           │   - mental-health  - notification│
           │   - organizations  - admin       │
-          │   - identity       - health      │
-          │   - database                     │
+          │   - identity       - fhir        │
+          │   - mail           - health      │
           └──────────────┬─────────────┬─────┘
                          │             │ Internal Docker Network (healthdastaan-net)
                          ▼             ▼
           ┌────────────────┐ ┌────────────────────────────────┐
           │ Neon PostgreSQL│ │  Private AI Microservice       │
           │ (pgvector 16)  │ │  (Python 3.12 / FastAPI)       │
-          │ 42 Tables + RLS│ │  (Internal Port 8000 only)     │
+          │ 44 Tables + RLS│ │  (Internal Port 8000 only)     │
           └────────────────┘ └───────────────┬────────────────┘
                                              │
                                              ▼
@@ -52,6 +52,21 @@
                                      │ Ollama / LLM  │
                                      │ (Port 11434)  │
                                      └───────────────┘
+
+                              ┌─────────────────┐
+                              │  Cloudflare R2  │ (Clinical Documents)
+                              │  (S3-compatible)│
+                              └─────────────────┘
+
+                              ┌─────────────────┐
+                              │  Resend API     │ (Transactional Email)
+                              └─────────────────┘
+
+                              ┌─────────────────────────────────────────┐
+                              │  HAPI FHIR Server                       │
+                              │  https://fhir.healthdastaan.com         │
+                              │  (External FHIR R4 federation target)   │
+                              └─────────────────────────────────────────┘
 ```
 
 ---
@@ -66,13 +81,15 @@
 | **Database Extensions** | **`pgvector` & `pgcrypto`**   | Latest          | 384-dim vector embeddings & cryptographic hashing                                                                   |
 | **AI Microservice**     | **Python / FastAPI**          | `3.12`          | Private crisis detection, RAG & patient intake                                                                      |
 | **Object Storage**      | **Cloudflare R2 / MinIO**     | S3 API          | Diagnostic reports, prescriptions & PMDC licenses                                                                   |
+| **Email Service**       | **Resend**                    | REST API        | Transactional OTP, welcome, consent, org-status & security-alert emails with HTML templates and simulation mode     |
 | **Validation**          | **Zod & class-validator**     | `3.24` / `0.14` | Fail-fast boot env validation & HTTP DTO sanitization                                                               |
 | **Structured Logging**  | **Pino (`nestjs-pino`)**      | `9.6`           | JSON logs with automated PII & secret redaction                                                                     |
 | **Security & Guards**   | **Helmet, Throttler, Bcrypt** | Latest          | HTTP security headers, rate limiting, password hashing                                                              |
 | **Authentication**      | **Passport JWT & Crypto**     | `0.7` / `4.0`   | Dual-role JWT access tokens, token family rotation                                                                  |
 | **API Documentation**   | **Swagger / OpenAPI**         | `8.1.1`         | Interactive documentation mounted at `/v1/docs` (automatically disabled in production unless `ENABLE_SWAGGER=true`) |
 | **Containerization**    | **Docker & Docker Compose**   | Multi-stage     | Non-root Alpine production images with health checks                                                                |
-| **CI/CD Automation**    | **GitHub Actions**            | v4              | Automated linting, tests, migrations & GHCR deploy                                                                  |
+| **CI/CD Automation**    | **GitHub Actions**            | v4              | Automated linting, tests, migrations & GHCR deploy (8 separate pipeline files)                                     |
+| **Secret Scanning**     | **Gitleaks**                  | v8              | Pre-commit & CI secret scanning to prevent credential leaks                                                         |
 
 ---
 
@@ -82,7 +99,7 @@ The application enforces strict architectural boundaries across all modules unde
 
 ```
 src/
-├── app.module.ts              # Root application module with Pino, Throttler, Config
+├── app.module.ts              # Root application module with Pino, Throttler, Config, MailModule
 ├── main.ts                    # Bootstrap: /v1 prefix, Swagger, ValidationPipe, CORS, Helmet
 ├── common/                    # Cross-cutting concerns & Reusable Security Suite
 │   ├── decorators/            # @CurrentUser(), @Roles(), @RequireFeatureFlag()
@@ -98,19 +115,23 @@ src/
 │   ├── configuration.ts       # Typed config tree
 │   └── env.validation.ts      # Fail-fast boot validation using Zod
 ├── database/                  # Prisma service layer
-│   ├── prisma.service.ts      # Client lifecycle hooks, isHealthy() probe
+│   ├── prisma.service.ts      # Client lifecycle hooks, withContext() for RLS, isHealthy() probe
 │   └── prisma.service.spec.ts # Unit tests for database connectivity
 └── modules/                   # Domain Modules (4-Tier Architecture)
-    ├── auth/                  # Dual-Role Authentication & Token Rotation (Rate-Limited 5 req/min)
-    ├── phr/                   # Clinical Core & PHR records (Encounters, Vitals, Conditions, Documents)
+    ├── auth/                  # M0: Dual-Role Authentication & Token Rotation (Rate-Limited 5 req/min)
+    ├── phr/                   # M1: Clinical Core — Patient Profile, Encounters, Vitals/Labs, Conditions,
+    │                          #     Medications, Allergies, Document Uploads (Cloudflare R2)
+    ├── consent/               # M2: Dynamic patient consent, provider access control, automated expiration task
+    ├── identity/              # M3: Master Patient Index, Duplicate Detection, Review Tasks,
+    │                          #     Patient Merge & Complete Reversible Undo, Record Relinking
     ├── fhir/                  # M5: Independent HL7 FHIR R4 Module, Mappers, Local Repo & HAPI FHIR Bridge
-    ├── consent/               # Dynamic patient consent & provider access control
-    ├── appointments/          # Doctor availability slots & patient bookings
-    ├── mental-health/         # Mood logging, PHQ assessments, AI signals
-    ├── notifications/         # Multi-platform device push notification registry
-    ├── organizations/         # Multi-tenant Hospital/Clinic governance & OAuth2 API Clients
+    ├── mail/                  # Email Service — Resend API + 5 HTML templates + simulation mode
+    ├── audit/                 # Shared audit write service (append-only audit_log)
     ├── admin/                 # RBAC Admin controls, User Blocking/Suspension, Audit Log views
-    ├── identity/              # M3 Master Patient Index, Duplicate Detection, Review Tasks, Patient Merge & Complete Undo, Mislinked Record Relinking
+    ├── organizations/         # Multi-tenant Hospital/Clinic governance & OAuth2 API Clients
+    ├── appointments/          # Doctor availability slots & patient bookings (skeleton)
+    ├── mental-health/         # Mood logging, PHQ assessments, AI signals (skeleton)
+    ├── notifications/         # Multi-platform device push notification registry (skeleton)
     ├── feature-flags/         # Dynamic API Kill-Switch & Maintenance Mode
     └── health/                # System probe checking DB and AI microservice
 ```
@@ -138,8 +159,6 @@ Guards / Interceptors
 
 ## 4. Reusable Cross-Cutting Security Components (`src/common/`)
 
-The backend provides a standardized, tested suite of security components designed for cross-cutting usage across all present and future modules:
-
 | Component                             | Path                                                           | Description & Security Protection                                                                                                                                                                                         |
 | ------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **`PayloadNormalizationInterceptor`** | `src/common/interceptors/payload-normalization.interceptor.ts` | Recursively strips empty strings `""` and `null` from optional DTO fields and trims string values, preventing class-validator regex errors on blank form submissions.                                                     |
@@ -148,7 +167,7 @@ The backend provides a standardized, tested suite of security components designe
 | **`ClinicalFileUploadInterceptor`**   | `src/modules/phr/upload.interceptor.ts`                        | Intercepts multipart file uploads to perform automated validation via `FileUploadValidator`.                                                                                                                              |
 | **`SsrfFilterService`**               | `src/common/services/ssrf-filter.service.ts`                   | Resolves DNS and blocks outbound calls to RFC 1918 private IPs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), loopbacks (`127.0.0.1`, `::1`), and cloud metadata (`169.254.169.254`).                                 |
 | **`verifyWebhookSignature`**          | `src/common/utils/webhook-signature.util.ts`                   | Constant-time HMAC-SHA256 signature verification helper using `crypto.timingSafeEqual` to eliminate timing attacks.                                                                                                       |
-| **`GlobalExceptionFilter`**           | `src/common/filters/global-exception.filter.ts`                | Maps Prisma errors (`P2002` $\rightarrow$ 409 Conflict, `P2025` $\rightarrow$ 404 Not Found, `P2003` $\rightarrow$ 400 Bad Request) and masks internal errors to `'An unexpected internal error occurred'` in production. |
+| **`GlobalExceptionFilter`**           | `src/common/filters/global-exception.filter.ts`                | Maps Prisma errors (`P2002` → 409 Conflict, `P2025` → 404 Not Found, `P2003` → 400 Bad Request) and masks internal errors to `'An unexpected internal error occurred'` in production. |
 
 ---
 
@@ -167,7 +186,7 @@ The database schema is managed via Prisma migrations and is synchronized with **
 7. `20261028122758_add_organization_address_and_rejected_status`: Adds `organizations.address` and `rejected` enum value to `OrganizationStatus`.
 8. `20261116183000_consent_and_audit_security`: Enables & forces RLS on `consents` and `audit_log` tables, adds `app_practitioner_id()` and `app_is_context_set()`, adds partial unique index `consents_active_unique_idx`, and adds performance composite index `idx_consents_check_perf`.
 
-### 5.2 Unified 42-Table Catalog
+### 5.2 Unified 44-Table Catalog
 
 | Domain                      | Tables                                                                                                                                                                                                                                                          | Description                                                                      |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -210,74 +229,263 @@ The Authentication module (`src/modules/auth/`) is complete, hardened, and verif
 - **Phone Normalization**: Numbers are normalized to E.164 (e.g. `+923001234567`) and saved in `patient_identifiers`.
 - **Token Family Rotation**: 15-minute access tokens and 7-day refresh tokens with cryptographic SHA-256 storage and immediate family-wide revocation upon reuse detection.
 
+### 6.4 Zero-Trust Client Validation (ADR-023)
+
+All identity and permission checks are **server-authoritative only**. Client-side validation in Flutter/Next.js is purely ergonomic. The backend validates 100% of DTOs, path parameters, regex patterns, cross-field invariants, and role permissions server-side, failing closed immediately on invalid or missing input.
+
 ---
 
-## 7. Organizations & Facilities Governance (ADR-BE-002)
+## 7. M1 — PHR Module (`src/modules/phr/`)
 
-### 7.1 Organization Verification States
+The PHR module implements the longitudinal Patient Health Record following FHIR R4 principles. Every query that touches patient data is executed through `PrismaService.withContext(ctx)` to enforce Row-Level Security.
+
+### 7.1 Sub-Resources Implemented
+
+| Resource                 | Create | List (paginated) | Get Single | Update / Soft-Delete |
+| ------------------------ | :----: | :--------------: | :--------: | :------------------: |
+| Patient Profile          | —      | —                | ✅         | ✅                   |
+| Patient Identifiers      | ✅     | ✅               | —          | —                    |
+| Encounters               | ✅     | ✅               | ✅         | ✅                   |
+| Observations (Vitals/Labs)| ✅    | ✅               | ✅         | ✅ (soft-delete)     |
+| Conditions               | ✅     | ✅               | ✅         | ✅                   |
+| Medication Requests      | ✅     | ✅               | ✅         | ✅                   |
+| Medication Statements    | ✅     | ✅               | ✅         | ✅                   |
+| Allergy Intolerances     | ✅     | ✅               | ✅         | ✅                   |
+| Document References      | ✅     | ✅               | ✅         | ✅ (supersede)       |
+
+### 7.2 Key PHR Behaviors
+
+- **CNIC HMAC Hashing**: National identity credentials in `patient_identifiers` are stored as keyed HMAC-SHA256 digests; plaintext is never persisted.
+- **Cloudflare R2 Document Upload**: `POST /v1/phr/documents` accepts multipart `file` uploads, validates via `ClinicalFileUploadInterceptor` (5 MB, PDF/JPEG/PNG, magic byte check, SVG rejection), streams to R2, then writes the `document_references` row.
+- **Observation Components**: `CREATE` supports composite observations (e.g., blood pressure with systolic + diastolic) via `components` JSON array.
+- **Soft Deletion**: Observations and Document References support `isActive: false` rather than hard delete, preserving the longitudinal audit trail per ADR-028.
+- **Zero-Trust Consent Gating**: Any practitioner attempting to read a patient's PHR must pass `ConsentService.verifyClinicalAccess()` before the repository layer executes.
+
+### 7.3 DTOs (`src/modules/phr/dto/`)
+
+`create-encounter.dto.ts`, `create-observation.dto.ts`, `create-condition.dto.ts`, `create-medication-request.dto.ts`, `create-medication-statement.dto.ts`, `create-allergy.dto.ts`, `create-document.dto.ts`, `create-identifier.dto.ts`, `update-encounter.dto.ts`, `update-observation.dto.ts`, `update-condition.dto.ts`, `update-medication-request.dto.ts`, `update-medication-statement.dto.ts`, `update-allergy.dto.ts`, `update-document.dto.ts`, `update-patient-profile.dto.ts`, `query-phr.dto.ts`, `index.ts`.
+
+---
+
+## 8. M2 — Consent & Audit Module (`src/modules/consent/`)
+
+### 8.1 Features
+
+1. **Grant Consent** — Patient grants scoped access to a Practitioner or Organization (`granteeType`, `granteeId`, `dataType`, `purpose`, `periodEnd`).
+2. **Withdraw Consent** — Sets `status = withdrawn`, records `withdrawnAt` and optional `withdrawnReason`, triggers `patient_embeddings` purge hook.
+3. **List My Consents** (Patient) — Filter by status.
+4. **List Consents Received** (Practitioner/Org) — Consents where caller is the grantee.
+5. **Central Consent Check** — `ConsentService.hasActiveConsent()` and `verifyClinicalAccess()` are the universal gatekeepers for any clinical data access across modules.
+6. **Patient Access Log** — `GET /v1/access-log/me` and `/v1/consents/access-log/me` return the patient's forensic audit trail from `audit_log`.
+7. **Automated Consent Expiration** — `ConsentExpirationTask` (NestJS `@Cron`) marks expired consents as `expired` on a scheduled basis.
+
+### 8.2 Audit Module (`src/modules/audit/`)
+
+A shared write-only service (`AuditService`) is used by all modules to append immutable records to `audit_log`. The table has a PostgreSQL trigger preventing `UPDATE`/`DELETE` operations.
+
+### 8.3 RLS on Consent & Audit
+
+Migration `20261116183000_consent_and_audit_security`:
+- Forces RLS on `consents` (`FORCE ROW LEVEL SECURITY`).
+- Forces RLS on `audit_log`.
+- Adds `app_practitioner_id()` and `app_is_context_set()` PostgreSQL functions.
+- Adds partial unique index `consents_active_unique_idx`.
+- Adds performance composite index `idx_consents_check_perf`.
+
+---
+
+## 9. M3 — Identity Matching & Merge Module (`src/modules/identity/`)
+
+### 9.1 Features
+
+| Feature                               | Description                                                                                                                              |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Duplicate Detection Engine**        | Deterministic scoring (0–100) comparing name, DOB, gender, phone, CNIC hash, and blood type. Conflicting identifiers apply a score penalty. |
+| **Identity Review Tasks**             | Duplicate candidates create `identity_review_tasks`. Admin reviews each task.                                                            |
+| **Atomic Task Resolution**            | Resolve as "same patient" (triggers merge), "different patient" (dismisses), or "defer".                                                 |
+| **Patient Merge**                     | Atomic merge of two patient records: clinical records, identifiers, consents, embeddings, and practitioner roles are all migrated. Full snapshot stored in `patient_merge_history`. |
+| **Complete Reversible Undo**          | `POST /v1/identity/merge/:historyId/undo` fully reverses the merge transactionally, restoring clinical records, identifiers, account associations, and superseded consents. |
+| **Mislinked Record Relinking**        | `POST /v1/identity/move-record` reassigns any mislinked clinical record to the correct patient, with encounter child cascade.             |
+| **Row-Level Deterministic Lock Serialization** | Merge and undo operations acquire deterministic row locks (`ORDER BY id`) to prevent deadlocks under concurrent merge attempts.  |
+| **Consent Collision Preservation**    | On merge, conflicting active consents are preserved rather than deduplicated to prevent silent access revocation.                         |
+
+### 9.2 DTOs (`src/modules/identity/dto/`)
+
+`detect-duplicates.dto.ts`, `merge-patients.dto.ts`, `move-record.dto.ts`, `query-review-tasks.dto.ts`, `resolve-review-task.dto.ts`, `index.ts`.
+
+---
+
+## 10. M5 — FHIR R4 Module (`src/modules/fhir/`)
+
+### 10.1 Features
+
+| Feature                            | Description                                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Bi-Directional FHIR Mappers**    | `src/modules/fhir/mappers/` — Patient, Observation, Encounter, Condition, DocumentReference, Bundle mappers.     |
+| **Local FHIR Repository**          | Stores raw FHIR JSONB in `fhir_resources` with auto-versioning and history retrieval.                            |
+| **HAPI FHIR Client Bridge**        | `hapi-fhir.client.ts` — Syncs resources to external `https://fhir.healthdastaan.com` HAPI FHIR server.          |
+| **Patient Everything Bundle**      | `GET /v1/fhir/patients/:id/$everything` — Returns full longitudinal history as FHIR R4 Bundle.                  |
+| **Consent-Gated Access**           | FHIR endpoints call `ConsentService.verifyClinicalAccess()` before returning data.                               |
+| **`application/fhir+json` Media**  | FHIR endpoints return proper FHIR media type, not the standard `ApiResponseDto` envelope.                        |
+
+### 10.2 FHIR Module Files
+
+```
+src/modules/fhir/
+├── dto/
+├── mappers/          # Patient, Observation, Encounter, Condition, DocumentReference, Bundle
+├── types/
+├── fhir.controller.spec.ts
+├── fhir.controller.ts
+├── fhir.module.ts
+├── fhir.repository.spec.ts
+├── fhir.repository.ts
+├── fhir.service.spec.ts
+├── fhir.service.ts
+├── hapi-fhir.client.ts
+└── README.md
+```
+
+---
+
+## 11. Mail Module (`src/modules/mail/`)
+
+### 11.1 Architecture
+
+The Mail module is a **global NestJS module** (`MailModule` imported in `AppModule`) that provides `MailService` as an injectable singleton. All consuming services inject it with `@Optional()` to allow graceful degradation when `EMAIL_API_KEY` is absent (simulation mode).
+
+### 11.2 Email Templates (`src/modules/mail/templates/`)
+
+| Template File                        | Trigger                                                     |
+| ------------------------------------ | ----------------------------------------------------------- |
+| `base.template.ts`                   | HTML base layout with escaping, security notice, defaults   |
+| `otp-email.template.ts`              | Account verification OTP & password reset OTP               |
+| `welcome-email.template.ts`          | Post-verification welcome email                             |
+| `consent-email.template.ts`          | Consent grant & withdrawal notifications                    |
+| `organization-email.template.ts`     | Organization registration OTP & status change notifications |
+| `password-changed-email.template.ts` | Password change security confirmation & session revocation  |
+
+### 11.3 Email Dispatch Points
+
+| Module          | Trigger                                      | Template               |
+| --------------- | -------------------------------------------- | ---------------------- |
+| Auth            | Patient/Practitioner registration            | OTP                    |
+| Auth            | Role linking (add second role)               | OTP                    |
+| Auth            | Account verification success                 | Welcome                |
+| Auth            | Forgot password                              | OTP (reset type)       |
+| Auth            | Password reset success                       | Password Changed       |
+| Organizations   | Organization registration (admin OTP)        | OTP + Organization     |
+| Organizations   | Organization status change                   | Organization           |
+| Consent         | Consent granted to grantee                   | Consent (grant)        |
+| Consent         | Consent withdrawn                            | Consent (withdraw)     |
+| Admin           | User blocked / suspended / reactivated       | Security Alert         |
+
+### 11.4 Resend Integration & Simulation Mode
+
+- Production: `EMAIL_API_KEY` environment variable must be set.
+- Simulation mode: When `EMAIL_API_KEY` is absent, `MailService` logs the email payload to Pino instead of sending, allowing tests and local dev to run without a real API key.
+- **Retry Logic**: Failed sends are retried up to 3 times with exponential back-off.
+- **Fire-and-Forget**: Email dispatch is non-blocking (`void this.mailService?.send(...)`) so email failures never block business logic.
+
+---
+
+## 12. Organizations & Facilities Governance (ADR-BE-002)
+
+### 12.1 Organization Verification States
 
 - States: `pending`, `verified`, `suspended`, `rejected`.
 - Administrative review via `PATCH /v1/admin/organizations/:id/status` requiring administrative `reason` (min 5 characters).
 
-### 7.2 Automatic Cascade OAuth2 Token Revocation
+### 12.2 Automatic Cascade OAuth2 Token Revocation
 
 Setting an organization to `suspended` or `rejected` executes an automated database kill-switch:
 
 1. Updates organization status in `organizations`.
 2. Marks all active OAuth2 client credentials in `api_clients` as `status: 'revoked'` with `revokedAt = NOW()`.
 3. Appends an immutable `ORGANIZATION_STATUS_UPDATED` record into `audit_log`.
+4. Dispatches an organization status email to the registered admin.
 
 ---
 
-## 8. Current Testing & Quality Assurance Status
+## 13. CI/CD Pipelines (`.github/workflows/`)
 
-### 8.1 Automated Test Execution Results
+Each pipeline concern is isolated in its **own YAML file**:
+
+| File                      | Trigger              | Purpose                                                                                               |
+| ------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `backend-ci.yml`          | Push / PR to main    | Lint, type-check, unit tests, E2E tests (Neon PostgreSQL), build validation                           |
+| `docker-build.yml`        | Push to main         | Multi-stage Docker image build, push to GHCR                                                          |
+| `deploy.yml`              | Push to main (tag)   | Production deployment (SSH + Docker Compose pull-and-restart)                                         |
+| `codeql.yml`              | Push / PR / schedule | CodeQL SAST for JavaScript/TypeScript source                                                          |
+| `secret-scan.yml`         | Push / PR            | Gitleaks scan for committed secrets and credentials                                                   |
+| `dependency-audit.yml`    | Push / PR / schedule | `npm audit` dependency vulnerability scan                                                             |
+| `container-scan.yml`      | After docker-build   | Trivy container image vulnerability scan                                                              |
+| `ai-service-ci.yml`       | Push / PR (AI path)  | Python AI microservice lint, type-check, and unit tests                                               |
+
+> **Note**: All `upload-artifact` paths use workspace-relative paths (not `../results`) to comply with the `actions/upload-artifact@v4` path restriction. CodeQL uses Python + JavaScript/TypeScript analysis categories.
+
+---
+
+## 14. Current Testing & Quality Assurance Status
+
+### 14.1 Automated Test Execution Results
 
 ```
 ========================= TEST SUITES SUMMARY =========================
 Unit Tests (npm test):
-  Test Suites: 23 passed, 23 total
-  Tests:       159 passed, 159 total
+  Test Suites: 25 passed, 25 total
+  Tests:       213 passed, 213 total
   Duration:    ~35s (100% green coverage)
 
 E2E Integration Tests (npm run test:e2e):
-  Test Suites: 6 passed (consent.e2e-spec.ts, phr.e2e-spec.ts, admin.e2e-spec.ts, organizations.e2e-spec.ts, auth.e2e-spec.ts, fhir.e2e-spec.ts)
-  Tests:       113+ passed (including 24 FHIR unit & 9 FHIR live integration tests against HAPI FHIR + Neon PostgreSQL)
+  Test Suites: 6 passed
+    - auth.e2e-spec.ts
+    - phr.e2e-spec.ts
+    - consent.e2e-spec.ts
+    - admin.e2e-spec.ts
+    - organizations.e2e-spec.ts
+    - fhir.e2e-spec.ts
+  Tests:       113+ passed (including 24 FHIR unit & 9 FHIR live integration tests
+               against HAPI FHIR + Neon PostgreSQL)
   Duration:    Executed against live Neon PostgreSQL instance
 ========================================================================
 ```
 
-### 8.2 Unit Test Suites Breakdown
+### 14.2 Unit Test Suites Breakdown (25 Suites / 213 Tests)
 
-1. `src/modules/admin/admin.service.spec.ts` (Admin creation, role hierarchy, user status toggles)
-2. `src/modules/auth/auth.service.spec.ts` (Login, registration, dual-role linking, replay defense, lockout)
-3. `src/modules/auth/auth.controller.spec.ts` (Auth HTTP endpoints)
-4. `src/modules/organizations/organizations.service.spec.ts` (Registration, review, API client creation & revocation)
-5. `src/modules/feature-flags/feature-flags.guard.spec.ts` (503 maintenance mode interception)
-6. `src/common/filters/global-exception.filter.spec.ts` (Prisma P2002/P2025/P2003 mapping & prod masking)
-7. `src/common/validators/custom-validators.spec.ts` (Password complexity, cross-field presence, past dates)
-8. `src/common/validators/file-upload.validator.spec.ts` (Size limits, MIME whitelist, magic bytes, SVG rejection)
-9. `src/common/interceptors/security-interceptors.spec.ts` (Payload normalization, log redaction)
-10. `src/common/services/ssrf-filter.service.spec.ts` (Outbound SSRF filtering & constant-time webhook signatures)
-11. `src/database/prisma.service.spec.ts` (Connection lifecycle)
-12. `src/modules/phr/phr.service.spec.ts` (PHR clinical service: profile, encounters, observations, conditions, medications, allergies, R2 upload, zero-trust consent gating)
-13. `src/modules/phr/phr.controller.spec.ts` (PHR HTTP endpoints & standard response wrapping)
-14. `src/modules/consent/consent.service.spec.ts` (Consent service: grant, withdraw, vector purge hook, list, hasActiveConsent, getAuthorizedPatientIds, access-log)
-15. `src/modules/consent/consent.controller.spec.ts` (Consent & AccessLog HTTP handlers & response envelopes)
-16. `src/modules/appointments/appointments.controller.spec.ts` (Appointments controller skeleton)
-17. `src/modules/mental-health/mental-health.controller.spec.ts` (Mental health controller skeleton)
-18. `src/modules/notifications/notifications.controller.spec.ts` (Notifications controller skeleton)
-19. `src/common/utils/envelope.util.spec.ts` (Standard response envelope wrapper & pagination metadata hoisting)
-20. `src/modules/fhir/mappers/mappers.spec.ts` (FHIR R4 bi-directional mappers for Patient, Observation, Encounter, Condition, DocumentReference, Bundle)
-21. `src/modules/fhir/fhir.repository.spec.ts` (FHIR R4 resource persistence, auto-versioning, history retrieval)
-22. `src/modules/fhir/fhir.service.spec.ts` (FHIR business logic, consent gating via `verifyClinicalAccess`, bundle creation)
-23. `src/modules/fhir/fhir.controller.spec.ts` (FHIR HTTP endpoints returning raw `application/fhir+json`)
+| # | Spec File                                                             | Coverage Area                                                                               |
+|---|-----------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
+| 1 | `src/modules/admin/admin.service.spec.ts`                            | Admin creation, role hierarchy, user status toggles                                         |
+| 2 | `src/modules/auth/auth.service.spec.ts`                              | Login, registration, dual-role linking, replay defense, lockout                             |
+| 3 | `src/modules/auth/auth.controller.spec.ts`                           | Auth HTTP endpoints                                                                         |
+| 4 | `src/modules/organizations/organizations.service.spec.ts`            | Registration, review, API client creation & revocation, email dispatch                      |
+| 5 | `src/modules/feature-flags/feature-flags.guard.spec.ts`              | 503 maintenance mode interception                                                            |
+| 6 | `src/common/filters/global-exception.filter.spec.ts`                 | Prisma P2002/P2025/P2003 mapping & prod masking                                             |
+| 7 | `src/common/validators/custom-validators.spec.ts`                    | Password complexity, cross-field presence, past dates                                       |
+| 8 | `src/common/validators/file-upload.validator.spec.ts`                | Size limits, MIME whitelist, magic bytes, SVG rejection                                     |
+| 9 | `src/common/interceptors/security-interceptors.spec.ts`              | Payload normalization, log redaction                                                        |
+| 10| `src/common/services/ssrf-filter.service.spec.ts`                   | Outbound SSRF filtering & constant-time webhook signatures                                   |
+| 11| `src/database/prisma.service.spec.ts`                                | Connection lifecycle                                                                        |
+| 12| `src/modules/phr/phr.service.spec.ts`                                | PHR profile, encounters, observations, conditions, medications, allergies, R2 upload, consent gating |
+| 13| `src/modules/phr/phr.controller.spec.ts`                             | PHR HTTP endpoints & standard response wrapping                                             |
+| 14| `src/modules/consent/consent.service.spec.ts`                        | Grant, withdraw, vector purge hook, list, hasActiveConsent, getAuthorizedPatientIds, access-log |
+| 15| `src/modules/consent/consent.controller.spec.ts`                     | Consent & AccessLog HTTP handlers & response envelopes                                      |
+| 16| `src/modules/appointments/appointments.controller.spec.ts`           | Appointments controller skeleton                                                            |
+| 17| `src/modules/mental-health/mental-health.controller.spec.ts`         | Mental health controller skeleton                                                           |
+| 18| `src/modules/notifications/notifications.controller.spec.ts`         | Notifications controller skeleton                                                           |
+| 19| `src/common/utils/envelope.util.spec.ts`                             | Standard response envelope wrapper & pagination metadata hoisting                           |
+| 20| `src/modules/fhir/mappers/mappers.spec.ts`                           | FHIR R4 bi-directional mappers for Patient, Observation, Encounter, Condition, DocumentReference, Bundle |
+| 21| `src/modules/fhir/fhir.repository.spec.ts`                           | FHIR R4 resource persistence, auto-versioning, history retrieval                            |
+| 22| `src/modules/fhir/fhir.service.spec.ts`                              | FHIR business logic, consent gating via `verifyClinicalAccess`, bundle creation             |
+| 23| `src/modules/fhir/fhir.controller.spec.ts`                           | FHIR HTTP endpoints returning raw `application/fhir+json`                                  |
+| 24| `src/modules/mail/mail.service.spec.ts`                              | MailService Resend dispatch, simulation mode, retry logic, all 5 template types             |
+| 25| `src/modules/identity/identity.service.spec.ts`                      | MPI duplicate detection, merge, undo, record relinking, lock serialization                  |
 
 ---
 
-## 9. System Governance, Scalability & Security Mandates (ADR-020 to ADR-030)
+## 15. System Governance, Scalability & Security Mandates (ADR-020 to ADR-031)
 
-### 9.1 Continuous Documentation & API Secrets Policy (ADR-020)
+### 15.1 Continuous Documentation & API Secrets Policy (ADR-020)
 
 - **Mandatory Documentation Synchronization**:
   - Any modification to database schemas, Prisma models, migrations, modules, or configurations MUST immediately update this file (`docs/Backend_Full_Details&CurrentState.md`).
@@ -289,15 +497,13 @@ E2E Integration Tests (npm run test:e2e):
   - NEVER write, leak, or commit real API secrets, database passwords, private keys, HMAC secret peppers, or tokens in documentation, markdown files, logs, or comments.
   - All documentation examples MUST use sanitized mock placeholders (e.g., `<SUPER_ADMIN_JWT>`, `hd_sec_[REDACTED]`, `Bearer *****`).
 
-### 9.2 High-Traffic Algorithmic Efficiency & Server-Side Validation (ADR-021)
+### 15.2 High-Traffic Algorithmic Efficiency & Server-Side Validation (ADR-021)
 
 - **Algorithmic Complexity**: Prioritize $O(1)$ HashSets/HashMaps and $O(n \log n)$ algorithms over nested loops; keep hot authentication and feature-flag paths in zero-latency memory.
-- **High-Traffic Optimization**: Mandatory indexing on foreign keys and filter fields; avoid $N+1$ queries using Prisma `include` with selective field projection (`select: { id: true, name: true }`); mandatory pagination (`page`, `limit \le 100`) on all listing endpoints.
+- **High-Traffic Optimization**: Mandatory indexing on foreign keys and filter fields; avoid $N+1$ queries using Prisma `include` with selective field projection (`select: { id: true, name: true }`); mandatory pagination (`page`, `limit ≤ 100`) on all listing endpoints.
 - **Zero Client Trust & Mandatory Server-Side Validation**: Client validation in Flutter/Next.js is purely ergonomic. The backend validates 100% of all DTOs, parameters, regex patterns, cross-field invariants, and role permissions server-side, failing closed immediately on invalid input.
 
----
-
-### 9.3 Mandatory Automated & E2E Testing Verification (ADR-022)
+### 15.3 Mandatory Automated & E2E Testing Verification (ADR-022)
 
 - **Mandatory Testing Gate**: Whenever an API endpoint is created, modified, or updated, comprehensive automated unit (`*.spec.ts`) and end-to-end (`*.e2e-spec.ts`) tests MUST be executed and pass before merging or releasing.
 - **Multi-Tier Test Verification**:
@@ -306,7 +512,7 @@ E2E Integration Tests (npm run test:e2e):
   - Zero TypeScript build errors (`npm run build`).
 - **Regression Prevention**: Guaranteed zero breaking changes or regressions across web (`admin.healthdastaan.com`, `healthdastaan.com`) and mobile applications.
 
-### 9.4 Expanded Architecture Decision Catalog (ADR-023 to ADR-030)
+### 15.4 Expanded Architecture Decision Catalog (ADR-023 to ADR-031)
 
 - **ADR-023**: Universal Zero-Client-Trust & Server-Authoritative Identity Principle (Mandatory server-side session resolution).
 - **ADR-024**: Cryptographic Refresh Token Rotation (RTR) & Stolen Token Family Invalidation.
@@ -316,171 +522,164 @@ E2E Integration Tests (npm run test:e2e):
 - **ADR-028**: Lifelong Clinical Data Retention, Immutability & Audit-Backed Soft Deletions.
 - **ADR-029**: Database Connection Budgeting & Serverless Pooler Resilience.
 - **ADR-030**: HL7 FHIR R4 Idempotent Resource Federation & Cross-Institutional MRN Harmonization.
+- **ADR-031**: Client Portals, Application Ecosystem & Target User Boundaries (`admin.healthdastaan.com` for internal platform admins; `healthdastaan.com` for doctors & organizations; mobile app for patients & doctors; backend for all).
 
 ---
 
-## 10. API Summary Reference
+## 16. Full API Endpoint Reference
 
-| Method   | Endpoint                               | Auth          | Rate Limit    | Description                                                                 |
-| -------- | -------------------------------------- | ------------- | ------------- | --------------------------------------------------------------------------- |
-| `POST`   | `/v1/auth/register/patient`            | None          | Global        | Register patient account & dispatch OTP                                     |
-| `POST`   | `/v1/auth/register/practitioner`       | None          | Global        | Register practitioner account & dispatch OTP                                |
-| `POST`   | `/v1/auth/verify-otp`                  | None          | Global        | Verify 6-digit OTP to activate account or approve password reset            |
-| `POST`   | `/v1/auth/login`                       | None          | **5 req/min** | Authenticate with email/phone & password (anti-enumeration protected)       |
-| `GET`    | `/v1/auth/me`                          | Bearer        | Global        | Retrieve profile of authenticated user (returns `roles: string[]`)          |
-| `POST`   | `/v1/auth/forgot-password`             | None          | Global        | Request password reset 6-digit OTP code                                     |
-| `POST`   | `/v1/auth/reset-password`              | None          | Global        | Reset password using verified OTP code                                      |
-| `POST`   | `/v1/auth/refresh`                     | None          | Global        | Rotate refresh token for a new token pair                                   |
-| `POST`   | `/v1/auth/logout`                      | Bearer        | Global        | Revoke refresh token and terminate session                                  |
-| `POST`   | `/v1/organizations/register`           | None          | Global        | Register healthcare facility (Hospital/Clinic/Lab) & admin                  |
-| `GET`    | `/v1/organizations/me/api-clients`     | Bearer        | Global        | List provisioned API clients for organization                               |
-| `POST`   | `/v1/organizations/me/api-clients`     | Bearer        | Global        | Provision new OAuth2 API client credentials                                 |
-| `DELETE` | `/v1/organizations/me/api-clients/:id` | Bearer        | Global        | Revoke OAuth2 API client credentials                                        |
-| `POST`   | `/v1/auth/client-credentials`          | Client Secret | Global        | Exchange API client credentials for machine-to-machine JWT                  |
-| `GET`    | `/v1/admin/organizations`              | Admin Bearer  | Global        | Paginated list of healthcare organizations with filters                     |
-| `GET`    | `/v1/admin/organizations/:id`          | Admin Bearer  | Global        | Complete organization dossier & provisioned API clients                     |
-| `PATCH`  | `/v1/admin/organizations/:id/status`   | Admin Bearer  | Global        | Update status (`verified`, `suspended`, `rejected`) with cascade revocation |
-| `GET`    | `/v1/admin/users`                      | Admin Bearer  | Global        | List registered users with status & search filters                          |
-| `GET`    | `/v1/admin/users/:id`                  | Admin Bearer  | Global        | Retrieve full user profile & block audit history                            |
-| `PATCH`  | `/v1/admin/users/:id/status`           | Admin Bearer  | Global        | Block, suspend, or re-activate user account                                 |
-| `POST`   | `/v1/admin/users/:id/revoke-tokens`    | Admin Bearer  | Global        | Batch revoke all active refresh tokens for user                             |
-| `GET`    | `/v1/admin/admins`                     | Super Admin   | Global        | List system administrators                                                  |
-| `POST`   | `/v1/admin/admins`                     | Super Admin   | Global        | Create privileged admin account (with phone/password regex)                 |
-| `PATCH`  | `/v1/admin/admins/:id`                 | Super Admin   | Global        | Update administrator roles, privileges, or department                       |
-| `DELETE` | `/v1/admin/admins/:id`                 | Super Admin   | Global        | Delete admin account (with self & last super admin protection)              |
-| `GET`    | `/v1/admin/feature-flags`              | Admin Bearer  | Global        | List system feature flags & maintenance states                              |
-| `PATCH`  | `/v1/admin/feature-flags/:key`         | Admin Bearer  | Global        | Enable or disable system feature flag / API                                 |
-| `GET`    | `/v1/admin/audit-logs`                 | Admin Bearer  | Global        | Filter immutable regulatory audit trail                                     |
-| `GET`    | `/v1/health`                           | None          | Global        | System probe checking database and AI microservice                          |
-| `GET`    | `/v1/phr/me`                           | Bearer        | Global        | Retrieve authenticated patient's profile & identifiers                      |
-| `PATCH`  | `/v1/phr/me`                           | Bearer        | Global        | Update patient demographics (gender, bloodType, etc.)                       |
-| `POST`   | `/v1/phr/me/identifiers`               | Bearer        | Global        | Register national identity credential (CNIC HMAC hashing)                   |
-| `GET`    | `/v1/phr/me/identifiers`               | Bearer        | Global        | List registered patient identifiers                                         |
-| `POST`   | `/v1/phr/encounters`                   | Bearer        | Global        | Record new clinical encounter / visit                                       |
-| `GET`    | `/v1/phr/encounters`                   | Bearer        | Global        | List clinical encounters (paginated & filtered)                             |
-| `GET`    | `/v1/phr/encounters/:id`               | Bearer        | Global        | Get single encounter details with nested clinical records                   |
-| `PATCH`  | `/v1/phr/encounters/:id`               | Bearer        | Global        | Update encounter status or closing period                                   |
-| `POST`   | `/v1/phr/observations`                 | Bearer        | Global        | Log vitals or laboratory observation                                        |
-| `GET`    | `/v1/phr/observations`                 | Bearer        | Global        | List observations (filtered by category, code, date)                        |
-| `GET`    | `/v1/phr/observations/:id`             | Bearer        | Global        | Retrieve single observation by UUID                                         |
-| `PATCH`  | `/v1/phr/observations/:id`             | Bearer        | Global        | Update observation or soft delete (`isActive: false`)                       |
-| `POST`   | `/v1/phr/conditions`                   | Bearer        | Global        | Record health condition / diagnosis                                         |
-| `GET`    | `/v1/phr/conditions`                   | Bearer        | Global        | List conditions (filter by clinical/verification status)                    |
-| `GET`    | `/v1/phr/conditions/:id`               | Bearer        | Global        | Retrieve single condition record                                            |
-| `PATCH`  | `/v1/phr/conditions/:id`               | Bearer        | Global        | Update condition clinical status or abatement date                          |
-| `POST`   | `/v1/phr/medication-requests`          | Bearer        | Global        | Log prescribed medication order                                             |
-| `GET`    | `/v1/phr/medication-requests`          | Bearer        | Global        | List prescribed medications                                                 |
-| `GET`    | `/v1/phr/medication-requests/:id`      | Bearer        | Global        | Retrieve single prescription record                                         |
-| `PATCH`  | `/v1/phr/medication-requests/:id`      | Bearer        | Global        | Update prescription status (active, completed, stopped)                     |
-| `POST`   | `/v1/phr/medication-statements`        | Bearer        | Global        | Log patient-reported over-the-counter or herbal drug                        |
-| `GET`    | `/v1/phr/medication-statements`        | Bearer        | Global        | List patient-reported medications                                           |
-| `GET`    | `/v1/phr/medication-statements/:id`    | Bearer        | Global        | Retrieve single medication statement                                        |
-| `PATCH`  | `/v1/phr/medication-statements/:id`    | Bearer        | Global        | Update medication statement                                                 |
-| `POST`   | `/v1/phr/allergies`                    | Bearer        | Global        | Record allergy intolerance                                                  |
-| `GET`    | `/v1/phr/allergies`                    | Bearer        | Global        | List allergy intolerances                                                   |
-| `GET`    | `/v1/phr/allergies/:id`                | Bearer        | Global        | Retrieve single allergy record                                              |
-| `PATCH`  | `/v1/phr/allergies/:id`                | Bearer        | Global        | Update allergy clinical status (active, resolved)                           |
-| `POST`   | `/v1/phr/documents`                    | Bearer        | Global        | Upload clinical report (PDF/JPEG/PNG) to Cloudflare R2                      |
-| `GET`    | `/v1/phr/documents`                    | Bearer        | Global        | List document references                                                    |
-| `GET`    | `/v1/phr/documents/:id`                | Bearer        | Global        | Get single document metadata                                                |
-| `PATCH`  | `/v1/phr/documents/:id`                | Bearer        | Global        | Update description or supersede document reference                          |
-| `POST`   | `/v1/consents`                         | Bearer        | Global        | Grant clinical data access consent to practitioner or organization          |
-| `GET`    | `/v1/consents/me`                      | Bearer        | Global        | List all consents granted by the authenticated patient                      |
-| `POST`   | `/v1/consents/:id/withdraw`            | Bearer        | Global        | Withdraw active consent & purge associated vector embeddings                |
-| `GET`    | `/v1/consents/received`                | Bearer        | Global        | List consents where caller or facility is the authorized grantee            |
-| `GET`    | `/v1/access-log/me`                    | Bearer        | Global        | View patient access audit log (forensic event trail)                        |
-| `GET`    | `/v1/consents/access-log/me`           | Bearer        | Global        | View patient access audit log (alias route)                                 |
-| `GET`    | `/v1/fhir/health`                      | None          | Global        | FHIR system & external HAPI FHIR server health probe (`https://fhir.healthdastaan.com`) |
-| `GET`    | `/v1/fhir/patients/:id/$everything`    | Bearer        | Global        | Export full patient longitudinal history as FHIR R4 Bundle (`application/fhir+json`) |
-| `GET`    | `/v1/fhir/:resourceType/:id`           | Bearer        | Global        | Retrieve single FHIR R4 resource (Patient, Observation, Encounter, etc.)   |
-| `POST`   | `/v1/fhir/patients/:id/sync`           | Bearer        | Global        | Synchronize patient FHIR resources to central HAPI FHIR server              |
-| Method | Endpoint | Auth | Rate Limit | Description |
-|---|---|---|---|---|
-| `POST` | `/v1/auth/register/patient` | None | Global | Register patient account & dispatch OTP |
-| `POST` | `/v1/auth/register/practitioner` | None | Global | Register practitioner account & dispatch OTP |
-| `POST` | `/v1/auth/verify-otp` | None | Global | Verify 6-digit OTP to activate account or approve password reset |
-| `POST` | `/v1/auth/login` | None | **5 req/min** | Authenticate with email/phone & password (anti-enumeration protected) |
-| `GET`  | `/v1/auth/me` | Bearer | Global | Retrieve profile of authenticated user (returns `roles: string[]`) |
-| `POST` | `/v1/auth/forgot-password` | None | Global | Request password reset 6-digit OTP code |
-| `POST` | `/v1/auth/reset-password` | None | Global | Reset password using verified OTP code |
-| `POST` | `/v1/auth/refresh` | None | Global | Rotate refresh token for a new token pair |
-| `POST` | `/v1/auth/logout` | Bearer | Global | Revoke refresh token and terminate session |
-| `POST` | `/v1/organizations/register` | None | Global | Register healthcare facility (Hospital/Clinic/Lab) & admin |
-| `GET`  | `/v1/organizations/me/api-clients` | Bearer | Global | List provisioned API clients for organization |
-| `POST` | `/v1/organizations/me/api-clients` | Bearer | Global | Provision new OAuth2 API client credentials |
-| `DELETE`| `/v1/organizations/me/api-clients/:id` | Bearer | Global | Revoke OAuth2 API client credentials |
-| `POST` | `/v1/auth/client-credentials` | Client Secret | Global | Exchange API client credentials for machine-to-machine JWT |
-| `GET`  | `/v1/admin/organizations` | Admin Bearer | Global | Paginated list of healthcare organizations with filters |
-| `GET`  | `/v1/admin/organizations/:id` | Admin Bearer | Global | Complete organization dossier & provisioned API clients |
-| `PATCH`| `/v1/admin/organizations/:id/status` | Admin Bearer | Global | Update status (`verified`, `suspended`, `rejected`) with cascade revocation |
-| `GET`  | `/v1/admin/users` | Admin Bearer | Global | List registered users with status & search filters |
-| `GET`  | `/v1/admin/users/:id` | Admin Bearer | Global | Retrieve full user profile & block audit history |
-| `PATCH`| `/v1/admin/users/:id/status` | Admin Bearer | Global | Block, suspend, or re-activate user account |
-| `POST` | `/v1/admin/users/:id/revoke-tokens` | Admin Bearer | Global | Batch revoke all active refresh tokens for user |
-| `GET`  | `/v1/admin/admins` | Super Admin | Global | List system administrators |
-| `POST` | `/v1/admin/admins` | Super Admin | Global | Create privileged admin account (with phone/password regex) |
-| `PATCH`| `/v1/admin/admins/:id` | Super Admin | Global | Update administrator roles, privileges, or department |
-| `DELETE`| `/v1/admin/admins/:id` | Super Admin | Global | Delete admin account (with self & last super admin protection) |
-| `GET`  | `/v1/admin/feature-flags` | Admin Bearer | Global | List system feature flags & maintenance states |
-| `PATCH`| `/v1/admin/feature-flags/:key` | Admin Bearer | Global | Enable or disable system feature flag / API |
-| `GET`  | `/v1/admin/audit-logs` | Admin Bearer | Global | Filter immutable regulatory audit trail |
-| `GET`  | `/v1/health` | None | Global | System probe checking database and AI microservice |
-| `GET`  | `/v1/phr/me` | Bearer | Global | Retrieve authenticated patient's profile & identifiers |
-| `PATCH`| `/v1/phr/me` | Bearer | Global | Update patient demographics (gender, bloodType, etc.) |
-| `POST` | `/v1/phr/me/identifiers` | Bearer | Global | Register national identity credential (CNIC HMAC hashing) |
-| `GET`  | `/v1/phr/me/identifiers` | Bearer | Global | List registered patient identifiers |
-| `POST` | `/v1/phr/encounters` | Bearer | Global | Record new clinical encounter / visit |
-| `GET`  | `/v1/phr/encounters` | Bearer | Global | List clinical encounters (paginated & filtered) |
-| `GET`  | `/v1/phr/encounters/:id` | Bearer | Global | Get single encounter details with nested clinical records |
-| `PATCH`| `/v1/phr/encounters/:id` | Bearer | Global | Update encounter status or closing period |
-| `POST` | `/v1/phr/observations` | Bearer | Global | Log vitals or laboratory observation |
-| `GET`  | `/v1/phr/observations` | Bearer | Global | List observations (filtered by category, code, date) |
-| `GET`  | `/v1/phr/observations/:id` | Bearer | Global | Retrieve single observation by UUID |
-| `PATCH`| `/v1/phr/observations/:id` | Bearer | Global | Update observation or soft delete (`isActive: false`) |
-| `POST` | `/v1/phr/conditions` | Bearer | Global | Record health condition / diagnosis |
-| `GET`  | `/v1/phr/conditions` | Bearer | Global | List conditions (filter by clinical/verification status) |
-| `GET`  | `/v1/phr/conditions/:id` | Bearer | Global | Retrieve single condition record |
-| `PATCH`| `/v1/phr/conditions/:id` | Bearer | Global | Update condition clinical status or abatement date |
-| `POST` | `/v1/phr/medication-requests` | Bearer | Global | Log prescribed medication order |
-| `GET`  | `/v1/phr/medication-requests` | Bearer | Global | List prescribed medications |
-| `GET`  | `/v1/phr/medication-requests/:id` | Bearer | Global | Retrieve single prescription record |
-| `PATCH`| `/v1/phr/medication-requests/:id` | Bearer | Global | Update prescription status (active, completed, stopped) |
-| `POST` | `/v1/phr/medication-statements`| Bearer | Global | Log patient-reported over-the-counter or herbal drug |
-| `GET`  | `/v1/phr/medication-statements` | Bearer | Global | List patient-reported medications |
-| `GET`  | `/v1/phr/medication-statements/:id`| Bearer | Global | Retrieve single medication statement |
-| `PATCH`| `/v1/phr/medication-statements/:id`| Bearer | Global | Update medication statement |
-| `POST` | `/v1/phr/allergies` | Bearer | Global | Record allergy intolerance |
-| `GET`  | `/v1/phr/allergies` | Bearer | Global | List allergy intolerances |
-| `GET`  | `/v1/phr/allergies/:id` | Bearer | Global | Retrieve single allergy record |
-| `PATCH`| `/v1/phr/allergies/:id` | Bearer | Global | Update allergy clinical status (active, resolved) |
-| `POST` | `/v1/phr/documents` | Bearer | Global | Upload clinical report (PDF/JPEG/PNG) to Cloudflare R2 |
-| `GET`  | `/v1/phr/documents` | Bearer | Global | List document references |
-| `GET`  | `/v1/phr/documents/:id` | Bearer | Global | Get single document metadata |
-| `PATCH`| `/v1/phr/documents/:id` | Bearer | Global | Update description or supersede document reference |
-| `POST` | `/v1/consents` | Bearer | Global | Grant clinical data access consent to practitioner or organization |
-| `GET`  | `/v1/consents/me` | Bearer | Global | List all consents granted by the authenticated patient |
-| `POST` | `/v1/consents/:id/withdraw` | Bearer | Global | Withdraw active consent & purge associated vector embeddings |
-| `GET`  | `/v1/consents/received` | Bearer | Global | List consents where caller or facility is the authorized grantee |
-| `GET`  | `/v1/access-log/me` | Bearer | Global | View patient access audit log (forensic event trail) |
-| `GET`  | `/v1/consents/access-log/me` | Bearer | Global | View patient access audit log (alias route) |
-| `GET`  | `/v1/identity/review-tasks` | Admin Bearer | Global | List open/resolved identity review tasks |
-| `GET`  | `/v1/identity/review-tasks/:id` | Admin Bearer | Global | Get single identity review task detail with candidate profiles |
-| `POST` | `/v1/identity/review-tasks/:id/resolve` | Admin Bearer | Global | Resolve task (confirm same / different / dismiss, triggers merge if confirmed same) |
-| `POST` | `/v1/identity/detect-duplicates` | Super Admin | Global | Run deterministic duplicate detection engine (score 0-100) |
-| `POST` | `/v1/identity/merge` | Super Admin | Global | Safely merge two patient records with append-only history and comprehensive snapshot |
-| `GET`  | `/v1/identity/patients/:id/merge-history` | Admin Bearer | Global | Retrieve complete merge history of a patient |
-| `POST` | `/v1/identity/merge/:historyId/undo` | Super Admin | Global | Fully undo merge with complete transactional reversal of clinical records, identifiers, account, and superseded consents |
-| `POST` | `/v1/identity/move-record` | Admin Bearer | Global | Reassign mislinked clinical record to correct patient with encounter child cascade |
+### 16.1 Authentication (`/v1/auth`)
 
+| Method   | Endpoint                             | Auth          | Rate Limit    | Description                                                                 |
+| -------- | ------------------------------------ | ------------- | ------------- | --------------------------------------------------------------------------- |
+| `POST`   | `/v1/auth/register/patient`          | None          | Global        | Register patient account & dispatch OTP verification email                  |
+| `POST`   | `/v1/auth/register/practitioner`     | None          | Global        | Register practitioner account & dispatch OTP verification email             |
+| `POST`   | `/v1/auth/verify-otp`                | None          | Global        | Verify 6-digit OTP to activate account or approve password reset            |
+| `POST`   | `/v1/auth/login`                     | None          | **5 req/min** | Authenticate with email/phone & password (anti-enumeration protected)       |
+| `GET`    | `/v1/auth/me`                        | Bearer        | Global        | Retrieve profile of authenticated user (returns `roles: string[]`)          |
+| `POST`   | `/v1/auth/forgot-password`           | None          | Global        | Request password reset 6-digit OTP code (sends OTP email)                  |
+| `POST`   | `/v1/auth/reset-password`            | None          | Global        | Reset password using verified OTP code                                      |
+| `POST`   | `/v1/auth/refresh`                   | None          | Global        | Rotate refresh token for a new token pair                                   |
+| `POST`   | `/v1/auth/logout`                    | Bearer        | Global        | Revoke refresh token and terminate session                                  |
+| `POST`   | `/v1/auth/client-credentials`        | Client Secret | Global        | Exchange API client credentials for machine-to-machine JWT                  |
+
+### 16.2 Organizations (`/v1/organizations`)
+
+| Method   | Endpoint                               | Auth    | Description                                                              |
+| -------- | -------------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `POST`   | `/v1/organizations/register`           | None    | Register healthcare facility (Hospital/Clinic/Lab) & admin — sends OTP  |
+| `GET`    | `/v1/organizations/me/api-clients`     | Bearer  | List provisioned API clients for organization                            |
+| `POST`   | `/v1/organizations/me/api-clients`     | Bearer  | Provision new OAuth2 API client credentials                              |
+| `DELETE` | `/v1/organizations/me/api-clients/:id` | Bearer  | Revoke OAuth2 API client credentials                                     |
+
+### 16.3 Admin (`/v1/admin`)
+
+| Method   | Endpoint                               | Auth        | Description                                                                 |
+| -------- | -------------------------------------- | ----------- | --------------------------------------------------------------------------- |
+| `GET`    | `/v1/admin/organizations`              | Admin Bearer | Paginated list of healthcare organizations with filters                    |
+| `GET`    | `/v1/admin/organizations/:id`          | Admin Bearer | Complete organization dossier & provisioned API clients                    |
+| `PATCH`  | `/v1/admin/organizations/:id/status`   | Admin Bearer | Update status (`verified`, `suspended`, `rejected`) with cascade revocation |
+| `GET`    | `/v1/admin/users`                      | Admin Bearer | List registered users with status & search filters                         |
+| `GET`    | `/v1/admin/users/:id`                  | Admin Bearer | Retrieve full user profile & block audit history                           |
+| `PATCH`  | `/v1/admin/users/:id/status`           | Admin Bearer | Block, suspend, or re-activate user account (sends security alert email)   |
+| `POST`   | `/v1/admin/users/:id/revoke-tokens`    | Admin Bearer | Batch revoke all active refresh tokens for user                            |
+| `GET`    | `/v1/admin/admins`                     | Super Admin  | List system administrators                                                 |
+| `POST`   | `/v1/admin/admins`                     | Super Admin  | Create privileged admin account (with phone/password regex)                |
+| `PATCH`  | `/v1/admin/admins/:id`                 | Super Admin  | Update administrator roles, privileges, or department                      |
+| `DELETE` | `/v1/admin/admins/:id`                 | Super Admin  | Delete admin account (with self & last super admin protection)             |
+| `GET`    | `/v1/admin/feature-flags`              | Admin Bearer | List system feature flags & maintenance states                             |
+| `PATCH`  | `/v1/admin/feature-flags/:key`         | Admin Bearer | Enable or disable system feature flag / API                                |
+| `GET`    | `/v1/admin/audit-logs`                 | Admin Bearer | Filter immutable regulatory audit trail                                    |
+
+### 16.4 PHR — M1 (`/v1/phr`)
+
+| Method   | Endpoint                               | Auth    | Description                                                              |
+| -------- | -------------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `GET`    | `/v1/phr/me`                           | Bearer  | Retrieve authenticated patient's profile & identifiers                   |
+| `PATCH`  | `/v1/phr/me`                           | Bearer  | Update patient demographics (gender, bloodType, dob, etc.)              |
+| `POST`   | `/v1/phr/me/identifiers`               | Bearer  | Register national identity credential (CNIC HMAC hashing)               |
+| `GET`    | `/v1/phr/me/identifiers`               | Bearer  | List registered patient identifiers                                      |
+| `POST`   | `/v1/phr/encounters`                   | Bearer  | Record new clinical encounter / visit                                    |
+| `GET`    | `/v1/phr/encounters`                   | Bearer  | List clinical encounters (paginated & filtered by date/status)           |
+| `GET`    | `/v1/phr/encounters/:id`               | Bearer  | Get single encounter details with nested clinical records                |
+| `PATCH`  | `/v1/phr/encounters/:id`               | Bearer  | Update encounter status or closing period                                |
+| `POST`   | `/v1/phr/observations`                 | Bearer  | Log vitals or laboratory observation (supports components for BP etc.)   |
+| `GET`    | `/v1/phr/observations`                 | Bearer  | List observations (filtered by category, code, date range)              |
+| `GET`    | `/v1/phr/observations/:id`             | Bearer  | Retrieve single observation by UUID                                      |
+| `PATCH`  | `/v1/phr/observations/:id`             | Bearer  | Update observation or soft delete (`isActive: false`)                    |
+| `POST`   | `/v1/phr/conditions`                   | Bearer  | Record health condition / ICD-10 diagnosis                               |
+| `GET`    | `/v1/phr/conditions`                   | Bearer  | List conditions (filter by clinical/verification status)                 |
+| `GET`    | `/v1/phr/conditions/:id`               | Bearer  | Retrieve single condition record                                         |
+| `PATCH`  | `/v1/phr/conditions/:id`               | Bearer  | Update condition clinical status or abatement date                       |
+| `POST`   | `/v1/phr/medication-requests`          | Bearer  | Log prescribed medication order                                          |
+| `GET`    | `/v1/phr/medication-requests`          | Bearer  | List prescribed medications                                              |
+| `GET`    | `/v1/phr/medication-requests/:id`      | Bearer  | Retrieve single prescription record                                      |
+| `PATCH`  | `/v1/phr/medication-requests/:id`      | Bearer  | Update prescription status (active, completed, stopped)                  |
+| `POST`   | `/v1/phr/medication-statements`        | Bearer  | Log patient-reported over-the-counter or herbal drug                     |
+| `GET`    | `/v1/phr/medication-statements`        | Bearer  | List patient-reported medications                                        |
+| `GET`    | `/v1/phr/medication-statements/:id`    | Bearer  | Retrieve single medication statement                                     |
+| `PATCH`  | `/v1/phr/medication-statements/:id`    | Bearer  | Update medication statement                                              |
+| `POST`   | `/v1/phr/allergies`                    | Bearer  | Record allergy intolerance                                               |
+| `GET`    | `/v1/phr/allergies`                    | Bearer  | List allergy intolerances                                                |
+| `GET`    | `/v1/phr/allergies/:id`                | Bearer  | Retrieve single allergy record                                           |
+| `PATCH`  | `/v1/phr/allergies/:id`                | Bearer  | Update allergy clinical status (active, resolved)                        |
+| `POST`   | `/v1/phr/documents`                    | Bearer  | Upload clinical report (PDF/JPEG/PNG) to Cloudflare R2                   |
+| `GET`    | `/v1/phr/documents`                    | Bearer  | List document references                                                 |
+| `GET`    | `/v1/phr/documents/:id`                | Bearer  | Get single document metadata                                             |
+| `PATCH`  | `/v1/phr/documents/:id`                | Bearer  | Update description or supersede document reference                       |
+
+### 16.5 Consent — M2 (`/v1/consents`, `/v1/access-log`)
+
+| Method   | Endpoint                               | Auth    | Description                                                              |
+| -------- | -------------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `POST`   | `/v1/consents`                         | Bearer  | Grant clinical data access consent to practitioner or organization       |
+| `GET`    | `/v1/consents/me`                      | Bearer  | List all consents granted by the authenticated patient                   |
+| `POST`   | `/v1/consents/:id/withdraw`            | Bearer  | Withdraw active consent & purge associated vector embeddings             |
+| `GET`    | `/v1/consents/received`                | Bearer  | List consents where caller or facility is the authorized grantee         |
+| `GET`    | `/v1/access-log/me`                    | Bearer  | View patient access audit log (forensic event trail)                     |
+| `GET`    | `/v1/consents/access-log/me`           | Bearer  | View patient access audit log (alias route)                              |
+
+### 16.6 Identity — M3 (`/v1/identity`)
+
+| Method   | Endpoint                                        | Auth        | Description                                                               |
+| -------- | ----------------------------------------------- | ----------- | ------------------------------------------------------------------------- |
+| `GET`    | `/v1/identity/review-tasks`                     | Admin Bearer | List open/resolved identity review tasks                                 |
+| `GET`    | `/v1/identity/review-tasks/:id`                 | Admin Bearer | Get single identity review task detail with candidate profiles            |
+| `POST`   | `/v1/identity/review-tasks/:id/resolve`         | Admin Bearer | Resolve task (confirm same / different / dismiss, triggers merge if confirmed same) |
+| `POST`   | `/v1/identity/detect-duplicates`                | Super Admin  | Run deterministic duplicate detection engine (score 0–100)               |
+| `POST`   | `/v1/identity/merge`                            | Super Admin  | Safely merge two patient records with append-only history and snapshot    |
+| `GET`    | `/v1/identity/patients/:id/merge-history`       | Admin Bearer | Retrieve complete merge history of a patient                             |
+| `POST`   | `/v1/identity/merge/:historyId/undo`            | Super Admin  | Fully undo merge with complete transactional reversal                     |
+| `POST`   | `/v1/identity/move-record`                      | Admin Bearer | Reassign mislinked clinical record to correct patient (encounter cascade) |
+
+### 16.7 FHIR — M5 (`/v1/fhir`)
+
+| Method   | Endpoint                               | Auth    | Description                                                                    |
+| -------- | -------------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `GET`    | `/v1/fhir/health`                      | None    | FHIR system & external HAPI FHIR server health probe                           |
+| `GET`    | `/v1/fhir/patients/:id/$everything`    | Bearer  | Export full patient longitudinal history as FHIR R4 Bundle (`application/fhir+json`) |
+| `GET`    | `/v1/fhir/:resourceType/:id`           | Bearer  | Retrieve single FHIR R4 resource (Patient, Observation, Encounter, etc.)       |
+| `POST`   | `/v1/fhir/patients/:id/sync`           | Bearer  | Synchronize patient FHIR resources to central HAPI FHIR server                |
+
+### 16.8 System (`/v1/health`)
+
+| Method | Endpoint     | Auth | Description                                        |
+| ------ | ------------ | ---- | -------------------------------------------------- |
+| `GET`  | `/v1/health` | None | System probe checking database and AI microservice |
 
 ---
 
-## 11. M3 Admin Web Frontend Implementation & Verification
+## 17. Environment Variables Reference
+
+| Variable                | Required    | Description                                                                 |
+| ----------------------- | ----------- | --------------------------------------------------------------------------- |
+| `DATABASE_URL`          | ✅ Required  | Neon PostgreSQL direct connection URL (for migrations)                      |
+| `DATABASE_URL_POOLED`   | ✅ Required  | Neon PostgreSQL pooled connection URL (for runtime)                         |
+| `JWT_SECRET`            | ✅ Required  | HMAC-SHA256 secret for JWT signing (min 32 chars)                           |
+| `JWT_EXPIRES_IN`        | Optional    | Access token TTL (default: `15m`)                                           |
+| `JWT_REFRESH_SECRET`    | ✅ Required  | Separate secret for refresh token signing                                   |
+| `JWT_REFRESH_EXPIRES_IN`| Optional    | Refresh token TTL (default: `7d`)                                           |
+| `CNIC_HMAC_SECRET`      | ✅ Required  | Keyed HMAC-SHA256 pepper for CNIC hashing                                   |
+| `R2_ACCOUNT_ID`         | ✅ Required  | Cloudflare R2 account ID for clinical document storage                      |
+| `R2_ACCESS_KEY_ID`      | ✅ Required  | R2 S3-compatible access key                                                 |
+| `R2_SECRET_ACCESS_KEY`  | ✅ Required  | R2 S3-compatible secret key                                                 |
+| `R2_BUCKET_NAME`        | ✅ Required  | R2 bucket name for clinical documents                                       |
+| `EMAIL_API_KEY`         | Optional    | Resend API key — omit to run in simulation/log-only mode                    |
+| `EMAIL_FROM`            | Optional    | Sender address (default: `noreply@healthdastaan.com`)                       |
+| `AI_SERVICE_URL`        | Optional    | Internal Python AI microservice base URL (default: `http://localhost:8000`) |
+| `HAPI_FHIR_BASE_URL`    | Optional    | External HAPI FHIR server URL (default: `https://fhir.healthdastaan.com`)   |
+| `ENABLE_SWAGGER`        | Optional    | Set to `true` to enable Swagger UI in production                            |
+| `NODE_ENV`              | Optional    | `development` / `test` / `production`                                       |
+| `PORT`                  | Optional    | HTTP server port (default: `3000`)                                          |
+
+---
+
+## 18. M3 Admin Web Frontend Implementation & Verification
 
 > **Frontend Module**: Master Patient Index & Identity Management (`/identity`) in `healthdastaanadmin`
 > **Status**: Production-Ready, 100% Passing Unit Tests (55/55 across 13 suites), 0 TypeScript Errors, 0 Linter Warnings, Standalone Next.js 16.4.3 Optimized Build.
 
-### 11.1 Architecture & Component Hierarchy
+### 18.1 Architecture & Component Hierarchy
 
 The HealthDastaan Admin Portal implements the frontend user interfaces and administrative workflows for M3 Identity Matching & Merging, connecting directly to the backend `/v1/identity` endpoints via the authenticated reverse proxy (`/api/proxy/identity/*`):
 
@@ -521,13 +720,13 @@ The HealthDastaan Admin Portal implements the frontend user interfaces and admin
    - Consumes `POST /identity/detect-duplicates`
    - Triggers global database scan or targeted single-patient scan
 
-### 11.2 Role-Based Access Control (RBAC) Gating
+### 18.2 Role-Based Access Control (RBAC) Gating
 
 - **Route Clearance**: `/identity` accessible by `super_admin`, `verification_admin`, `support_admin`, and `compliance_admin`.
 - **Privilege Separation**: Mutating merge, undo, and duplicate detection actions require privileged authorization (`super_admin`), enforced by backend Zero-Client-Trust guards.
 - **Sidebar Navigation**: `Identity & Merges` item registered with `Fingerprint` icon and real-time open task counter badge.
 
-### 11.3 Verification Matrix
+### 18.3 Verification Matrix
 
 | Verification Aspect | Tool / Suite | Result | Status |
 | :--- | :--- | :--- | :--- |
@@ -542,7 +741,7 @@ The HealthDastaan Admin Portal implements the frontend user interfaces and admin
 | **Production Build** | Next.js (`npm run build`) | Exit code 0, standalone output | PASS |
 
 
-### 11.4 End-to-End Browser Workflow Verification & Contract Hardening
+### 18.4 End-to-End Browser Workflow Verification & Contract Hardening
 
 Following comprehensive integration audit, the frontend identity contracts were aligned with the backend NestJS DTO specifications and verified via live Playwright browser automation:
 
@@ -559,7 +758,7 @@ Following comprehensive integration audit, the frontend identity contracts were 
    - **Total E2E Tests**: 11 passed, 0 failed, 0 skipped (~40.3s runtime).
 
 
-### 11.5 Security Hardening, Next.js Upgrade & Verification Taxonomy
+### 18.5 Security Hardening, Next.js Upgrade & Verification Taxonomy
 
 In response to production readiness and security audit requirements, the following updates were executed and verified:
 
@@ -577,9 +776,9 @@ In response to production readiness and security audit requirements, the followi
 
 ---
 
-## 12. Admin Module Security, RBAC & Lifecycle Hardening (November 19, 2026)
+## 19. Admin Module Security, RBAC & Lifecycle Hardening (November 19, 2026)
 
-### 12.1 Security & RBAC Scoping Updates
+### 19.1 Security & RBAC Scoping Updates
 Following comprehensive security audit of administrative workflows, the following backend enhancements were implemented and verified:
 
 1. **Practitioner Verification Authorization (`ADMIN-AUD-001`)**:
@@ -591,27 +790,27 @@ Following comprehensive security audit of administrative workflows, the followin
    - In `AdminService.updateAdmin`: Deactivating an administrator updates the authoritative `User.status` to `suspended`, records the blocking administrator and timestamp, and immediately revokes all active refresh tokens in the database, preventing subsequent authentication.
    - Enforced safety guards: Administrators cannot deactivate their own accounts (`400 Bad Request`), and the system prevents deactivating the last active `super_admin`.
 
-### 12.2 Verification & Test Results
+### 19.2 Verification & Test Results
 - **Unit & Integration Suite**: `src/modules/admin/admin.service.spec.ts` passed 14/14 tests in 18.6s (Exit code: 0).
 - **Backend Build**: `nest build` completed successfully with zero compilation errors (Exit code: 0).
 
 
 ---
 
-## 13. Patient Identity Resilient Fallback & Acceptance Verification (November 19, 2026)
+## 20. Patient Identity Resilient Fallback & Acceptance Verification (November 19, 2026)
 
-### 13.1 Patient Resource ID Resilient Lookup (`identity.repository.ts`)
+### 20.1 Patient Resource ID Resilient Lookup (`identity.repository.ts`)
 To prevent identity correction and merge rejections when administrative callers provide a patient's core user UUID rather than their clinical patient entity UUID:
 1. `findPatientById(id)` now evaluates `prisma.patient.findUnique({ where: { id } })`.
 2. If null, it executes a fallback query `prisma.patient.findUnique({ where: { userId: id } })`.
 3. Ensures complete interoperability between user directory records and clinical identity records while strictly preserving patient entity boundary constraints and relational integrity.
 
-### 13.2 RBAC Scoping & Admin Audit Integrity
+### 20.2 RBAC Scoping & Admin Audit Integrity
 - Verified all 5 administrative roles (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`).
 - Verified that `verification_admin` queries are filtered strictly to `role=practitioner` records at the repository/service layer.
 - Verified that `audit_log` records are written directly to PostgreSQL via `audit.service.ts` with no client-side mock logging.
 
-### 13.3 Test Suite & Build Verification
+### 20.3 Test Suite & Build Verification
 - `npm test -- src/modules/identity`: 38 / 38 unit & service tests passed (Exit code: 0).
 - `npm test -- src/modules/admin`: 14 / 14 unit & service tests passed (Exit code: 0).
 - `npm run build`: `nest build` completed with zero errors (Exit code: 0).
@@ -619,27 +818,27 @@ To prevent identity correction and merge rejections when administrative callers 
 
 ---
 
-## 14. Final Acceptance Verification & Targeted Engineering Corrections (November 21, 2026)
+## 21. Final Acceptance Verification & Targeted Engineering Corrections (November 21, 2026)
 
-### 14.1 Unsafe User ID Fallback Removal (`identity.repository.ts`)
+### 21.1 Unsafe User ID Fallback Removal (`identity.repository.ts`)
 To enforce strict FHIR entity boundaries and prevent ambiguous or unauthorized patient identity resolutions:
 1. Removed the fallback query `prisma.patient.findUnique({ where: { userId: id } })` from `findPatientById(id)`.
 2. All clinical operations (`merge`, `undoMerge`, `moveRecord`, `getPatientRecords`) strictly require and validate the FHIR-level `Patient.id` UUID (`prisma.patient.findUnique({ where: { id } })`).
 3. If a patient lookup fails or if an invalid entity UUID is supplied, the service immediately throws a `NotFoundException` or `BadRequestException`, preventing cross-boundary account mutation.
 
-### 14.2 Clinical Record Selection Endpoint (`identity.controller.ts`, `identity.service.ts`, `identity.repository.ts`)
+### 21.2 Clinical Record Selection Endpoint (`identity.controller.ts`, `identity.service.ts`, `identity.repository.ts`)
 To eliminate administrative manual entry guesswork and prevent data entry mistakes during record reassignment:
 1. Implemented `GET /v1/identity/patients/:id/records?resourceType=...` in `IdentityController`.
 2. Guarded with `@Roles('super_admin', 'verification_admin')`.
 3. `IdentityService.getPatientRecords(patientId, resourceType)` validates patient existence and confirms non-merged status.
 4. `IdentityRepository.getMovableRecordsByPatientId(patientId, resourceType)` queries the underlying clinical tables across all 11 supported resource types, projecting minimal non-sensitive summaries (`id`, `resourceType`, `display`, `date`, `status`), strictly avoiding unnecessary PHI exposure while providing authoritative ownership verification.
 
-### 14.3 Clinical Resource Types Reconciliation & Restoration
+### 21.3 Clinical Resource Types Reconciliation & Restoration
 1. Restored `CarePlan` (`care_plan`) to the `MovableClinicalResourceType` enum and mapped it to Prisma's `carePlan` model (`src/modules/identity/dto/move-record.dto.ts` and `identity.repository.ts`).
 2. Retained `appointment` for backward compatibility, bringing the complete roster of supported movable clinical resource types to 11:
    - `encounter`, `observation`, `condition`, `medication_request`, `medication_statement`, `allergy_intolerance`, `document_reference`, `appointment`, `care_plan`, `immunization`, `procedure`.
 
-### 14.4 Authoritative API Contracts
+### 21.4 Authoritative API Contracts
 Reconciled and verified all backend controller endpoints against documentation and frontend clients:
 - **Session Revocation**: `POST /v1/admin/users/:id/revoke-tokens` (invalidates all active refresh tokens in database).
 - **Organization Status Mutation**: `PATCH /v1/admin/organizations/:id/status` (updates status with audit log).
@@ -647,7 +846,7 @@ Reconciled and verified all backend controller endpoints against documentation a
 - **Dashboard Metrics**: Aggregated on frontend via `Promise.all` across authoritative domain endpoints (`/users`, `/feature-flags`, `/audit-logs`, `/organizations`).
 - **Merge Undo**: `POST /v1/identity/merge/:historyId/undo` (reverses patient merge, restores soft-deprecated patient, and relinks transferred clinical records).
 
-### 14.5 Session Security Lifecycle & Live PostgreSQL Acceptance Testing
+### 21.5 Session Security Lifecycle & Live PostgreSQL Acceptance Testing
 1. **Admin Session Security Suite (`test/admin.e2e-spec.ts`)**:
    - 18 / 18 tests passed (59.1s runtime, Exit code: 0).
    - Validated complete deactivation flow:
@@ -664,3 +863,7 @@ Reconciled and verified all backend controller endpoints against documentation a
    - 24 test suites, 203 passed, 0 failed (78.6s runtime, Exit code: 0).
 4. **Production Build**:
    - `nest build` completed successfully with 0 errors (Exit code: 0).
+
+---
+
+*This document is maintained under ADR-020 and must be updated synchronously with every significant module or configuration change.*
