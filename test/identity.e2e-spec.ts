@@ -5,7 +5,14 @@ import * as bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
-import { UserRole, UserStatus, AdminRole, IdentityReviewStatus, Gender, OrganizationStatus } from '@prisma/client';
+import {
+  UserRole,
+  UserStatus,
+  AdminRole,
+  IdentityReviewStatus,
+  Gender,
+  OrganizationStatus,
+} from '@prisma/client';
 
 jest.setTimeout(120000);
 
@@ -136,9 +143,7 @@ describe('Identity Module — M3 (e2e)', () => {
         gender: Gender.male,
         dob: new Date('1990-03-20'),
         identifiers: {
-          create: [
-            { idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash },
-          ],
+          create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash }],
         },
       },
     });
@@ -151,9 +156,7 @@ describe('Identity Module — M3 (e2e)', () => {
         gender: Gender.male,
         dob: new Date('1990-03-20'),
         identifiers: {
-          create: [
-            { idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash },
-          ],
+          create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash }],
         },
       },
     });
@@ -480,7 +483,9 @@ describe('Identity Module — M3 (e2e)', () => {
         await prisma.identityReviewTask.deleteMany({
           where: { OR: [{ patientId: mergePatientA }, { candidatePatientId: mergePatientA }] },
         });
-        await prisma.patientIdentifier.deleteMany({ where: { patientId: { in: [mergePatientA, mergePatientB] } } });
+        await prisma.patientIdentifier.deleteMany({
+          where: { patientId: { in: [mergePatientA, mergePatientB] } },
+        });
         await prisma.patient.deleteMany({ where: { id: { in: [mergePatientA, mergePatientB] } } });
       } catch (err) {
         console.warn('Merge cleanup error:', err);
@@ -722,10 +727,20 @@ describe('Identity Module — M3 (e2e)', () => {
       user2Id = u2.id;
 
       const pat1 = await prisma.patient.create({
-        data: { givenName: 'PatUser1', familyName: 'DualTest', gender: Gender.male, userId: user1Id },
+        data: {
+          givenName: 'PatUser1',
+          familyName: 'DualTest',
+          gender: Gender.male,
+          userId: user1Id,
+        },
       });
       const pat2 = await prisma.patient.create({
-        data: { givenName: 'PatUser2', familyName: 'DualTest', gender: Gender.male, userId: user2Id },
+        data: {
+          givenName: 'PatUser2',
+          familyName: 'DualTest',
+          gender: Gender.male,
+          userId: user2Id,
+        },
       });
       pUser1 = pat1.id;
       pUser2 = pat2.id;
@@ -865,7 +880,11 @@ describe('Identity Module — M3 (e2e)', () => {
         request(app.getHttpServer())
           .post('/v1/identity/merge')
           .set('Authorization', `Bearer ${superAdminToken}`)
-          .send({ targetPatientId: pConcC, sourcePatientId: pConcB, reason: 'Merge B into C concurrently' }),
+          .send({
+            targetPatientId: pConcC,
+            sourcePatientId: pConcB,
+            reason: 'Merge B into C concurrently',
+          }),
       ]);
 
       const statuses = [res1.status, res2.status];

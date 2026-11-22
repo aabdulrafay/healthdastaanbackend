@@ -3,7 +3,7 @@
 > **Document Type**: System Architecture Specification & Engineering Blueprint  
 > **Target System**: HealthDastaan Modular Monolith Backend (NestJS 10.4.15, Prisma ORM 6.3.0, PostgreSQL 16 on Neon, FastAPI AI Microservice)  
 > **Standard Compliance**: HL7 FHIR Release 4, OWASP Top 10 API Security 2023, PMDC Regulatory Standards, Pakistani National Privacy (PECA 2016)  
-> **Master Admin Testing Account**: `superadmin@healthdastaan.com` / `HealthDastaan@SuperAdmin2026!`
+> **Master Admin Testing Account**: `superadmin@healthdastaan.com` / `[REDACTED - Injected via TEST_ADMIN_PASSWORD]`
 
 ---
 

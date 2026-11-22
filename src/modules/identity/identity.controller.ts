@@ -29,6 +29,7 @@ import {
   MergePatientsDto,
   DetectDuplicatesDto,
   MoveRecordDto,
+  MovableClinicalResourceType,
 } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -79,7 +80,8 @@ export class IdentityController {
   @Roles('super_admin', 'verification_admin', 'support_admin')
   @ApiOperation({
     summary: 'Get identity review task detail',
-    description: 'Returns a single review task with full patient profiles and identifiers for both candidates.',
+    description:
+      'Returns a single review task with full patient profiles and identifiers for both candidates.',
   })
   @ApiParam({ name: 'id', description: 'Review task UUID' })
   @ApiResponse({ status: HttpStatus.OK, description: 'Review task retrieved' })
@@ -116,7 +118,12 @@ export class IdentityController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    const result = await this.identityService.resolveReviewTask(id, dto, user.id, this.getClientIp(req));
+    const result = await this.identityService.resolveReviewTask(
+      id,
+      dto,
+      user.id,
+      this.getClientIp(req),
+    );
     return envelope(result, req);
   }
 
@@ -165,7 +172,10 @@ export class IdentityController {
   })
   @ApiResponse({ status: HttpStatus.OK, description: 'Merge completed successfully' })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Patient not found' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Cannot merge patient into themselves or merged patient' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Cannot merge patient into themselves or merged patient',
+  })
   @ApiResponse({ status: HttpStatus.CONFLICT, description: 'Dual active user accounts conflict' })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Insufficient permissions' })
   async mergePatients(
@@ -224,9 +234,15 @@ export class IdentityController {
       'Reverses a previous patient merge using snapshot data: restores clinical records, reassigns identifiers, restores patient names and unlinks transferred accounts. Writes an immutable undo entry. Super Admin only.',
   })
   @ApiParam({ name: 'historyId', description: 'Merge history record UUID' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Undo completed, clinical records and identifiers reversed' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Undo completed, clinical records and identifiers reversed',
+  })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Merge history record not found' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Not a merge action, no snapshot, or target subsequently merged' })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Not a merge action, no snapshot, or target subsequently merged',
+  })
   @ApiResponse({ status: HttpStatus.CONFLICT, description: 'Merge has already been undone' })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Insufficient permissions' })
   async undoMerge(
@@ -243,6 +259,37 @@ export class IdentityController {
   // ===========================================================================
 
   /**
+   * GET /v1/identity/patients/:id/records
+   * Retrieve existing movable clinical records for a patient for selection during reassignment.
+   */
+  @Get('patients/:id/records')
+  @Roles('super_admin', 'verification_admin')
+  @ApiOperation({
+    summary: 'Get movable clinical records for a patient',
+    description:
+      'Returns minimal non-sensitive summaries of existing clinical records owned by the patient for reassignment. Guarded by super_admin and verification_admin.',
+  })
+  @ApiParam({ name: 'id', description: 'Patient UUID' })
+  @ApiQuery({
+    name: 'resourceType',
+    required: false,
+    enum: MovableClinicalResourceType,
+    description: 'Filter records by clinical resource type',
+  })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Clinical records retrieved' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Patient not found' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Patient is merged' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Insufficient permissions' })
+  async getPatientRecords(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query('resourceType') resourceType: MovableClinicalResourceType | undefined,
+    @Req() req: Request,
+  ) {
+    const result = await this.identityService.getPatientRecords(id, resourceType);
+    return envelope(result, req);
+  }
+
+  /**
    * POST /v1/identity/move-record
    * Move an erroneously linked clinical record to another patient.
    */
@@ -255,8 +302,14 @@ export class IdentityController {
       'Reassigns an erroneously linked clinical record (encounter, observation, condition, etc.) from source patient to target patient. Cascades encounter children if moving an encounter. Records an append-only entry in patient_merge_history with action "move". Admin only.',
   })
   @ApiResponse({ status: HttpStatus.OK, description: 'Clinical record moved successfully' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Patient or clinical record not found' })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Patient is merged or source equals target' })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Patient or clinical record not found',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Patient is merged or source equals target',
+  })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Insufficient permissions' })
   async moveRecord(
     @Body() dto: MoveRecordDto,
