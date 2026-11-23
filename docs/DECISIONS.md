@@ -399,7 +399,7 @@ This document tracks all foundational architecture, security, and engineering de
 > **Document Type**: Architecture Decision Record (ADR) & Security Implementation Guide  
 > **Target System**: HealthDastaan Modular Monolith Backend (NestJS 10.4.15, Prisma ORM 6.3.0, PostgreSQL 16 on Neon, FastAPI AI Microservice)  
 > **Standard Compliance**: HL7 FHIR Release 4, OWASP Top 10 (API & Web), PMDC Regulatory Standards, Pakistani National Privacy (PECA 2016)  
-> **Master Admin Testing Account**: `superadmin@healthdastaan.com` / `HealthDastaan@SuperAdmin2026!`
+> **Master Admin Testing Account**: `superadmin@healthdastaan.com` / `[REDACTED - Injected via TEST_ADMIN_PASSWORD]`
 
 ---
 

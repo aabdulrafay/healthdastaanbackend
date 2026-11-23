@@ -1,15 +1,15 @@
 # HealthDastaan Enterprise Email System — Implementation Plan
 
-> **System Scope**: Modular Monolith Backend (NestJS 10.4.15, Prisma 6.3.0, PostgreSQL 16 on Neon)  
-> **Provider**: Resend Email API (`https://api.resend.com/emails`)  
-> **Default Sender**: `HealthDastaan <noreply@healthdastaan.com>`  
-> **Target Audience**: Patients, Healthcare Practitioners, Hospital Administrators, System Admins  
+> **System Scope**: Modular Monolith Backend (NestJS 10.4.15, Prisma 6.3.0, PostgreSQL 16 on Neon)
+> **Provider**: Resend Email API (`https://api.resend.com/emails`)
+> **Default Sender**: `HealthDastaan <noreply@healthdastaan.com>`
+> **Target Audience**: Patients, Healthcare Practitioners, Hospital Administrators, System Admins
 
 ---
 
 ## 1. Executive Summary & Goal
 
-The goal of this initiative is to build a **high-deliverability, resilient, and accessible transactional email engine** for HealthDastaan. 
+The goal of this initiative is to build a **high-deliverability, resilient, and accessible transactional email engine** for HealthDastaan.
 
 Email is the primary channel for:
 1. **Critical Identity Verification**: 6-digit OTP codes for account onboarding and password recovery.

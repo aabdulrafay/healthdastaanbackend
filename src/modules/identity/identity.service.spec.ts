@@ -1,8 +1,4 @@
-import {
-  NotFoundException,
-  BadRequestException,
-  ConflictException,
-} from '@nestjs/common';
+import { NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { IdentityReviewStatus, MergeAction } from '@prisma/client';
 import { IdentityService } from './identity.service';
 import { IdentityRepository } from './identity.repository';
@@ -54,8 +50,18 @@ const makeMergeHistoryRecord = (overrides: Partial<any> = {}) => ({
   doneByUserId: 'admin-user-id',
   reason: 'Duplicate CNIC confirmed',
   snapshot: {
-    sourcePatientSnapshot: { id: 'patient-bbb', givenName: 'Ali', familyName: 'Khan', userId: null },
-    targetPatientSnapshot: { id: 'patient-aaa', givenName: 'Ali', familyName: 'Khan', userId: null },
+    sourcePatientSnapshot: {
+      id: 'patient-bbb',
+      givenName: 'Ali',
+      familyName: 'Khan',
+      userId: null,
+    },
+    targetPatientSnapshot: {
+      id: 'patient-aaa',
+      givenName: 'Ali',
+      familyName: 'Khan',
+      userId: null,
+    },
     sourceIdentifiers: [],
     movedIdentifierIds: ['id-1'],
     deletedDuplicateIdentifiers: [],
@@ -150,8 +156,22 @@ describe('IdentityService', () => {
 
   describe('scorePatientPair', () => {
     it('should return score 0 when no signals match', () => {
-      const a = makePatient({ id: 'a', givenName: 'Ahmed', familyName: 'Raza', gender: 'male', dob: new Date('1990-01-01'), identifiers: [] });
-      const b = makePatient({ id: 'b', givenName: 'Sara', familyName: 'Ahmed', gender: 'female', dob: new Date('1985-06-10'), identifiers: [] });
+      const a = makePatient({
+        id: 'a',
+        givenName: 'Ahmed',
+        familyName: 'Raza',
+        gender: 'male',
+        dob: new Date('1990-01-01'),
+        identifiers: [],
+      });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'Sara',
+        familyName: 'Ahmed',
+        gender: 'female',
+        dob: new Date('1985-06-10'),
+        identifiers: [],
+      });
       const result = service.scorePatientPair(a, b);
       expect(result.matchScore).toBe(0);
       expect(result.signals.every((s) => !s.matched)).toBe(true);
@@ -160,7 +180,12 @@ describe('IdentityService', () => {
     it('should score 50 for matching cnic_hash', () => {
       const ident = { idType: 'cnic_hash', value: 'hash_abc123' };
       const a = makePatient({ id: 'a', identifiers: [ident] });
-      const b = makePatient({ id: 'b', givenName: 'Sara', familyName: 'Ahmed', identifiers: [ident] });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'Sara',
+        familyName: 'Ahmed',
+        identifiers: [ident],
+      });
       const result = service.scorePatientPair(a, b);
       expect(result.matchScore).toBe(50);
       expect(result.signals.find((s) => s.signal === 'cnic_hash_match')?.matched).toBe(true);
@@ -203,7 +228,12 @@ describe('IdentityService', () => {
 
     it('should score 25 for matching phone with Pakistani format normalization', () => {
       const a = makePatient({ id: 'a', identifiers: [{ idType: 'phone', value: '03001234567' }] });
-      const b = makePatient({ id: 'b', givenName: 'Sara', familyName: 'Ahmed', identifiers: [{ idType: 'phone', value: '+92 300 1234567' }] });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'Sara',
+        familyName: 'Ahmed',
+        identifiers: [{ idType: 'phone', value: '+92 300 1234567' }],
+      });
       const result = service.scorePatientPair(a, b);
       expect(result.matchScore).toBe(25);
       expect(result.signals.find((s) => s.signal === 'phone_match')?.matched).toBe(true);
@@ -229,7 +259,7 @@ describe('IdentityService', () => {
         gender: 'male',
         identifiers: [
           { idType: 'cnic_hash', value: 'cnic_hash_bbb' }, // Conflicting CNIC
-          { idType: 'phone', value: '+923001234567' },     // Shared phone (+25) + Demographics (+25)
+          { idType: 'phone', value: '+923001234567' }, // Shared phone (+25) + Demographics (+25)
         ],
       });
       const result = service.scorePatientPair(a, b);
@@ -241,41 +271,108 @@ describe('IdentityService', () => {
     it('should score 30 for matching passport', () => {
       const ident = { idType: 'passport', value: 'PK-12345678' };
       const a = makePatient({ id: 'a', identifiers: [ident] });
-      const b = makePatient({ id: 'b', givenName: 'Sara', familyName: 'Ahmed', identifiers: [ident] });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'Sara',
+        familyName: 'Ahmed',
+        identifiers: [ident],
+      });
       const result = service.scorePatientPair(a, b);
       expect(result.matchScore).toBe(30);
     });
 
     it('should score 25 for strong demographic match (name + DOB + gender)', () => {
-      const a = makePatient({ id: 'a', givenName: 'Ali', familyName: 'Khan', dob: new Date('1990-05-15'), gender: 'male', identifiers: [] });
-      const b = makePatient({ id: 'b', givenName: 'Ali', familyName: 'Khan', dob: new Date('1990-05-15'), gender: 'male', identifiers: [] });
+      const a = makePatient({
+        id: 'a',
+        givenName: 'Ali',
+        familyName: 'Khan',
+        dob: new Date('1990-05-15'),
+        gender: 'male',
+        identifiers: [],
+      });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'Ali',
+        familyName: 'Khan',
+        dob: new Date('1990-05-15'),
+        gender: 'male',
+        identifiers: [],
+      });
       const result = service.scorePatientPair(a, b);
       expect(result.matchScore).toBe(25);
-      expect(result.signals.find((s) => s.signal === 'demographic_name_dob_gender')?.matched).toBe(true);
+      expect(result.signals.find((s) => s.signal === 'demographic_name_dob_gender')?.matched).toBe(
+        true,
+      );
     });
 
     it('should not score demographic if DOB is null on either patient', () => {
-      const a = makePatient({ id: 'a', givenName: 'Ali', familyName: 'Khan', dob: null, gender: 'male', identifiers: [] });
-      const b = makePatient({ id: 'b', givenName: 'Ali', familyName: 'Khan', dob: new Date('1990-05-15'), gender: 'male', identifiers: [] });
+      const a = makePatient({
+        id: 'a',
+        givenName: 'Ali',
+        familyName: 'Khan',
+        dob: null,
+        gender: 'male',
+        identifiers: [],
+      });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'Ali',
+        familyName: 'Khan',
+        dob: new Date('1990-05-15'),
+        gender: 'male',
+        identifiers: [],
+      });
       const result = service.scorePatientPair(a, b);
-      expect(result.signals.find((s) => s.signal === 'demographic_name_dob_gender')?.matched).toBe(false);
+      expect(result.signals.find((s) => s.signal === 'demographic_name_dob_gender')?.matched).toBe(
+        false,
+      );
     });
 
     it('should cap score at 100 when multiple signals fire', () => {
       const ident = { idType: 'cnic_hash', value: 'hash_abc123' };
       const identPhone = { idType: 'phone', value: '+923001234567' };
       const identPassport = { idType: 'passport', value: 'PK-12345678' };
-      const a = makePatient({ id: 'a', givenName: 'Ali', familyName: 'Khan', dob: new Date('1990-05-15'), gender: 'male', identifiers: [ident, identPhone, identPassport] });
-      const b = makePatient({ id: 'b', givenName: 'Ali', familyName: 'Khan', dob: new Date('1990-05-15'), gender: 'male', identifiers: [ident, identPhone, identPassport] });
+      const a = makePatient({
+        id: 'a',
+        givenName: 'Ali',
+        familyName: 'Khan',
+        dob: new Date('1990-05-15'),
+        gender: 'male',
+        identifiers: [ident, identPhone, identPassport],
+      });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'Ali',
+        familyName: 'Khan',
+        dob: new Date('1990-05-15'),
+        gender: 'male',
+        identifiers: [ident, identPhone, identPassport],
+      });
       const result = service.scorePatientPair(a, b);
       expect(result.matchScore).toBeLessThanOrEqual(100);
     });
 
     it('should match names case-insensitively with extra whitespace', () => {
-      const a = makePatient({ id: 'a', givenName: '  ALI  ', familyName: 'KHAN', dob: new Date('1990-05-15'), gender: 'male', identifiers: [] });
-      const b = makePatient({ id: 'b', givenName: 'ali', familyName: 'khan', dob: new Date('1990-05-15'), gender: 'male', identifiers: [] });
+      const a = makePatient({
+        id: 'a',
+        givenName: '  ALI  ',
+        familyName: 'KHAN',
+        dob: new Date('1990-05-15'),
+        gender: 'male',
+        identifiers: [],
+      });
+      const b = makePatient({
+        id: 'b',
+        givenName: 'ali',
+        familyName: 'khan',
+        dob: new Date('1990-05-15'),
+        gender: 'male',
+        identifiers: [],
+      });
       const result = service.scorePatientPair(a, b);
-      expect(result.signals.find((s) => s.signal === 'demographic_name_dob_gender')?.matched).toBe(true);
+      expect(result.signals.find((s) => s.signal === 'demographic_name_dob_gender')?.matched).toBe(
+        true,
+      );
     });
   });
 
@@ -372,8 +469,12 @@ describe('IdentityService', () => {
 
     it('should trigger merge when resolved as "confirmed_same"', async () => {
       repo.findReviewTaskById.mockResolvedValue(makeReviewTask() as any);
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'patient-aaa', identifiers: [] }) as any);
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'patient-bbb', identifiers: [] }) as any);
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'patient-aaa', identifiers: [] }) as any,
+      );
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'patient-bbb', identifiers: [] }) as any,
+      );
       prisma.withContext.mockResolvedValue({
         historyRecord: { id: 'merge-hist-001' },
         identifiersMoved: 0,
@@ -432,7 +533,10 @@ describe('IdentityService', () => {
       repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'target-id' }) as any);
       repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'source-id' }) as any);
       repo.isPatientMerged.mockResolvedValueOnce({ isMerged: false });
-      repo.isPatientMerged.mockResolvedValueOnce({ isMerged: true, mergedIntoPatientId: 'other-pat' });
+      repo.isPatientMerged.mockResolvedValueOnce({
+        isMerged: true,
+        mergedIntoPatientId: 'other-pat',
+      });
 
       await expect(
         service.mergePatients(
@@ -443,8 +547,12 @@ describe('IdentityService', () => {
     });
 
     it('should throw ConflictException when both patients have active user accounts', async () => {
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'target-id', userId: 'user-1' }) as any);
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'source-id', userId: 'user-2' }) as any);
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'target-id', userId: 'user-1' }) as any,
+      );
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'source-id', userId: 'user-2' }) as any,
+      );
       repo.isPatientMerged.mockResolvedValue({ isMerged: false });
 
       await expect(
@@ -456,10 +564,18 @@ describe('IdentityService', () => {
     });
 
     it('should call withContext with identityCorrection=true and write merge history', async () => {
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'target-id', identifiers: [] }) as any);
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'source-id', identifiers: [] }) as any);
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'target-id', identifiers: [] }) as any);
-      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'source-id', identifiers: [] }) as any);
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'target-id', identifiers: [] }) as any,
+      );
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'source-id', identifiers: [] }) as any,
+      );
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'target-id', identifiers: [] }) as any,
+      );
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'source-id', identifiers: [] }) as any,
+      );
 
       prisma.withContext.mockResolvedValue({
         historyRecord: { id: 'merge-hist-001' },
@@ -572,8 +688,46 @@ describe('IdentityService', () => {
   });
 
   // =========================================================================
-  // moveRecord (M3-AUD-004)
+  // getPatientRecords & moveRecord (M3-AUD-004)
   // =========================================================================
+
+  describe('getPatientRecords', () => {
+    it('should throw NotFoundException when patient does not exist', async () => {
+      repo.findPatientById.mockResolvedValueOnce(null);
+      await expect(service.getPatientRecords('unknown-pat')).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw BadRequestException when patient is already merged', async () => {
+      repo.findPatientById.mockResolvedValueOnce(makePatient({ id: 'pat-merged' }) as any);
+      repo.isPatientMerged.mockResolvedValueOnce({
+        isMerged: true,
+        mergedIntoPatientId: 'pat-primary',
+      });
+      await expect(service.getPatientRecords('pat-merged')).rejects.toThrow(BadRequestException);
+    });
+
+    it('should return minimal non-sensitive records when patient exists and is active', async () => {
+      repo.findPatientById.mockResolvedValueOnce(
+        makePatient({ id: 'pat-1', givenName: 'Ahmed', familyName: 'Khan' }) as any,
+      );
+      repo.isPatientMerged.mockResolvedValueOnce({ isMerged: false });
+      (repo as any).getMovableRecordsByPatientId = jest.fn().mockResolvedValueOnce([
+        {
+          id: 'rec-1',
+          resourceType: MovableClinicalResourceType.encounter,
+          display: 'Encounter: General Checkup',
+          date: '2026-11-15T10:00:00.000Z',
+          status: 'finished',
+        },
+      ]);
+
+      const res = await service.getPatientRecords('pat-1', MovableClinicalResourceType.encounter);
+      expect(res.patientId).toBe('pat-1');
+      expect(res.patientName).toBe('Ahmed Khan');
+      expect(res.totalRecords).toBe(1);
+      expect(res.records[0].id).toBe('rec-1');
+    });
+  });
 
   describe('moveRecord', () => {
     it('should throw BadRequestException when source equals target', async () => {
@@ -668,7 +822,12 @@ describe('IdentityService', () => {
 
     it('should skip pairs below score threshold (< 50)', async () => {
       const patientA = makePatient({ id: 'pat-a', identifiers: [] });
-      const patientB = makePatient({ id: 'pat-b', givenName: 'Sara', familyName: 'Ahmed', identifiers: [] });
+      const patientB = makePatient({
+        id: 'pat-b',
+        givenName: 'Sara',
+        familyName: 'Ahmed',
+        identifiers: [],
+      });
 
       repo.findPatientsForDetection.mockResolvedValue([patientA, patientB] as any);
 
@@ -699,7 +858,10 @@ describe('IdentityService', () => {
 
       repo.findPatientsForDetection.mockResolvedValue([patientA, patientB] as any);
       repo.findOpenTaskForPair.mockResolvedValue(null);
-      repo.findPreviousReviewForPair.mockResolvedValue({ id: 'previous-task', status: 'confirmed_different' } as any);
+      repo.findPreviousReviewForPair.mockResolvedValue({
+        id: 'previous-task',
+        status: 'confirmed_different',
+      } as any);
 
       const result = await service.detectDuplicates({}, 'admin-id');
 
@@ -713,7 +875,11 @@ describe('IdentityService', () => {
       const resolvedAt = new Date('2026-01-01');
       const updatedAtLater = new Date('2026-06-01');
 
-      const patientA = makePatient({ id: 'pat-a', identifiers: [ident], updatedAt: updatedAtLater });
+      const patientA = makePatient({
+        id: 'pat-a',
+        identifiers: [ident],
+        updatedAt: updatedAtLater,
+      });
       const patientB = makePatient({ id: 'pat-b', identifiers: [ident], updatedAt: resolvedAt });
 
       repo.findPatientsForDetection.mockResolvedValue([patientA, patientB] as any);

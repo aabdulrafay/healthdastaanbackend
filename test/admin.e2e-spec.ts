@@ -309,6 +309,67 @@ describe('Admin & Feature Flags System (e2e)', () => {
       expect(res.status).toBe(400);
       expect(res.body.message).toContain('cannot delete their own account');
     });
+
+    it('PATCH /v1/admin/admins/:id prevents deactivating the last active super admin', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/admin/admins/${superAdminUserId}`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({ status: 'deactivated' });
+
+      expect(res.status).toBe(400);
+    });
+
+    it('Deactivation lifecycle: immediate token revocation, access denial, refresh denial, and login block', async () => {
+      // 1. Authenticate the support admin
+      const authRes = await request(app.getHttpServer()).post('/v1/auth/login').send({
+        identifier: supportAdminEmail,
+        password,
+      });
+      expect(authRes.status).toBe(200);
+      const activeAccessToken = authRes.body.accessToken;
+      const activeRefreshToken = authRes.body.refreshToken;
+
+      // Verify active access token works
+      const testReq1 = await request(app.getHttpServer())
+        .get(`/v1/admin/users/${targetUserId}`)
+        .set('Authorization', `Bearer ${activeAccessToken}`);
+      expect(testReq1.status).toBe(200);
+
+      // 2. Super admin deactivates this support admin
+      const deactRes = await request(app.getHttpServer())
+        .patch(`/v1/admin/admins/${supportAdminUserId}`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({ status: 'deactivated' });
+      expect(deactRes.status).toBe(200);
+
+      // 3. Attempt protected API access with the existing access token -> 401 Unauthorized
+      const testReq2 = await request(app.getHttpServer())
+        .get(`/v1/admin/users/${targetUserId}`)
+        .set('Authorization', `Bearer ${activeAccessToken}`);
+      expect(testReq2.status).toBe(401);
+
+      // 4. Attempt refresh-token exchange with the existing refresh token -> 401 Unauthorized
+      const refreshRes = await request(app.getHttpServer())
+        .post('/v1/auth/refresh')
+        .send({ refreshToken: activeRefreshToken });
+      expect(refreshRes.status).toBe(401);
+
+      // 5. Attempt new authentication with correct credentials -> 403 Forbidden (Suspended)
+      const reLoginRes = await request(app.getHttpServer()).post('/v1/auth/login').send({
+        identifier: supportAdminEmail,
+        password,
+      });
+      expect(reLoginRes.status).toBe(403);
+      expect(reLoginRes.body.message).toContain('Account has been suspended');
+
+      // 6. Verify actual database account status
+      const dbUser = await prisma.user.findUnique({
+        where: { id: supportAdminUserId },
+        include: { refreshTokens: true },
+      });
+      expect(dbUser?.status).toBe('suspended');
+      expect(dbUser?.refreshTokens.filter((t) => !t.revokedAt)).toHaveLength(0);
+    });
   });
 
   describe('Audit Logging Verification', () => {

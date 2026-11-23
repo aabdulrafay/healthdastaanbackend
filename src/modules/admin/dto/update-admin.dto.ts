@@ -39,4 +39,13 @@ export class UpdateAdminDto {
   @IsString()
   @MinLength(2, { message: 'department must be at least 2 characters long' })
   department?: string;
+
+  @ApiPropertyOptional({
+    enum: ['active', 'deactivated', 'suspended'],
+    example: 'active',
+    description: 'Account administrative status',
+  })
+  @IsOptional()
+  @IsString()
+  status?: 'active' | 'deactivated' | 'suspended';
 }
