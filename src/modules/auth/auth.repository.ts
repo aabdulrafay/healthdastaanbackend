@@ -121,7 +121,7 @@ export class AuthRepository {
   }
 
   /**
-   * Create a patient identifier record (e.g. hashed CNIC)
+   * Create a patient identifier record (e.g. encrypted CNIC or lookup hash)
    */
   async createPatientIdentifier(
     data: Prisma.PatientIdentifierUncheckedCreateInput,
@@ -129,6 +129,38 @@ export class AuthRepository {
   ) {
     const client = tx || this.prisma;
     return client.patientIdentifier.create({ data });
+  }
+
+  /**
+   * Find patient identifier by lookup hash or legacy value (for duplicate CNIC detection)
+   */
+  async findPatientIdentifierByLookupHash(
+    lookupHash: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    const client = tx || this.prisma;
+    return client.patientIdentifier.findFirst({
+      where: {
+        OR: [{ lookupHash }, { value: lookupHash }],
+      },
+    });
+  }
+
+  /**
+   * Find patient's primary CNIC identifier
+   */
+  async findPatientCnicIdentifier(patientId: string, tx?: Prisma.TransactionClient) {
+    const client = tx || this.prisma;
+    return client.patientIdentifier.findFirst({
+      where: {
+        patientId,
+        OR: [
+          { idType: 'cnic' },
+          { idType: 'cnic_hash' },
+          { system: 'PK-CNIC' },
+        ],
+      },
+    });
   }
 
   /**

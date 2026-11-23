@@ -166,6 +166,41 @@ describe('IdentityService', () => {
       expect(result.signals.find((s) => s.signal === 'cnic_hash_match')?.matched).toBe(true);
     });
 
+    it('should score 50 for matching encrypted CNIC records via lookupHash', () => {
+      const identA = {
+        idType: 'cnic',
+        value: 'v1:0123456789abcdef01234567:0123456789abcdef0123456789abcdef:ciphertext1',
+        lookupHash: 'hash_abc123',
+      };
+      const identB = {
+        idType: 'cnic',
+        value: 'v1:abcdef0123456789abcdef01:abcdef0123456789abcdef0123456789:ciphertext2',
+        lookupHash: 'hash_abc123',
+      };
+      const a = makePatient({ id: 'a', identifiers: [identA] });
+      const b = makePatient({ id: 'b', givenName: 'Sara', familyName: 'Ahmed', identifiers: [identB] });
+      const result = service.scorePatientPair(a, b);
+      expect(result.matchScore).toBe(50);
+      expect(result.signals.find((s) => s.signal === 'cnic_hash_match')?.matched).toBe(true);
+    });
+
+    it('should score 50 for matching new encrypted CNIC record with legacy hashed CNIC record', () => {
+      const identEncrypted = {
+        idType: 'cnic',
+        value: 'v1:0123456789abcdef01234567:0123456789abcdef0123456789abcdef:ciphertext',
+        lookupHash: 'hash_shared_999',
+      };
+      const identLegacy = {
+        idType: 'cnic_hash',
+        value: 'hash_shared_999',
+      };
+      const a = makePatient({ id: 'a', identifiers: [identEncrypted] });
+      const b = makePatient({ id: 'b', givenName: 'Sara', familyName: 'Ahmed', identifiers: [identLegacy] });
+      const result = service.scorePatientPair(a, b);
+      expect(result.matchScore).toBe(50);
+      expect(result.signals.find((s) => s.signal === 'cnic_hash_match')?.matched).toBe(true);
+    });
+
     it('should score 25 for matching phone with Pakistani format normalization', () => {
       const a = makePatient({ id: 'a', identifiers: [{ idType: 'phone', value: '03001234567' }] });
       const b = makePatient({ id: 'b', givenName: 'Sara', familyName: 'Ahmed', identifiers: [{ idType: 'phone', value: '+92 300 1234567' }] });

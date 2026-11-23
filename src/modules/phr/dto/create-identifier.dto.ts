@@ -25,7 +25,8 @@ export class CreateIdentifierDto {
 
   @ApiProperty({
     example: 'AB1234567',
-    description: 'Identifier value or token (CNIC will be HMAC hashed if provided raw)',
+    description:
+      'Identifier value or credential (Pakistani CNIC will be AES-256-GCM encrypted and indexed with HMAC-SHA256)',
   })
   @IsNotEmpty()
   @IsString()

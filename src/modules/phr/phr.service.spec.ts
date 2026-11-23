@@ -35,7 +35,8 @@ describe('PhrService', () => {
       findPatientById: jest.fn(),
       updatePatient: jest.fn(),
       createPatientIdentifier: jest.fn(),
-      findPatientIdentifiers: jest.fn(),
+      updatePatientIdentifier: jest.fn(),
+      findPatientIdentifiers: jest.fn().mockResolvedValue([]),
       createEncounter: jest.fn(),
       findEncounters: jest.fn(),
       findEncounterById: jest.fn(),
@@ -72,6 +73,8 @@ describe('PhrService', () => {
         if (key === 'CLOUDFLARE_R2_ACCOUNT_ID') return 'test-account';
         if (key === 'CLOUDFLARE_R2_ACCESS_KEY_ID') return 'test-access-key';
         if (key === 'CLOUDFLARE_R2_SECRET_ACCESS_KEY') return 'test-secret';
+        if (key === 'app.security.cnicEncryptionKey') return '12345678901234567890123456789012';
+        if (key === 'app.security.cnicHmacSecret') return 'test_cnic_secret_32_characters_long!';
         return null;
       }),
     } as any;
@@ -146,7 +149,7 @@ describe('PhrService', () => {
       );
     });
 
-    it('should hash CNIC when creating a cnic_hash identifier', async () => {
+    it('should encrypt CNIC and store lookup hash when creating a cnic identifier', async () => {
       const dto = {
         system: 'https://nadra.gov.pk/cnic',
         value: '42201-1234567-1',
@@ -156,7 +159,7 @@ describe('PhrService', () => {
         id: 'id-1',
         system: dto.system,
         value: 'mock-hash',
-        idType: IdentifierType.cnic_hash,
+        idType: IdentifierType.cnic,
       } as any);
 
       await service.addIdentifier(mockUser, dto);
@@ -164,11 +167,37 @@ describe('PhrService', () => {
       expect(phrRepository.createPatientIdentifier).toHaveBeenCalledWith(
         expect.objectContaining({
           patientId: 'patient-uuid-1',
-          idType: IdentifierType.cnic_hash,
-          value: expect.any(String),
+          idType: IdentifierType.cnic,
+          value: expect.stringMatching(/^v1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/),
+          lookupHash: expect.any(String),
         }),
         expect.anything(),
       );
+    });
+
+    it('should mask CNIC when listing identifiers', async () => {
+      const { encryptCnic } = await import('../../common/utils/cnic-crypto.util');
+      const validEncrypted = encryptCnic('4220112345671', '12345678901234567890123456789012');
+
+      phrRepository.findPatientIdentifiers.mockResolvedValue([
+        {
+          id: 'id-1',
+          idType: IdentifierType.cnic,
+          system: 'PK-CNIC',
+          value: validEncrypted,
+        },
+        {
+          id: 'id-legacy',
+          idType: IdentifierType.cnic_hash,
+          system: 'PK-CNIC',
+          value: '7276553b16bed447ada19d2d357b7b72a87524ec2e72d57bb387f8d80df77b06',
+        },
+      ] as any);
+
+      const list = await service.listIdentifiers(mockUser);
+      expect(list[0].value).toBe('42201-*******-1');
+      expect((list[0] as any).maskedValue).toBe('42201-*******-1');
+      expect(list[1].value).toBe('[Legacy Hash - Re-verification Required]');
     });
   });
 

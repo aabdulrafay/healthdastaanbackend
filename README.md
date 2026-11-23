@@ -93,7 +93,7 @@ All database interactions, API endpoints, and client communications must strictl
 
 1. **Universal Zero-Client-Trust (ADR-023)**: The client application is treated as untrusted. Client-supplied IDs, roles, or claims in payloads are ignored in favor of cryptographically verified server-side session principals extracted from JWTs or database records.
 2. **Cryptographic Refresh Token Rotation & Token Family Revocation (ADR-024)**: Refresh tokens are single-use cryptographically random hashes stored with lineage tracking. Token reuse triggers immediate invalidation of the entire token family.
-3. **Protected Health Information (PHI) Zero-Leakage (ADR-025)**: CNIC numbers, passwords, OTPs, and access tokens are strictly masked in logs and observability pipelines. CNIC numbers are stored strictly as keyed HMAC-SHA256 digests.
+3. **Protected Health Information (PHI) Zero-Leakage (ADR-025)**: CNIC numbers, passwords, OTPs, and access tokens are strictly masked in logs and observability pipelines. CNIC numbers are reversibly encrypted with authenticated AES-256-GCM (with unique 12-byte nonces), while a separate keyed HMAC-SHA256 fingerprint is used for duplicate detection.
 4. **Anti-Enumeration & Constant-Time Security Operations (ADR-026)**: Authentication and account recovery endpoints return uniform generic responses and run constant-time dummy bcrypt hashing to thwart timing attacks and user enumeration.
 5. **Direct-to-Storage Presigned Uploads & Magic Byte Interceptors (ADR-027)**: File uploads require magic byte file signature validation (checking true file headers for PDF/JPEG/PNG) and strict rejection of active content (e.g., SVG, HTML) to prevent stored XSS.
 6. **Lifelong Clinical Data Retention & Immutability (ADR-028)**: Clinical records (observations, conditions, allergies, documents) follow HL7 FHIR R4 immutability and are never permanently deleted from database storage. Corrections utilize `isActive: false` or `status: superseded` with complete audit trails.
@@ -175,6 +175,7 @@ curl http://localhost:3000/v1/health
 | `JWT_ACCESS_EXPIRATION`| Lifespan of access token | `15m` |
 | `JWT_REFRESH_SECRET` | Signing secret for refresh tokens (min 32 chars) | `dev_jwt_refresh_secret_min_32_chars` |
 | `JWT_REFRESH_EXPIRATION`| Lifespan of refresh token | `7d` |
+| `CNIC_ENCRYPTION_KEY` | 32-byte key for AES-256-GCM authenticated reversible CNIC encryption | `dev_cnic_encryption_key_32_bytes_long!!` |
 | `CNIC_HMAC_SECRET` | Key for computing keyed HMAC hashes of CNIC values (min 32 chars) | `dev_cnic_hmac_secret_min_32_chars` |
 | `CORS_ALLOWED_ORIGINS`| Permitted client origins | `http://localhost:3000` |
 | `THROTTLE_TTL` | Rate limiting sliding window in seconds | `60` |

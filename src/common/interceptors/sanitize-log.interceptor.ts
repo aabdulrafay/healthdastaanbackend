@@ -86,6 +86,9 @@ export class SanitizeLogInterceptor implements NestInterceptor {
     // Mask Pakistani CNIC: 42101-1234567-1 -> 42101-*******-1
     str = str.replace(/\b(\d{5})-(\d{7})-(\d)\b/g, '$1-*******-$3');
 
+    // Mask Pakistani CNIC without hyphens: 4210112345671 -> 42101-*******-1
+    str = str.replace(/\b(\d{5})(\d{7})(\d)\b/g, '$1-*******-$3');
+
     // Mask Phone Number: +923001234567 -> +92300*****67 or 03001234567 -> 0300*****67
     str = str.replace(/\b(\+?92\d{3}|03\d{2})\d{5}(\d{2})\b/g, '$1*****$2');
 

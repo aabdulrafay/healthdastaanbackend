@@ -15,7 +15,9 @@ export interface InternalPatientInput {
   identifiers?: Array<{
     idType: IdentifierType | string;
     system?: string | null;
+    value?: string | null;
     valueHmac?: string | null;
+    lookupHash?: string | null;
   }> | null;
   createdByOrganizationId?: string | null;
 }
@@ -37,11 +39,17 @@ export class PatientMapper {
     // Map National Identifiers (CNIC, MRN)
     if (patient.identifiers && patient.identifiers.length > 0) {
       for (const id of patient.identifiers) {
-        if (id.idType === IdentifierType.cnic_hash || id.idType === 'cnic_hash') {
+        const isCnic =
+          id.idType === IdentifierType.cnic ||
+          id.idType === IdentifierType.cnic_hash ||
+          id.idType === 'cnic' ||
+          id.idType === 'cnic_hash';
+
+        if (isCnic) {
           identifiers.push({
             use: 'official',
             system: PatientMapper.CNIC_SYSTEM,
-            value: id.valueHmac || undefined,
+            value: id.lookupHash || id.valueHmac || undefined,
             type: {
               coding: [
                 {

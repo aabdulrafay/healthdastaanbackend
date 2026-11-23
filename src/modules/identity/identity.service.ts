@@ -154,8 +154,22 @@ export class IdentityService {
    *  -50  conflicting CNIC hashes (both possess CNICs but zero match)
    */
   scorePatientPair(
-    a: { id: string; givenName: string; familyName: string; dob: Date | null; gender: string; identifiers: { idType: string; value: string }[] },
-    b: { id: string; givenName: string; familyName: string; dob: Date | null; gender: string; identifiers: { idType: string; value: string }[] },
+    a: {
+      id: string;
+      givenName: string;
+      familyName: string;
+      dob: Date | null;
+      gender: string;
+      identifiers: { idType: string; value: string; lookupHash?: string | null }[];
+    },
+    b: {
+      id: string;
+      givenName: string;
+      familyName: string;
+      dob: Date | null;
+      gender: string;
+      identifiers: { idType: string; value: string; lookupHash?: string | null }[];
+    },
   ): DuplicatePairResult {
     const signals: MatchSignal[] = [];
     let rawScore = 0;
@@ -931,30 +945,45 @@ export class IdentityService {
   }
 
   /**
-   * Normalizes identifier values (trims, handles Pakistani phone format)
+   * Normalizes identifier values (trims, handles Pakistani phone format, and extracts CNIC lookup hashes)
    */
-  private normalizeIdentifierValue(idType: string, value: string): string {
-    const trimmed = value.trim();
-    if (!trimmed) return '';
+  private normalizeIdentifierValue(
+    idType: string,
+    value: string,
+    lookupHash?: string | null,
+  ): { keyType: string; normalizedValue: string } | null {
+    const trimmed = (value || '').trim();
     if (idType === 'phone') {
-      return this.normalizePhone(trimmed);
+      const norm = this.normalizePhone(trimmed);
+      return norm ? { keyType: 'phone', normalizedValue: norm } : null;
     }
-    if (idType === 'cnic_hash') {
-      return trimmed.replace(/-/g, '').toLowerCase();
+    if (idType === 'cnic' || idType === 'cnic_hash') {
+      const token = (lookupHash || trimmed).trim();
+      if (!token || token.startsWith('v1:')) {
+        return null;
+      }
+      return {
+        keyType: 'cnic_hash',
+        normalizedValue: token.replace(/-/g, '').toLowerCase(),
+      };
     }
-    return trimmed.toLowerCase();
+    return trimmed ? { keyType: idType, normalizedValue: trimmed.toLowerCase() } : null;
   }
 
   /** Build a Map<idType, Set<value>> for O(1) intersection checks */
   private buildIdentifierMap(
-    identifiers: { idType: string; value: string }[],
+    identifiers: { idType: string; value: string; lookupHash?: string | null }[],
   ): Map<string, Set<string>> {
     const map = new Map<string, Set<string>>();
     for (const ident of identifiers) {
-      const normalized = this.normalizeIdentifierValue(ident.idType, ident.value);
-      if (!normalized) continue;
-      if (!map.has(ident.idType)) map.set(ident.idType, new Set());
-      map.get(ident.idType)!.add(normalized);
+      const normalized = this.normalizeIdentifierValue(
+        ident.idType,
+        ident.value,
+        ident.lookupHash,
+      );
+      if (!normalized || !normalized.normalizedValue) continue;
+      if (!map.has(normalized.keyType)) map.set(normalized.keyType, new Set());
+      map.get(normalized.keyType)!.add(normalized.normalizedValue);
     }
     return map;
   }

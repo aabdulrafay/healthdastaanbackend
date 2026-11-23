@@ -269,7 +269,7 @@ The following 19 tables do **not** have Row-Level Security enabled. They are acc
    - ICD-10: Clinical conditions and diagnoses.
    - UCUM: Units of measure.
 5. **Clinical Provenance**: Every clinical record includes `fhirId String?` (external system ID) and `sourceSystem String?`.
-6. **Data Privacy**: CNIC is **never** stored in plain text. Only an HMAC-SHA256 hash is placed into `patient_identifiers.value`.
+6. **Data Privacy**: CNIC is **never** stored in plain text. Primary storage utilizes authenticated AES-256-GCM reversible encryption (`patient_identifiers.value`), with a separate deterministic HMAC-SHA256 fingerprint (`patient_identifiers.lookup_hash`) for indexed lookups and MPI deduplication.
 7. **Foreign Key Deletion**: Default `onDelete: Restrict`. `Cascade` is permitted only on token tables (`refresh_tokens`, `verification_codes`, `device_tokens`), `goals` (under `care_plans`), `patient_embeddings` (under `consents`), and `extraction_queue`.
 
 ---

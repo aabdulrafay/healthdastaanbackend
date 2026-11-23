@@ -364,7 +364,7 @@ This document tracks all foundational architecture, security, and engineering de
 - **Decision**:
   1. **Global Master Patient Identity**: Each patient possesses exactly one master `Patient` record in HealthDastaan (`patients.id`), independent of any individual hospital or clinic.
   2. **Federated Multi-Tenant Identifiers**: Hospital-specific MRNs, national identity numbers, and foreign passports are stored in `patient_identifiers` with source `organizationId` and `idType` (`cnic_hash`, `passport`, `hospital_mrn`, `phone`, `fhir_id`).
-  3. **HMAC-SHA256 National Identity Pepper**: Pakistani CNIC credentials (13 digits) are deterministically hashed using HMAC-SHA256 with an environment-configured secret pepper. This allows exact-match cross-institutional deduplication and linking without storing raw unencrypted national IDs in the database.
+  3. **Reversible AES-256-GCM Encryption with HMAC-SHA256 Lookup Index**: Pakistani CNIC credentials (13 digits) are primary-stored using authenticated AES-256-GCM encryption with a unique 12-byte nonce per record, supporting authorized decryption. A separate deterministic HMAC-SHA256 lookup hash (`lookup_hash`) is indexed for fast cross-institutional deduplication and MPI duplicate detection without storing raw unencrypted national IDs in plaintext.
   4. **FHIR R4 Schema Alignment**: Clinical models map directly to standard FHIR R4 resource definitions (`Observation`, `Condition`, `MedicationRequest`, `Encounter`, `DocumentReference`, `AllergyIntolerance`) with standard coding systems (LOINC, SNOMED-CT, RxNorm, ICD-10).
 - **Consequences**: Enables seamless cross-hospital clinical aggregation into a single longitudinal timeline while preventing duplicate identities and maintaining rigorous privacy standards.
 
@@ -790,7 +790,7 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-BE-003** | Auth Rate Limiting & Account Lockout | **P0** | `src/modules/auth/auth.controller.ts` | **Complete** | `auth.controller.spec.ts` & `auth.e2e-spec.ts` |
 | **ADR-BE-004** | Anti-Enumeration & Constant-Time Auth | **P0** | `src/modules/auth/auth.service.ts`, `GlobalExceptionFilter` | **Complete** | `global-exception.filter.spec.ts` & `auth.service.spec.ts` |
 | **ADR-BE-005** | BOLA / IDOR Scoped Authorization | **P1** | `src/modules/phr/`, `src/common/guards/` | **Complete** | Domain controller specs |
-| **ADR-BE-006** | CNIC HMAC & Password Hashing | **P1** | `src/modules/auth/` | **Complete** | `auth.service.spec.ts` |
+| **ADR-BE-006** | CNIC Reversible AES-256-GCM Encryption & HMAC Indexing | **P1** | `src/modules/auth/`, `src/common/utils/cnic-crypto.util.ts` | **Complete** | `cnic-crypto.util.spec.ts` & `auth.service.spec.ts` |
 | **ADR-BE-007** | Clinical File Upload & Magic Byte Sniffing | **P1** | `src/common/validators/file-upload.validator.ts`, `upload.interceptor.ts` | **Complete** | `file-upload.validator.spec.ts` |
 | **ADR-BE-008** | Outbound SSRF Defense | **P2** | `src/common/services/ssrf-filter.service.ts` | **Complete** | `ssrf-filter.service.spec.ts` |
 | **ADR-BE-009** | SQL Injection Prevention & RLS | **P1** | `prisma/migrations/`, `src/database/` | **Complete** | `database-rls.e2e-spec.ts` |

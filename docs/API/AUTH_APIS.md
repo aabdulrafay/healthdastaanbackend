@@ -84,7 +84,7 @@ Content-Type: application/json
 | `password` | String | **Yes** | Minimum 8 characters. Hashed with bcrypt (12 rounds). |
 | `dateOfBirth` / `dob` | String | Optional | Date of birth in `YYYY-MM-DD` format. |
 | `gender` | String | Optional | Enum: `male`, `female`, `other`, `unknown` (default `unknown`). |
-| `nationalId` / `cnic` | String | Optional | If `nationality_code === "PK"`, validated as `/^\d{5}-?\d{7}-?\d{1}$/` and stored as HMAC-SHA256 with `system: "PK-CNIC"`. For other nationalities, stored with `system: "PASSPORT"`. |
+| `nationalId` / `cnic` | String | Optional | If `nationality_code === "PK"`, validated as `/^\d{5}-?\d{7}-?\d{1}$/` and stored as an AES-256-GCM encrypted payload (`v1:nonce:tag:ciphertext`) with `system: "PK-CNIC"` and indexed via deterministic HMAC-SHA256 (`lookup_hash`). For other nationalities, stored with `system: "PASSPORT"`. |
 | `acceptedTerms` | Boolean | Optional | Terms & conditions acceptance flag. |
 
 #### Successful Response (`201 Created`)

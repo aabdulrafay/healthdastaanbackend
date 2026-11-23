@@ -35,7 +35,7 @@ Comprehensive developer reference for all Personal Health Record (PHR) APIs in t
 |---|---|---|---|---|
 | 1 | `GET` | `/v1/phr/me` | ✅ Bearer | Retrieve authenticated patient's profile & identifiers |
 | 2 | `PATCH` | `/v1/phr/me` | ✅ Bearer | Update patient demographics (gender, bloodType, etc.) |
-| 3 | `POST` | `/v1/phr/me/identifiers` | ✅ Bearer | Register national identity credential (CNIC HMAC hashing) |
+| 3 | `POST` | `/v1/phr/me/identifiers` | ✅ Bearer | Register national identity credential (CNIC AES-256-GCM encryption & HMAC indexing) |
 | 4 | `GET` | `/v1/phr/me/identifiers` | ✅ Bearer | List all patient identifiers |
 | 5 | `POST` | `/v1/phr/encounters` | ✅ Bearer | Record new clinical encounter / visit |
 | 6 | `GET` | `/v1/phr/encounters` | ✅ Bearer | List clinical encounters (paginated & filtered) |
@@ -95,9 +95,10 @@ Retrieves the demographic profile and national identifiers of the authenticated 
     "identifiers": [
       {
         "id": "i0000000-0000-4000-8000-000000000001",
-        "idType": "cnic_hash",
-        "system": "https://nadra.gov.pk/cnic",
-        "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        "idType": "cnic",
+        "system": "PK-CNIC",
+        "value": "42101-*******-1",
+        "maskedValue": "42101-*******-1"
       }
     ]
   },
@@ -120,19 +121,19 @@ Updates editable demographic fields.
 - **Response `200 OK`**: Returns updated patient record.
 
 #### `POST /v1/phr/me/identifiers`
-Registers an identity credential. If `idType` is `cnic_hash`, raw 13-digit CNIC is automatically hashed using HMAC-SHA256 with the server-side secret pepper before storage.
+Registers an identity credential. If `idType` is `cnic` (or legacy `cnic_hash`), raw 13-digit CNIC is encrypted using AES-256-GCM with a unique 12-byte nonce, and indexed using deterministic HMAC-SHA256 for duplicate detection. Returned values in profile and listings are automatically masked.
 
 - **Method**: `POST`
 - **Path**: `/v1/phr/me/identifiers`
 - **Request Body**:
 ```json
 {
-  "idType": "cnic_hash",
-  "system": "https://nadra.gov.pk/cnic",
+  "idType": "cnic",
+  "system": "PK-CNIC",
   "value": "42201-1234567-1"
 }
 ```
-- **Response `201 Created`**: Returns created identifier record with irreversible hash.
+- **Response `201 Created`**: Returns created identifier record with masked value.
 
 #### `GET /v1/phr/me/identifiers`
 Lists all identifiers registered to the current patient profile.

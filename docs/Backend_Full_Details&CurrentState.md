@@ -225,7 +225,7 @@ The Authentication module (`src/modules/auth/`) is complete, hardened, and verif
 
 - **Central Identity**: `users` table holds login credentials, email, phone, and nationality code.
 - **Dynamic Role Derivation**: Evaluates presence of associated `patients` and `practitioners` records (`["patient"]`, `["practitioner"]`, or `["patient", "practitioner"]`).
-- **National Identity Hashing**: Pakistani CNICs are normalized and hashed using keyed HMAC-SHA256 (`CNIC_HMAC_SECRET`). Plaintext CNICs are never persisted in the database.
+- **National Identity Storage**: Pakistani CNICs are normalized and primary-stored via authenticated AES-256-GCM reversible encryption (`v1:nonce:tag:ciphertext`), indexed by a deterministic HMAC-SHA256 lookup hash (`lookup_hash`) for duplicate detection. Plaintext CNICs are never persisted in the database, and values returned in APIs are masked.
 - **Phone Normalization**: Numbers are normalized to E.164 (e.g. `+923001234567`) and saved in `patient_identifiers`.
 - **Token Family Rotation**: 15-minute access tokens and 7-day refresh tokens with cryptographic SHA-256 storage and immediate family-wide revocation upon reuse detection.
 

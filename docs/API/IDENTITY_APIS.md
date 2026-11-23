@@ -33,11 +33,11 @@ The duplicate detection engine uses a deterministic additive scoring model with 
 
 | Signal | Score | Description |
 |---|---|---|
-| Matching `cnic_hash` identifier | **+50** | Identical SHA-256 hash of national CNIC |
+| Matching CNIC lookup fingerprint (`lookup_hash`) | **+50** | Identical HMAC-SHA256 lookup hash of national CNIC |
 | Matching `passport` identifier | **+30** | Identical passport number |
 | Matching `phone` identifier | **+25** | Identical normalized Pakistani phone (`+923xxxxxxxxx`) |
 | Strong demographic match | **+25** | Normalized name match AND same DOB AND same non-unknown gender |
-| **Conflicting CNIC penalty** | **-50** | Both records possess CNIC hashes but have zero match (different individuals) |
+| **Conflicting CNIC penalty** | **-50** | Both records possess registered CNIC fingerprints that do not match |
 | **Maximum score (capped)** | **100** | Minimum score capped at 0 |
 
 A candidate pair must score **≥ 50** to create a review task. Pairs that have already been reviewed (`confirmed_different` or `confirmed_same`) or already have an open task are automatically skipped during rescanning, unless either patient's record was modified with new identity evidence after the review was resolved (`patient.updatedAt > previousReview.resolvedAt`).
