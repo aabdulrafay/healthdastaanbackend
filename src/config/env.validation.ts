@@ -23,6 +23,19 @@ export const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters'),
   JWT_REFRESH_EXPIRATION: z.string().default('7d'),
   CNIC_HMAC_SECRET: z.string().min(16, 'CNIC_HMAC_SECRET must be at least 16 characters'),
+  CNIC_ENCRYPTION_KEY: z
+    .string()
+    .refine(
+      (val) => {
+        const isHex64 = val.length === 64 && /^[0-9a-fA-F]+$/.test(val);
+        const is32Bytes = Buffer.byteLength(val, 'utf8') === 32;
+        return isHex64 || is32Bytes;
+      },
+      {
+        message:
+          'CNIC_ENCRYPTION_KEY must be exactly 32 bytes (either a 32-character UTF-8 string or a 64-character hex string)',
+      },
+    ),
 
   // CORS & Throttler
   CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
@@ -68,6 +81,9 @@ export const envSchema = z.object({
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),
+}).refine((data) => data.CNIC_ENCRYPTION_KEY !== data.CNIC_HMAC_SECRET, {
+  message: 'CNIC_ENCRYPTION_KEY and CNIC_HMAC_SECRET must not reuse the same key',
+  path: ['CNIC_ENCRYPTION_KEY'],
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

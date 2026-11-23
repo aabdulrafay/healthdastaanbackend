@@ -21,6 +21,7 @@ export default registerAs('app', () => ({
   },
   security: {
     cnicHmacSecret: process.env.CNIC_HMAC_SECRET,
+    cnicEncryptionKey: process.env.CNIC_ENCRYPTION_KEY,
     corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:3000')
       .split(',')
       .map((o) => o.trim()),

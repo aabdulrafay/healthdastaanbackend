@@ -8,6 +8,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import { IdentifierType } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
 import { OtpPurpose, PractitionerCategoryDto } from './dto';
@@ -86,6 +87,8 @@ describe('AuthService', () => {
       createUser: jest.fn(),
       createPatient: jest.fn(),
       createPatientIdentifier: jest.fn(),
+      findPatientIdentifierByLookupHash: jest.fn().mockResolvedValue(null),
+      findPatientCnicIdentifier: jest.fn().mockResolvedValue(null),
       createPractitioner: jest.fn(),
       updateUser: jest.fn(),
       incrementFailedLogin: jest.fn(),
@@ -114,6 +117,7 @@ describe('AuthService', () => {
         if (key === 'app.jwt.accessSecret') return 'test_jwt_secret_32_characters_long!';
         if (key === 'app.jwt.accessExpiration') return '15m';
         if (key === 'app.security.cnicHmacSecret') return 'test_cnic_secret_32_characters_long!';
+        if (key === 'app.security.cnicEncryptionKey') return '12345678901234567890123456789012';
         return defaultValue;
       }) as any,
     };
@@ -244,7 +248,64 @@ describe('AuthService', () => {
         expect.anything(),
       );
       expect(repository.createPatientIdentifier).toHaveBeenCalledTimes(2); // CNIC + Phone
+      expect(repository.createPatientIdentifier).toHaveBeenCalledWith(
+        expect.objectContaining({
+          idType: IdentifierType.cnic,
+          system: 'PK-CNIC',
+          value: expect.stringMatching(/^v1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/),
+          lookupHash: expect.any(String),
+        }),
+        expect.anything(),
+      );
       expect(repository.createVerificationCode).toHaveBeenCalled();
+    });
+
+    it('should throw ConflictException if duplicate CNIC is already registered', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.findPatientIdentifierByLookupHash.mockResolvedValueOnce({
+        id: 'existing-ident-id',
+        patientId: 'other-patient-id',
+      } as any);
+
+      await expect(
+        service.registerPatient({
+          email: 'duplicate_cnic@example.com',
+          password: 'Password123!',
+          nationality_code: 'PK',
+          fullName: 'Duplicate User',
+          cnic: '42101-1234567-1',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('should securely decrypt patient CNIC when requested and authorized', async () => {
+      const plainCnic = '4210112345671';
+      const encKey = '12345678901234567890123456789012';
+      const { encryptCnic } = await import('../../common/utils/cnic-crypto.util');
+      const validEncrypted = encryptCnic(plainCnic, encKey);
+
+      repository.findPatientCnicIdentifier.mockResolvedValueOnce({
+        id: 'ident-id',
+        patientId: 'patient-uuid',
+        idType: IdentifierType.cnic,
+        system: 'PK-CNIC',
+        value: validEncrypted,
+      } as any);
+
+      const decrypted = await service.decryptPatientCnic('patient-uuid');
+      expect(decrypted).toBe(plainCnic);
+
+      // Legacy records cannot be decrypted and return null safely
+      repository.findPatientCnicIdentifier.mockResolvedValueOnce({
+        id: 'ident-legacy',
+        patientId: 'patient-legacy',
+        idType: IdentifierType.cnic_hash,
+        system: 'PK-CNIC',
+        value: '7276553b16bed447ada19d2d357b7b72a87524ec2e72d57bb387f8d80df77b06',
+      } as any);
+
+      const legacyResult = await service.decryptPatientCnic('patient-legacy');
+      expect(legacyResult).toBeNull();
     });
 
     it('should successfully register foreign national with PASSPORT identifier', async () => {

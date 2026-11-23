@@ -84,6 +84,20 @@ export class PhrRepository {
     return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : op(this.prisma);
   }
 
+  async updatePatientIdentifier(
+    id: string,
+    data: Prisma.PatientIdentifierUncheckedUpdateInput,
+    ctx?: DbContext,
+  ) {
+    const op = (tx: Prisma.TransactionClient | PrismaService) =>
+      tx.patientIdentifier.update({
+        where: { id },
+        data,
+      });
+
+    return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : op(this.prisma);
+  }
+
   async findPatientIdentifiers(patientId: string) {
     return this.prisma.patientIdentifier.findMany({
       where: { patientId },
@@ -95,6 +109,14 @@ export class PhrRepository {
             name: true,
           },
         },
+      },
+    });
+  }
+
+  async findPatientIdentifierByLookupHash(lookupHash: string) {
+    return this.prisma.patientIdentifier.findFirst({
+      where: {
+        OR: [{ lookupHash }, { value: lookupHash }],
       },
     });
   }

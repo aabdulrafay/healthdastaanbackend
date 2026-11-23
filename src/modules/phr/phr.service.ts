@@ -13,7 +13,19 @@ import { DbContext } from 'src/database/db-context';
 import { FileUploadValidator } from 'src/common/validators/file-upload.validator';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import * as crypto from 'crypto';
-import { ConsentDataType, ConsentGranteeType, ConsentPurpose } from '@prisma/client';
+import {
+  ConsentDataType,
+  ConsentGranteeType,
+  ConsentPurpose,
+  IdentifierType,
+} from '@prisma/client';
+import {
+  encryptCnic,
+  decryptCnic,
+  hashCnicHmac,
+  isEncryptedCnic,
+  maskCnic,
+} from 'src/common/utils/cnic-crypto.util';
 import { ConsentService } from '../consent/consent.service';
 import { ConsentRepository } from '../consent/consent.repository';
 import {
@@ -193,6 +205,11 @@ export class PhrService {
     if (!patient) {
       throw new NotFoundException('Patient record not found');
     }
+    if (patient.identifiers && Array.isArray(patient.identifiers)) {
+      patient.identifiers = patient.identifiers.map((ident: any) =>
+        this.maskIdentifierIfCnic(ident),
+      );
+    }
     return patient;
   }
 
@@ -219,23 +236,63 @@ export class PhrService {
     const { patientId, ctx } = await this.resolvePatientContext(user);
 
     let finalValue = dto.value.trim();
-    if (dto.idType === 'cnic_hash') {
-      // If client sent raw CNIC (13 digits or hyphenated), compute HMAC-SHA256 with secret pepper
+    let lookupHash: string | null = null;
+    const idTypeStr = String(dto.idType || '');
+    const isCnic =
+      idTypeStr === 'cnic' ||
+      idTypeStr === 'cnic_hash' ||
+      dto.system === 'PK-CNIC';
+
+    if (isCnic) {
       const digitsOnly = finalValue.replace(/\D/g, '');
       if (digitsOnly.length === 13) {
+        const encKey =
+          this.configService.get<string>('app.security.cnicEncryptionKey') ||
+          process.env.CNIC_ENCRYPTION_KEY ||
+          'dev_cnic_encryption_key_32_bytes_long!!';
         const cnicSecret =
           this.configService.get<string>('app.security.cnicHmacSecret') ||
+          process.env.CNIC_HMAC_SECRET ||
           'dev_cnic_hmac_secret_key_minimum_32_characters_long';
-        finalValue = crypto.createHmac('sha256', cnicSecret).update(digitsOnly).digest('hex');
+
+        finalValue = encryptCnic(digitsOnly, encKey);
+        lookupHash = hashCnicHmac(digitsOnly, cnicSecret);
+
+        // Safe migration / re-verification for existing records:
+        // Check if patient already has a legacy hash record
+        const existingIdentifiers = await this.phrRepository.findPatientIdentifiers(patientId);
+        const legacyRecord = existingIdentifiers.find(
+          (id) =>
+            (String(id.idType) === 'cnic_hash' || String(id.idType) === 'cnic') &&
+            !isEncryptedCnic(id.value),
+        );
+
+        if (legacyRecord) {
+          // If the provided CNIC's HMAC matches the legacy hash, upgrade it in-place!
+          if (legacyRecord.value === lookupHash || legacyRecord.lookupHash === lookupHash) {
+            return this.phrRepository.updatePatientIdentifier(
+              legacyRecord.id,
+              {
+                value: finalValue,
+                lookupHash,
+                idType: IdentifierType.cnic,
+                verifiedStatus: 'verified',
+                verifiedAt: new Date(),
+              },
+              ctx,
+            );
+          }
+        }
       }
     }
 
     return this.phrRepository.createPatientIdentifier(
       {
         patientId,
-        idType: dto.idType,
+        idType: isCnic ? IdentifierType.cnic : dto.idType,
         system: dto.system.trim(),
         value: finalValue,
+        lookupHash,
         organizationId: dto.organizationId || null,
       },
       ctx,
@@ -244,7 +301,50 @@ export class PhrService {
 
   async listIdentifiers(user: AuthenticatedUser) {
     const { patientId } = await this.resolvePatientContext(user);
-    return this.phrRepository.findPatientIdentifiers(patientId);
+    const identifiers = await this.phrRepository.findPatientIdentifiers(patientId);
+    return identifiers.map((ident) => this.maskIdentifierIfCnic(ident));
+  }
+
+  private maskIdentifierIfCnic<
+    T extends { idType?: string; system?: string; value: string; maskedValue?: string },
+  >(ident: T): T {
+    const idTypeStr = String(ident.idType || '');
+    const isCnic =
+      idTypeStr === 'cnic' ||
+      idTypeStr === 'cnic_hash' ||
+      ident.system === 'PK-CNIC';
+
+    if (!isCnic) {
+      return ident;
+    }
+
+    if (isEncryptedCnic(ident.value)) {
+      try {
+        const encKey =
+          this.configService.get<string>('app.security.cnicEncryptionKey') ||
+          process.env.CNIC_ENCRYPTION_KEY ||
+          'dev_cnic_encryption_key_32_bytes_long!!';
+        const decrypted = decryptCnic(ident.value, encKey);
+        return {
+          ...ident,
+          value: maskCnic(decrypted),
+          maskedValue: maskCnic(decrypted),
+        };
+      } catch {
+        return {
+          ...ident,
+          value: '[Encrypted CNIC - Decryption Error]',
+          maskedValue: '[Encrypted CNIC - Decryption Error]',
+        };
+      }
+    }
+
+    // Legacy un-decryptable hash record
+    return {
+      ...ident,
+      value: '[Legacy Hash - Re-verification Required]',
+      maskedValue: '[Legacy Hash - Re-verification Required]',
+    };
   }
 
   // ============================================================================

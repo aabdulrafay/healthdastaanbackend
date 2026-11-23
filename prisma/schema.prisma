@@ -69,6 +69,7 @@ enum Gender {
 
 enum IdentifierType {
   cnic_hash
+  cnic
   passport
   phone
   hospital_mrn
@@ -548,6 +549,7 @@ model PatientIdentifier {
   idType         IdentifierType @map("id_type")
   system         String         @map("system")
   value          String         @map("value")
+  lookupHash     String?        @map("lookup_hash")
   verifiedStatus VerifiedStatus @default(unverified) @map("verified_status")
   verifiedAt     DateTime?      @map("verified_at") @db.Timestamptz(6)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -559,6 +561,7 @@ model PatientIdentifier {
 
   @@unique([patientId, idType, system, value])
   @@index([idType, value])
+  @@index([lookupHash])
   @@index([patientId])
   @@index([organizationId])
   @@map("patient_identifiers")

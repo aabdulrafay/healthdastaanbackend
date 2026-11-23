@@ -15,6 +15,14 @@ import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { MailService } from '../mail/mail.service';
 import {
+  encryptCnic,
+  decryptCnic,
+  hashCnicHmac,
+  isEncryptedCnic,
+  maskCnic,
+  formatCnic,
+} from '../../common/utils/cnic-crypto.util';
+import {
   VerificationChannel,
   VerificationPurpose,
   DevicePlatform,
@@ -75,6 +83,22 @@ export class AuthService {
       }
     }
 
+    const isPk = nationalityCode === 'PK';
+    let cnicLookupHash: string | null = null;
+    let encryptedCnic: string | null = null;
+    if (nationalId && isPk) {
+      const encKey = this.getCnicEncryptionKey();
+      const hmacSecret = this.getCnicHmacSecret();
+      cnicLookupHash = hashCnicHmac(nationalId, hmacSecret);
+      encryptedCnic = encryptCnic(nationalId, encKey);
+
+      const existingCnic =
+        await this.authRepository.findPatientIdentifierByLookupHash(cnicLookupHash);
+      if (existingCnic) {
+        throw new ConflictException('A patient with this CNIC is already registered');
+      }
+    }
+
     const normalizedPhone = dto.phone ? this.normalizePhone(dto.phone, nationalityCode) : null;
     const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
     const names = this.parseNames(dto);
@@ -126,15 +150,15 @@ export class AuthService {
         );
 
         if (nationalId) {
-          const hashedId = this.hashNationalId(nationalId);
-          const isPk = nationalityCode === 'PK';
+          const storedValue = isPk ? encryptedCnic! : nationalId.trim();
           await this.authRepository.createPatientIdentifier(
             {
               patientId: patient.id,
               organizationId: systemOrgId,
-              idType: isPk ? IdentifierType.cnic_hash : IdentifierType.passport,
+              idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
               system: isPk ? 'PK-CNIC' : 'PASSPORT',
-              value: hashedId,
+              value: storedValue,
+              lookupHash: isPk ? cnicLookupHash : null,
               verifiedStatus: 'unverified',
             },
             tx,
@@ -234,15 +258,15 @@ export class AuthService {
       );
 
       if (nationalId) {
-        const hashedId = this.hashNationalId(nationalId);
-        const isPk = nationalityCode === 'PK';
+        const storedValue = isPk ? encryptedCnic! : nationalId.trim();
         await this.authRepository.createPatientIdentifier(
           {
             patientId: patient.id,
             organizationId: systemOrgId,
-            idType: isPk ? IdentifierType.cnic_hash : IdentifierType.passport,
+            idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
             system: isPk ? 'PK-CNIC' : 'PASSPORT',
-            value: hashedId,
+            value: storedValue,
+            lookupHash: isPk ? cnicLookupHash : null,
             verifiedStatus: 'unverified',
           },
           tx,
@@ -1071,18 +1095,41 @@ export class AuthService {
     return '+' + digits;
   }
 
-  private hashNationalId(nationalId: string): string {
-    const secret =
-      this.configService.get<string>('app.security.cnicHmacSecret') ||
-      process.env.CNIC_HMAC_SECRET ||
-      'dev_cnic_hmac_secret_key_minimum_32_characters_long';
-
-    const normalized = nationalId.replace(/[\s-]/g, '').toUpperCase();
-    return crypto.createHmac('sha256', secret).update(normalized).digest('hex');
+  getCnicEncryptionKey(): string {
+    return (
+      this.configService.get<string>('app.security.cnicEncryptionKey') ||
+      process.env.CNIC_ENCRYPTION_KEY ||
+      'dev_cnic_encryption_key_32_bytes_long!!'
+    );
   }
 
-  private hashCnic(cnic: string): string {
+  getCnicHmacSecret(): string {
+    return (
+      this.configService.get<string>('app.security.cnicHmacSecret') ||
+      process.env.CNIC_HMAC_SECRET ||
+      'dev_cnic_hmac_secret_key_minimum_32_characters_long'
+    );
+  }
+
+  hashNationalId(nationalId: string): string {
+    const secret = this.getCnicHmacSecret();
+    return hashCnicHmac(nationalId, secret);
+  }
+
+  hashCnic(cnic: string): string {
     return this.hashNationalId(cnic);
+  }
+
+  async decryptPatientCnic(patientId: string): Promise<string | null> {
+    const identifier = await this.authRepository.findPatientCnicIdentifier(patientId);
+    if (!identifier) {
+      return null;
+    }
+    if (!isEncryptedCnic(identifier.value)) {
+      return null;
+    }
+    const key = this.getCnicEncryptionKey();
+    return decryptCnic(identifier.value, key);
   }
 
   private generateAccessToken(
