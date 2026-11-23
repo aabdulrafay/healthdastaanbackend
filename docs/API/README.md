@@ -1,8 +1,8 @@
 # HealthDastaan Backend — Master API Documentation Index
 
-> **Version**: 1.0.0  
-> **Base URL (Local Development)**: `http://localhost:3000/v1`  
-> **Interactive Swagger Documentation**: `http://localhost:3000/v1/docs` (disabled in production unless `ENABLE_SWAGGER=true`)  
+> **Version**: 1.0.0
+> **Base URL (Local Development)**: `http://localhost:3000/v1`
+> **Interactive Swagger Documentation**: `http://localhost:3000/v1/docs` (disabled in production unless `ENABLE_SWAGGER=true`)
 > **Standard**: HL7 FHIR Release 4, Multi-Tenant Modular Monolith, Row-Level Security (RLS)
 
 ---
