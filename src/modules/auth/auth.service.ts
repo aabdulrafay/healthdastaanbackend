@@ -125,7 +125,7 @@ export class AuthService {
       const isPasswordValid = await bcrypt.compare(dto.password, existingUser.passwordHash);
       if (!isPasswordValid) {
         throw new UnauthorizedException(
-          'Existing account password does not match. Please provide the correct password to link patient role.',
+          'Existing account password does not match.',
         );
       }
 
@@ -377,7 +377,7 @@ export class AuthService {
       const isPasswordValid = await bcrypt.compare(dto.password, existingUser.passwordHash);
       if (!isPasswordValid) {
         throw new UnauthorizedException(
-          'Existing account password does not match. Please provide the correct password to link practitioner role.',
+          'Existing account password does not match.',
         );
       }
 
