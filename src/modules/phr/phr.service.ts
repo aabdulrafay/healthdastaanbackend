@@ -4,9 +4,11 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PhrRepository } from './phr.repository';
+import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { DbContext } from 'src/database/db-context';
@@ -65,6 +67,7 @@ export class PhrService {
     private readonly configService: ConfigService,
     private readonly consentService: ConsentService,
     private readonly consentRepository: ConsentRepository,
+    @Optional() private readonly auditService?: AuditService,
   ) {
     const storage = this.configService.get('app.storage');
     this.bucketName = storage?.bucketName || 'healthdastaan-docs';
@@ -229,7 +232,15 @@ export class PhrService {
     if (dto.gender !== undefined) updateData.gender = dto.gender;
     if (dto.bloodType !== undefined) updateData.bloodType = dto.bloodType;
 
-    return this.phrRepository.updatePatient(patientId, updateData, ctx);
+    const updated = await this.phrRepository.updatePatient(patientId, updateData, ctx);
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_PROFILE_UPDATE',
+      resourceType: 'Patient',
+      resourceId: updated.id,
+    });
+    return updated;
   }
 
   async addIdentifier(user: AuthenticatedUser, dto: CreateIdentifierDto) {
@@ -270,7 +281,7 @@ export class PhrService {
         if (legacyRecord) {
           // If the provided CNIC's HMAC matches the legacy hash, upgrade it in-place!
           if (legacyRecord.value === lookupHash || legacyRecord.lookupHash === lookupHash) {
-            return this.phrRepository.updatePatientIdentifier(
+            const upgraded = await this.phrRepository.updatePatientIdentifier(
               legacyRecord.id,
               {
                 value: finalValue,
@@ -281,12 +292,20 @@ export class PhrService {
               },
               ctx,
             );
+            void this.auditService?.log({
+              actorUserId: user.id,
+              patientId,
+              actionCode: 'PHR_IDENTIFIER_UPGRADE',
+              resourceType: 'PatientIdentifier',
+              resourceId: upgraded.id,
+            });
+            return upgraded;
           }
         }
       }
     }
 
-    return this.phrRepository.createPatientIdentifier(
+    const created = await this.phrRepository.createPatientIdentifier(
       {
         patientId,
         idType: isCnic ? IdentifierType.cnic : dto.idType,
@@ -297,6 +316,16 @@ export class PhrService {
       },
       ctx,
     );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_IDENTIFIER_ADD',
+      resourceType: 'PatientIdentifier',
+      resourceId: created.id,
+    });
+
+    return created;
   }
 
   async listIdentifiers(user: AuthenticatedUser) {
@@ -438,7 +467,7 @@ export class PhrService {
       );
     }
 
-    return this.phrRepository.createObservation(
+    const obs = await this.phrRepository.createObservation(
       {
         patientId,
         organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
@@ -459,6 +488,17 @@ export class PhrService {
       },
       ctx,
     );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_OBSERVATION_CREATE',
+      resourceType: 'Observation',
+      resourceId: obs.id,
+      metadata: { category: dto.category, code: dto.code },
+    });
+
+    return obs;
   }
 
   async listObservations(user: AuthenticatedUser, query: QueryObservationsDto) {
@@ -495,7 +535,14 @@ export class PhrService {
     if (dto.isActive !== undefined) updateData.isActive = dto.isActive;
     if (dto.effectiveTime !== undefined) updateData.effectiveTime = new Date(dto.effectiveTime);
 
-    return this.phrRepository.updateObservation(id, updateData, ctx);
+    const updated = await this.phrRepository.updateObservation(id, updateData, ctx);
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'PHR_OBSERVATION_UPDATE',
+      resourceType: 'Observation',
+      resourceId: updated.id,
+    });
+    return updated;
   }
 
   // ============================================================================
@@ -505,7 +552,7 @@ export class PhrService {
   async createCondition(user: AuthenticatedUser, dto: CreateConditionDto) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
 
-    return this.phrRepository.createCondition(
+    const cond = await this.phrRepository.createCondition(
       {
         patientId,
         organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
@@ -520,6 +567,17 @@ export class PhrService {
       },
       ctx,
     );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_CONDITION_CREATE',
+      resourceType: 'Condition',
+      resourceId: cond.id,
+      metadata: { code: dto.code },
+    });
+
+    return cond;
   }
 
   async listConditions(user: AuthenticatedUser, query: QueryConditionsDto) {
@@ -553,7 +611,14 @@ export class PhrService {
     if (dto.onsetDate !== undefined) updateData.onsetDate = new Date(dto.onsetDate);
     if (dto.abatementDate !== undefined) updateData.abatementDate = new Date(dto.abatementDate);
 
-    return this.phrRepository.updateCondition(id, updateData, ctx);
+    const updated = await this.phrRepository.updateCondition(id, updateData, ctx);
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'PHR_CONDITION_UPDATE',
+      resourceType: 'Condition',
+      resourceId: updated.id,
+    });
+    return updated;
   }
 
   // ============================================================================
@@ -563,7 +628,7 @@ export class PhrService {
   async createMedicationRequest(user: AuthenticatedUser, dto: CreateMedicationRequestDto) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
 
-    return this.phrRepository.createMedicationRequest(
+    const med = await this.phrRepository.createMedicationRequest(
       {
         patientId,
         organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
@@ -578,6 +643,16 @@ export class PhrService {
       },
       ctx,
     );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_MEDICATION_REQUEST_CREATE',
+      resourceType: 'MedicationRequest',
+      resourceId: med.id,
+    });
+
+    return med;
   }
 
   async listMedicationRequests(user: AuthenticatedUser, query: QueryMedicationRequestsDto) {
@@ -611,7 +686,14 @@ export class PhrService {
     if (dto.status !== undefined) updateData.status = dto.status;
     if (dto.dosageText !== undefined) updateData.dosageText = dto.dosageText.trim();
 
-    return this.phrRepository.updateMedicationRequest(id, updateData, ctx);
+    const updated = await this.phrRepository.updateMedicationRequest(id, updateData, ctx);
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'PHR_MEDICATION_REQUEST_UPDATE',
+      resourceType: 'MedicationRequest',
+      resourceId: updated.id,
+    });
+    return updated;
   }
 
   // ============================================================================
@@ -621,7 +703,7 @@ export class PhrService {
   async createMedicationStatement(user: AuthenticatedUser, dto: CreateMedicationStatementDto) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
 
-    return this.phrRepository.createMedicationStatement(
+    const medStatement = await this.phrRepository.createMedicationStatement(
       {
         patientId,
         organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
@@ -635,6 +717,16 @@ export class PhrService {
       },
       ctx,
     );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_MEDICATION_STATEMENT_CREATE',
+      resourceType: 'MedicationStatement',
+      resourceId: medStatement.id,
+    });
+
+    return medStatement;
   }
 
   async listMedicationStatements(user: AuthenticatedUser, query: QueryMedicationStatementsDto) {
@@ -669,7 +761,14 @@ export class PhrService {
     if (dto.dosageText !== undefined) updateData.dosageText = dto.dosageText.trim();
     if (dto.effectiveEnd !== undefined) updateData.effectiveEnd = new Date(dto.effectiveEnd);
 
-    return this.phrRepository.updateMedicationStatement(id, updateData, ctx);
+    const updated = await this.phrRepository.updateMedicationStatement(id, updateData, ctx);
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'PHR_MEDICATION_STATEMENT_UPDATE',
+      resourceType: 'MedicationStatement',
+      resourceId: updated.id,
+    });
+    return updated;
   }
 
   // ============================================================================
@@ -679,7 +778,7 @@ export class PhrService {
   async createAllergy(user: AuthenticatedUser, dto: CreateAllergyDto) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
 
-    return this.phrRepository.createAllergy(
+    const allergy = await this.phrRepository.createAllergy(
       {
         patientId,
         organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
@@ -692,6 +791,16 @@ export class PhrService {
       },
       ctx,
     );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_ALLERGY_CREATE',
+      resourceType: 'AllergyIntolerance',
+      resourceId: allergy.id,
+    });
+
+    return allergy;
   }
 
   async listAllergies(user: AuthenticatedUser, query: QueryAllergiesDto) {
@@ -722,7 +831,14 @@ export class PhrService {
     if (dto.severity !== undefined) updateData.severity = dto.severity;
     if (dto.reaction !== undefined) updateData.reaction = dto.reaction.trim();
 
-    return this.phrRepository.updateAllergy(id, updateData, ctx);
+    const updated = await this.phrRepository.updateAllergy(id, updateData, ctx);
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'PHR_ALLERGY_UPDATE',
+      resourceType: 'AllergyIntolerance',
+      resourceId: updated.id,
+    });
+    return updated;
   }
 
   // ============================================================================
@@ -773,7 +889,7 @@ export class PhrService {
       }
     }
 
-    return this.phrRepository.createDocumentReference(
+    const doc = await this.phrRepository.createDocumentReference(
       {
         patientId,
         organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
@@ -790,6 +906,17 @@ export class PhrService {
       },
       ctx,
     );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'PHR_DOCUMENT_UPLOAD',
+      resourceType: 'DocumentReference',
+      resourceId: doc.id,
+      metadata: { docType: dto.docType },
+    });
+
+    return doc;
   }
 
   async listDocuments(user: AuthenticatedUser, query: QueryDocumentsDto) {
@@ -819,6 +946,13 @@ export class PhrService {
     if (dto.status !== undefined) updateData.status = dto.status;
     if (dto.description !== undefined) updateData.description = dto.description.trim();
 
-    return this.phrRepository.updateDocumentReference(id, updateData, ctx);
+    const updated = await this.phrRepository.updateDocumentReference(id, updateData, ctx);
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'PHR_DOCUMENT_UPDATE',
+      resourceType: 'DocumentReference',
+      resourceId: updated.id,
+    });
+    return updated;
   }
 }
