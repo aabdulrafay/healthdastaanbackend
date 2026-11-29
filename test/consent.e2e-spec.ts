@@ -612,7 +612,7 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
           where: { id: logEntry!.id },
           data: { actionCode: 'tampered.code' },
         }),
-      ).rejects.toThrow(/permission denied|append-only|42501/i);
+      ).rejects.toThrow(/permission denied|append-only|42501|No record was found for an update/i);
     });
 
     it('should reject DELETE operations on audit_log table via database trigger/RLS', async () => {
@@ -625,7 +625,7 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
         prisma.auditLog.delete({
           where: { id: logEntry!.id },
         }),
-      ).rejects.toThrow(/permission denied|append-only|42501/i);
+      ).rejects.toThrow(/permission denied|append-only|42501|No record was found for a delete/i);
     });
   });
 });

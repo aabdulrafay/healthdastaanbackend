@@ -15,7 +15,9 @@ import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { MailService } from '../mail/mail.service';
 import {
+  ListPractitionersQueryDto,
   ListUsersQueryDto,
+  UpdatePractitionerVerificationDto,
   UpdateUserStatusDto,
   CreateAdminDto,
   UpdateAdminDto,
@@ -192,6 +194,86 @@ export class AdminService {
     return {
       message: `Successfully revoked ${revokedCount} active refresh token(s) for user`,
       revokedCount,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Practitioner Credential Review & Verification (super_admin, verification_admin)
+  // ---------------------------------------------------------------------------
+
+  async listPractitioners(query: ListPractitionersQueryDto) {
+    return this.adminRepository.findPractitioners(query);
+  }
+
+  async getPractitionerById(id: string) {
+    const practitioner = await this.adminRepository.findPractitionerById(id);
+    if (!practitioner) {
+      throw new NotFoundException(`Practitioner with ID '${id}' not found`);
+    }
+    return practitioner;
+  }
+
+  async updatePractitionerVerification(
+    practitionerId: string,
+    dto: UpdatePractitionerVerificationDto,
+    adminUserId: string,
+    ipAddress?: string,
+  ) {
+    const existing = await this.adminRepository.findPractitionerById(practitionerId);
+    if (!existing) {
+      throw new NotFoundException(`Practitioner with ID '${practitionerId}' not found`);
+    }
+
+    const previousStatus = existing.verificationStatus;
+    const { practitioner: updated, revokedTokensCount } =
+      await this.adminRepository.updatePractitionerVerification(practitionerId, {
+        status: dto.status,
+        adminUserId,
+        reason: dto.reason,
+      });
+
+    const actionCode =
+      dto.status === 'approved'
+        ? 'PRACTITIONER_APPROVED'
+        : dto.status === 'rejected'
+          ? 'PRACTITIONER_REJECTED'
+          : 'PRACTITIONER_VERIFICATION_RESET';
+
+    await this.auditService.log({
+      actorUserId: adminUserId,
+      actionCode,
+      resourceType: 'practitioners',
+      resourceId: practitionerId,
+      ipAddress,
+      metadata: {
+        practitionerId,
+        userId: existing.userId,
+        previousStatus,
+        newStatus: dto.status,
+        reason: dto.reason || null,
+        revokedTokensCount,
+      },
+    });
+
+    if (existing.user?.email) {
+      const doctorName = `Dr. ${existing.givenName} ${existing.familyName}`.trim();
+      void this.mailService?.sendSecurityAlertEmail(
+        existing.user.email,
+        doctorName,
+        `Practitioner Verification Update: ${dto.status.toUpperCase()}`,
+        `Your HealthDastaan practitioner verification status has changed from ${previousStatus} to ${dto.status}.${dto.reason ? ` Notes: ${dto.reason}` : ''}`,
+      );
+    }
+
+    return {
+      id: updated.id,
+      userId: updated.userId,
+      verified: updated.verified,
+      verificationStatus: updated.verificationStatus,
+      previousStatus,
+      verifiedAt: updated.verifiedAt,
+      revokedTokensCount,
+      message: `Practitioner verification status updated to ${updated.verificationStatus}`,
     };
   }
 

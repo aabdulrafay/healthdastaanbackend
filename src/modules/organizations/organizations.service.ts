@@ -100,9 +100,13 @@ export class OrganizationsService {
       },
     );
 
-    this.logger.log(
-      `[DEV OTP] Organization Admin verification code for ${adminEmail} (${result.adminUser.id}): ${code}`,
-    );
+    const nodeEnv =
+      this.configService.get<string>('app.nodeEnv') || process.env.NODE_ENV || 'development';
+    if (nodeEnv !== 'production') {
+      this.logger.log(
+        `[DEV OTP] Organization Admin verification code for ${adminEmail} (${result.adminUser.id}): ${code}`,
+      );
+    }
 
     await this.auditService.log({
       actorUserId: result.adminUser.id,
@@ -202,8 +206,11 @@ export class OrganizationsService {
       targetStatus === OrganizationStatus.rejected
     ) {
       await this.orgRepository.revokeAllApiClientsForOrg(id);
+      if (typeof this.orgRepository.revokeMemberTokensForOrg === 'function') {
+        await this.orgRepository.revokeMemberTokensForOrg(id);
+      }
       this.logger.warn(
-        `[Organizations] Revoked active API clients for ${targetStatus} organization ${id}`,
+        `[Organizations] Revoked active API clients and member refresh tokens for ${targetStatus} organization ${id}`,
       );
     }
 
@@ -300,6 +307,11 @@ export class OrganizationsService {
 
   async listApiClients(userId: string, organizationId?: string) {
     const membership = await this.resolveMemberMembership(userId, organizationId);
+    if (membership.organization.status !== OrganizationStatus.verified) {
+      throw new ForbiddenException(
+        `Organization '${membership.organization.name}' is not verified (current status: ${membership.organization.status})`,
+      );
+    }
     return this.orgRepository.findApiClientsByOrg(membership.organizationId);
   }
 
@@ -310,7 +322,12 @@ export class OrganizationsService {
     }
 
     // Verify user is owner/admin of that client's organization
-    await this.resolveAdminMembership(userId, client.organizationId);
+    const membership = await this.resolveAdminMembership(userId, client.organizationId);
+    if (membership.organization.status !== OrganizationStatus.verified) {
+      throw new ForbiddenException(
+        `Organization '${membership.organization.name}' is not verified (current status: ${membership.organization.status})`,
+      );
+    }
 
     const updated = await this.orgRepository.revokeApiClient(apiClientId);
 
@@ -369,8 +386,11 @@ export class OrganizationsService {
 
     const secret =
       this.configService.get<string>('app.jwt.accessSecret') ||
-      process.env.JWT_ACCESS_SECRET ||
-      'dev_jwt_access_secret_change_in_production_min_32_chars';
+      process.env.JWT_ACCESS_SECRET;
+
+    if (!secret) {
+      throw new Error('JWT_ACCESS_SECRET is not configured');
+    }
 
     const expiresIn = 3600; // 1 hour token for machine-to-machine
     const accessToken = this.jwtService.sign(payload, {
@@ -430,7 +450,7 @@ export class OrganizationsService {
   }
 
   private generateOtp(): { code: string; codeHash: string } {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = crypto.randomInt(100000, 1000000).toString();
     const codeHash = crypto.createHash('sha256').update(code).digest('hex');
     return { code, codeHash };
   }

@@ -170,7 +170,7 @@ export class OrganizationsRepository {
         member,
         verificationCode,
       };
-    });
+    }, { maxWait: 10000, timeout: 20000 });
   }
 
   async updateOrganizationStatus(id: string, status: OrganizationStatus): Promise<Organization> {
@@ -191,6 +191,26 @@ export class OrganizationsRepository {
         revokedAt: new Date(),
       },
     });
+  }
+
+  async revokeMemberTokensForOrg(organizationId: string): Promise<number> {
+    const memberships = await this.prisma.organizationMember.findMany({
+      where: { organizationId, status: 'active' },
+      select: { userId: true },
+    });
+    const userIds = Array.from(new Set(memberships.map((m) => m.userId)));
+    if (userIds.length === 0) return 0;
+
+    const result = await this.prisma.refreshToken.updateMany({
+      where: {
+        userId: { in: userIds },
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+    return result.count;
   }
 
   async findUserMemberships(userId: string) {

@@ -14,6 +14,7 @@ describe('Authentication Module (e2e)', () => {
   const testRunId = Date.now().toString().slice(-6);
   const patientEmail = `patient_${testRunId}@test.com`;
   const patientPhone = `+92300${testRunId.padStart(7, '0')}`;
+  const patientCnic = `42101-${testRunId.padStart(7, '1')}-1`;
   const practitionerEmail = `doc_${testRunId}@test.com`;
   const rawPassword = 'StrongPassword123!';
   const newPassword = 'NewStrongPassword456!';
@@ -139,7 +140,7 @@ describe('Authentication Module (e2e)', () => {
       familyName: 'Siddiqui',
       dob: '1998-05-15',
       gender: 'female',
-      cnic: '42101-1234567-1',
+      cnic: patientCnic,
     };
 
     const res = await request(app.getHttpServer())
@@ -167,7 +168,7 @@ describe('Authentication Module (e2e)', () => {
     expect(userInDb?.role).toBe('patient');
     expect(userInDb?.patient?.givenName).toBe('Ayesha');
     expect(userInDb?.patient?.identifiers.length).toBeGreaterThanOrEqual(1);
-    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'cnic_hash')).toBe(true);
+    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'cnic')).toBe(true);
     expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'phone')).toBe(true);
   });
 
@@ -197,7 +198,7 @@ describe('Authentication Module (e2e)', () => {
 
     expect(res.body).toHaveProperty('userId');
     expect(res.body).toHaveProperty('message');
-    expect(res.body.roles).toContain('practitioner');
+    expect(res.body.roles).toEqual([]);
 
     practitionerUserId = res.body.userId;
 
@@ -479,7 +480,7 @@ describe('Authentication Module (e2e)', () => {
 
     expect(res.body.userId).toBe(patientUserId);
     expect(res.body.roles).toContain('patient');
-    expect(res.body.roles).toContain('practitioner');
+    expect(res.body.roles).not.toContain('practitioner');
 
     // Verify in database: user has both patient and practitioner profiles!
     const userInDb = await prisma.user.findUnique({

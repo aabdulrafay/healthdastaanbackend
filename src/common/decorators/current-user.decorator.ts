@@ -11,6 +11,9 @@ export interface AuthenticatedUser {
   phone?: string | null;
   patientId?: string | null;
   practitionerId?: string | null;
+  practitionerVerified?: boolean;
+  practitionerVerificationStatus?: string | null;
+  organizationIds?: string[];
 }
 
 export const CurrentUser = createParamDecorator(

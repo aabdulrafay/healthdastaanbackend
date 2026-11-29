@@ -621,25 +621,38 @@ describe('Identity Module — M3 (e2e)', () => {
       pOrigin = p1.id;
       pDestination = p2.id;
 
-      // Create an observation under origin patient
-      const obs = await prisma.observation.create({
-        data: {
-          patientId: pOrigin,
+      // Create an observation under origin patient (with RLS context)
+      const obs = await prisma.withContext(
+        {
+          userId: superAdminUserId,
           organizationId: SYSTEM_ORGANIZATION_ID,
-          category: 'laboratory',
-          code: '883-9',
-          codeDisplay: 'ABO and Rh group',
-          valueString: 'O positive',
-          status: 'final',
-          effectiveTime: new Date(),
         },
-      });
+        (tx) =>
+          tx.observation.create({
+            data: {
+              patientId: pOrigin,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              category: 'laboratory',
+              code: '883-9',
+              codeDisplay: 'ABO and Rh group',
+              valueString: 'O positive',
+              status: 'final',
+              effectiveTime: new Date(),
+            },
+          }),
+      );
       testObservationId = obs.id;
     });
 
     afterAll(async () => {
       try {
-        await prisma.observation.deleteMany({ where: { id: testObservationId } });
+        await prisma.withContext(
+          {
+            userId: superAdminUserId,
+            organizationId: SYSTEM_ORGANIZATION_ID,
+          },
+          (tx) => tx.observation.deleteMany({ where: { id: testObservationId } }),
+        );
         await prisma.patientMergeHistory.deleteMany({
           where: { OR: [{ patientId: pDestination }, { otherPatientId: pOrigin }] },
         });
@@ -665,8 +678,11 @@ describe('Identity Module — M3 (e2e)', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data.resourceType).toBe('observation');
 
-      // Verify observation ownership transferred
-      const updatedObs = await prisma.observation.findUnique({ where: { id: testObservationId } });
+      // Verify observation ownership transferred (using RLS context)
+      const updatedObs = await prisma.withContext(
+        { userId: superAdminUserId, organizationId: SYSTEM_ORGANIZATION_ID },
+        (tx) => tx.observation.findUnique({ where: { id: testObservationId } }),
+      );
       expect(updatedObs?.patientId).toBe(pDestination);
 
       // Verify move history recorded
@@ -983,25 +999,38 @@ describe('Identity Module — M3 (e2e)', () => {
       });
       createdConsentId = cons.id;
 
-      // Create observation on Patient A
-      const obs = await prisma.observation.create({
-        data: {
-          patientId: pConsentA,
+      // Create observation on Patient A (with RLS context)
+      const obs = await prisma.withContext(
+        {
+          userId: superAdminUserId,
           organizationId: SYSTEM_ORGANIZATION_ID,
-          category: 'laboratory',
-          code: '883-9',
-          codeDisplay: 'Blood Type',
-          valueString: 'B positive',
-          status: 'final',
-          effectiveTime: new Date(),
         },
-      });
+        (tx) =>
+          tx.observation.create({
+            data: {
+              patientId: pConsentA,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              category: 'laboratory',
+              code: '883-9',
+              codeDisplay: 'Blood Type',
+              valueString: 'B positive',
+              status: 'final',
+              effectiveTime: new Date(),
+            },
+          }),
+      );
       consentObsId = obs.id;
     });
 
     afterAll(async () => {
       try {
-        await prisma.observation.deleteMany({ where: { id: consentObsId } });
+        await prisma.withContext(
+          {
+            userId: superAdminUserId,
+            organizationId: SYSTEM_ORGANIZATION_ID,
+          },
+          (tx) => tx.observation.deleteMany({ where: { id: consentObsId } }),
+        );
         await prisma.consent.deleteMany({ where: { id: createdConsentId } });
         await prisma.patientMergeHistory.deleteMany({
           where: { OR: [{ patientId: pConsentB }, { otherPatientId: pConsentA }] },
@@ -1025,8 +1054,11 @@ describe('Identity Module — M3 (e2e)', () => {
       expect(res.status).toBe(200);
       mergeHistId = res.body.data.mergeHistoryId;
 
-      // Verify observation transferred to patient B
-      const obs = await prisma.observation.findUnique({ where: { id: consentObsId } });
+      // Verify observation transferred to patient B (using RLS context)
+      const obs = await prisma.withContext(
+        { userId: superAdminUserId, organizationId: SYSTEM_ORGANIZATION_ID },
+        (tx) => tx.observation.findUnique({ where: { id: consentObsId } }),
+      );
       expect(obs?.patientId).toBe(pConsentB);
 
       // Verify consent transferred to patient B
@@ -1044,8 +1076,11 @@ describe('Identity Module — M3 (e2e)', () => {
 
       expect(res.status).toBe(200);
 
-      // Verify observation returned to patient A
-      const obs = await prisma.observation.findUnique({ where: { id: consentObsId } });
+      // Verify observation returned to patient A (using RLS context)
+      const obs = await prisma.withContext(
+        { userId: superAdminUserId, organizationId: SYSTEM_ORGANIZATION_ID },
+        (tx) => tx.observation.findUnique({ where: { id: consentObsId } }),
+      );
       expect(obs?.patientId).toBe(pConsentA);
 
       // Verify consent returned to patient A

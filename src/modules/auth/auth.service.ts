@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
   NotFoundException,
+  InternalServerErrorException,
   Logger,
   Optional,
 } from '@nestjs/common';
@@ -198,7 +199,7 @@ export class AuthService {
           tx,
         );
 
-        this.logger.log(
+        this.logDevOtp(
           `[DEV OTP] Account verification OTP for role linking ${existingUser.email || existingUser.phone} (${existingUser.id}): ${code}`,
         );
       });
@@ -305,7 +306,7 @@ export class AuthService {
         tx,
       );
 
-      this.logger.log(
+      this.logDevOtp(
         `[DEV OTP] Account verification OTP for ${normalizedEmail || normalizedPhone} (${newUser.id}): ${code}`,
       );
 
@@ -416,14 +417,14 @@ export class AuthService {
           tx,
         );
 
-        // Automatic one-person organization for independent practitioner
+        // Automatic one-person organization for independent practitioner (pending until admin approval)
         if (tx?.organization?.create) {
           const orgName = `Dr. ${names.givenName} ${names.familyName} Practice`;
           const independentOrg = await tx.organization.create({
             data: {
               name: orgName,
               typeCode: 'clinic',
-              status: 'verified',
+              status: 'pending',
               isIndividual: true,
               contactEmail: existingUser.email,
               contactPhone: existingUser.phone,
@@ -469,7 +470,7 @@ export class AuthService {
           tx,
         );
 
-        this.logger.log(
+        this.logDevOtp(
           `[DEV OTP] Practitioner verification OTP for role linking ${existingUser.email || existingUser.phone} (${existingUser.id}): ${code}`,
         );
       });
@@ -488,13 +489,13 @@ export class AuthService {
       }
 
       const updatedUser = await this.authRepository.findUserById(existingUser.id);
-      const roles = updatedUser ? this.getUserRoles(updatedUser) : ['patient', 'practitioner'];
+      const roles = updatedUser ? this.getUserRoles(updatedUser) : ['patient'];
 
       return {
         userId: existingUser.id,
         roles,
         message:
-          'Practitioner account linked. Please verify your OTP. License credentials will be reviewed by admin.',
+          'Practitioner account linked. Please verify your OTP. Administrator verification and approval are required before portal access is granted.',
         email: existingUser.email || undefined,
         phone: existingUser.phone || undefined,
       };
@@ -535,14 +536,14 @@ export class AuthService {
         tx,
       );
 
-      // Automatic one-person organization for independent practitioner
+      // Automatic one-person organization for independent practitioner (pending until admin approval)
       if (tx?.organization?.create) {
         const orgName = `Dr. ${names.givenName} ${names.familyName} Practice`;
         const independentOrg = await tx.organization.create({
           data: {
             name: orgName,
             typeCode: 'clinic',
-            status: 'verified',
+            status: 'pending',
             isIndividual: true,
             contactEmail: normalizedEmail,
             contactPhone: normalizedPhone,
@@ -588,7 +589,7 @@ export class AuthService {
         tx,
       );
 
-      this.logger.log(
+      this.logDevOtp(
         `[DEV OTP] Practitioner verification OTP for ${normalizedEmail || normalizedPhone} (${newUser.id}): ${code}`,
       );
 
@@ -614,9 +615,9 @@ export class AuthService {
 
     return {
       userId: user.id,
-      roles: ['practitioner'],
+      roles: [],
       message:
-        'Practitioner account created. Please verify your OTP. License credentials will be reviewed by admin.',
+        'Practitioner account created. Please verify your OTP. Administrator verification and approval are required before portal access is granted.',
       email: user.email || undefined,
       phone: user.phone || undefined,
     };
@@ -690,6 +691,41 @@ export class AuthService {
       throw new ForbiddenException(
         'Account is pending verification. Please verify the OTP code sent to your registered contact.',
       );
+    }
+
+    if (user.status !== 'active') {
+      throw new ForbiddenException('Account is not active. Please contact support.');
+    }
+
+    // Enforce administrator approval for professional/organization accounts
+    const effectiveRoles = this.getUserRoles(user);
+    if (effectiveRoles.length === 0) {
+      if (user.practitioner) {
+        if (user.practitioner.verificationStatus === 'rejected') {
+          throw new ForbiddenException(
+            'Your practitioner application was rejected by an administrator.',
+          );
+        }
+        throw new ForbiddenException(
+          'Your practitioner account is pending administrator verification and approval.',
+        );
+      }
+
+      if (user.organizationMembers && user.organizationMembers.length > 0) {
+        const hasPendingOrg = user.organizationMembers.some(
+          (m: any) => m.organization?.status === 'pending',
+        );
+        if (hasPendingOrg) {
+          throw new ForbiddenException(
+            'Your healthcare organization is pending administrator verification and approval.',
+          );
+        }
+        throw new ForbiddenException(
+          'Your healthcare organization access has been suspended or rejected by an administrator.',
+        );
+      }
+
+      throw new ForbiddenException('Account does not have an approved active role.');
     }
 
     // Reset failed login counter and update last login
@@ -797,7 +833,7 @@ export class AuthService {
     return {
       message:
         purpose === 'verify_account'
-          ? 'Account verified successfully. You may now log in.'
+          ? 'Account verified successfully. Note: practitioner and organization accounts still require administrator approval before portal login.'
           : 'Verification successful. You may now reset your password.',
     };
   }
@@ -834,7 +870,7 @@ export class AuthService {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
 
-    this.logger.log(`[DEV OTP] Password reset OTP for ${dto.identifier} (${user.id}): ${code}`);
+      this.logDevOtp(`[DEV OTP] Password reset OTP for ${dto.identifier} (${user.id}): ${code}`);
 
     const recipientEmail = user.email || (isEmail ? dto.identifier.trim().toLowerCase() : null);
     if (recipientEmail) {
@@ -853,7 +889,6 @@ export class AuthService {
     return {
       message:
         'If an account exists with this email or phone, a password reset code has been sent.',
-      userId: user.id,
     };
   }
 
@@ -985,23 +1020,47 @@ export class AuthService {
       throw new UnauthorizedException('User account is no longer active');
     }
 
-    // Generate new refresh token in the SAME lineage (same familyId)
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      throw new UnauthorizedException('User account is temporarily locked');
+    }
+
+    if (this.getUserRoles(user).length === 0) {
+      throw new UnauthorizedException('Account does not have an approved active role');
+    }
+
+    // Generate new refresh token in the SAME lineage (same familyId) atomically
     const newRawRefreshToken = uuidv4();
     const newTokenHash = this.sha256(newRawRefreshToken);
-
     const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
 
-    const newRecord = await this.authRepository.createRefreshToken({
-      userId: user.id,
-      tokenHash: newTokenHash,
-      familyId: existingToken.familyId,
-      expiresAt: newExpiresAt,
-      userAgent: userAgent || existingToken.userAgent || undefined,
-      ipAddress: ipAddress || existingToken.ipAddress || undefined,
-    });
+    if (typeof this.authRepository.rotateRefreshToken === 'function') {
+      const rotation = await this.authRepository.rotateRefreshToken({
+        oldTokenId: existingToken.id,
+        userId: user.id,
+        newTokenHash,
+        familyId: existingToken.familyId,
+        expiresAt: newExpiresAt,
+        userAgent: userAgent || existingToken.userAgent || undefined,
+        ipAddress: ipAddress || existingToken.ipAddress || undefined,
+      });
 
-    // Mark previous token as revoked and point to the replacement
-    await this.authRepository.revokeRefreshToken(existingToken.id, newRecord.id);
+      if (!rotation.rotated) {
+        await this.authRepository.revokeTokenFamily(existingToken.familyId);
+        throw new UnauthorizedException(
+          'Refresh token reuse detected. All sessions in this family have been terminated for security.',
+        );
+      }
+    } else {
+      const newRecord = await this.authRepository.createRefreshToken({
+        userId: user.id,
+        tokenHash: newTokenHash,
+        familyId: existingToken.familyId,
+        expiresAt: newExpiresAt,
+        userAgent: userAgent || existingToken.userAgent || undefined,
+        ipAddress: ipAddress || existingToken.ipAddress || undefined,
+      });
+      await this.authRepository.revokeRefreshToken(existingToken.id, newRecord.id);
+    }
 
     // Sign new access token
     const accessToken = this.generateAccessToken(user);
@@ -1057,16 +1116,31 @@ export class AuthService {
     role?: string;
   }): string[] {
     const roles: string[] = [];
-    if (user.patient) roles.push('patient');
-    if (user.practitioner) roles.push('practitioner');
-    if (user.organizationMembers && user.organizationMembers.length > 0) {
+    if (user.patient) {
+      roles.push('patient');
+    }
+
+    const isPractitionerApproved = Boolean(
+      user.practitioner &&
+        user.practitioner.verified === true &&
+        user.practitioner.verificationStatus === 'approved',
+    );
+    if (isPractitionerApproved) {
+      roles.push('practitioner');
+    }
+
+    const verifiedMemberships = (user.organizationMembers || []).filter(
+      (m: any) => m.status === 'active' && m.organization?.status === 'verified',
+    );
+    if (verifiedMemberships.length > 0) {
       if (!roles.includes('org_staff')) roles.push('org_staff');
-      user.organizationMembers.forEach((m: any) => {
+      verifiedMemberships.forEach((m: any) => {
         if (m.staffRole && !roles.includes(`org_${m.staffRole}`)) {
           roles.push(`org_${m.staffRole}`);
         }
       });
     }
+
     if (user.adminProfile) {
       roles.push('admin');
       if (user.adminProfile.isSuperAdmin && !roles.includes('super_admin')) {
@@ -1078,7 +1152,11 @@ export class AuthService {
         });
       }
     }
-    if (roles.length === 0 && user.role) roles.push(user.role);
+
+    if (roles.length === 0 && user.role === 'patient') {
+      roles.push('patient');
+    }
+
     return roles;
   }
 
@@ -1156,19 +1234,29 @@ export class AuthService {
   }
 
   getCnicEncryptionKey(): string {
-    return (
+    const key =
       this.configService.get<string>('app.security.cnicEncryptionKey') ||
-      process.env.CNIC_ENCRYPTION_KEY ||
-      'dev_cnic_encryption_key_32_bytes_long!!'
-    );
+      process.env.CNIC_ENCRYPTION_KEY;
+    if (key) {
+      return key;
+    }
+    if (process.env.NODE_ENV === 'test') {
+      return 'test_cnic_encryption_key_32bytes!';
+    }
+    throw new InternalServerErrorException('CNIC_ENCRYPTION_KEY is not configured');
   }
 
   getCnicHmacSecret(): string {
-    return (
+    const secret =
       this.configService.get<string>('app.security.cnicHmacSecret') ||
-      process.env.CNIC_HMAC_SECRET ||
-      'dev_cnic_hmac_secret_key_minimum_32_characters_long'
-    );
+      process.env.CNIC_HMAC_SECRET;
+    if (secret) {
+      return secret;
+    }
+    if (process.env.NODE_ENV === 'test') {
+      return 'test_cnic_hmac_secret_key_minimum_32_characters_long';
+    }
+    throw new InternalServerErrorException('CNIC_HMAC_SECRET is not configured');
   }
 
   hashNationalId(nationalId: string): string {
@@ -1208,15 +1296,18 @@ export class AuthService {
     const payload = {
       sub: user.id,
       roles,
-      role: roles[0] || (user as any).role || 'patient',
+      role: roles[0] || 'unverified',
       email: user.email,
       phone: user.phone,
     };
 
     const secret =
       this.configService.get<string>('app.jwt.accessSecret') ||
-      process.env.JWT_ACCESS_SECRET ||
-      'dev_jwt_access_secret_change_in_production_min_32_chars';
+      process.env.JWT_ACCESS_SECRET;
+
+    if (!secret) {
+      throw new Error('JWT_ACCESS_SECRET is not configured');
+    }
 
     const expiresIn =
       this.configService.get<string>('app.jwt.accessExpiration') ||
@@ -1254,9 +1345,17 @@ export class AuthService {
   }
 
   private generateOtp(): { code: string; codeHash: string } {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = crypto.randomInt(100000, 1000000).toString();
     const codeHash = this.sha256(code);
     return { code, codeHash };
+  }
+
+  private logDevOtp(message: string): void {
+    const nodeEnv =
+      this.configService.get<string>('app.nodeEnv') || process.env.NODE_ENV || 'development';
+    if (nodeEnv !== 'production') {
+      this.logger.log(message);
+    }
   }
 
   private sha256(input: string): string {
@@ -1274,12 +1373,24 @@ export class AuthService {
         typeCode: m.organization.typeCode,
         role: m.staffRole,
         status: m.organization.status,
+        isIndividual: m.organization.isIndividual,
       })) || [];
+
+    const practitioner = user.practitioner
+      ? {
+          id: user.practitioner.id,
+          verified: Boolean(user.practitioner.verified),
+          verificationStatus: user.practitioner.verificationStatus,
+          registrationNumber: user.practitioner.registrationNumber,
+          registrationAuthority: user.practitioner.registrationAuthority,
+          category: user.practitioner.category,
+        }
+      : null;
 
     return {
       id: user.id,
       roles,
-      role: roles[0] || user.role,
+      role: roles[0] || (roles.length === 0 ? 'unverified' : user.role),
       nationality_code: user.nationalityCode || null,
       status: user.status,
       email: user.email,
@@ -1290,6 +1401,7 @@ export class AuthService {
       profileId: user.patient?.id || user.practitioner?.id || user.adminProfile?.id || undefined,
       patientId: user.patient?.id || undefined,
       practitionerId: user.practitioner?.id || undefined,
+      practitioner,
       organizations,
     };
   }

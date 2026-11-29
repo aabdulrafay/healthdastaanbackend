@@ -391,6 +391,8 @@ export class ConsentRepository {
         givenName: true,
         familyName: true,
         registrationNumber: true,
+        verified: true,
+        verificationStatus: true,
       },
     });
   }
@@ -404,6 +406,8 @@ export class ConsentRepository {
         familyName: true,
         category: true,
         registrationNumber: true,
+        verified: true,
+        verificationStatus: true,
       },
     });
   }
@@ -418,6 +422,8 @@ export class ConsentRepository {
         familyName: true,
         category: true,
         registrationNumber: true,
+        verified: true,
+        verificationStatus: true,
       },
     });
   }
@@ -454,6 +460,9 @@ export class ConsentRepository {
       where: {
         userId,
         status: 'active',
+        organization: {
+          status: 'verified',
+        },
       },
       select: {
         organizationId: true,
@@ -463,6 +472,7 @@ export class ConsentRepository {
             id: true,
             name: true,
             typeCode: true,
+            status: true,
           },
         },
       },
