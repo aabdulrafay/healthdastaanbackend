@@ -30,6 +30,8 @@ describe('ConsentService (Unit Tests)', () => {
     roles: ['practitioner'],
     status: 'active',
     practitionerId: 'practitioner-1',
+    practitionerVerified: true,
+    practitionerVerificationStatus: 'approved',
   };
 
   beforeEach(async () => {
@@ -85,12 +87,14 @@ describe('ConsentService (Unit Tests)', () => {
   describe('grantConsent', () => {
     const validFutureEnd = new Date(Date.now() + 86400000 * 30).toISOString();
 
-    it('should successfully grant consent to a practitioner and log audit event', async () => {
+    it('should successfully grant consent to an approved practitioner and log audit event', async () => {
       repository.findPractitionerById.mockResolvedValue({
         id: 'practitioner-1',
         givenName: 'Ali',
         familyName: 'Raza',
         registrationNumber: 'PMC-12345',
+        verified: true,
+        verificationStatus: 'approved',
       } as any);
 
       const createdConsent = {
@@ -352,7 +356,12 @@ describe('ConsentService (Unit Tests)', () => {
   });
 
   describe('listReceivedConsents', () => {
-    it('should allow practitioner to view consents where they are the grantee', async () => {
+    it('should allow approved practitioner to view consents where they are the grantee', async () => {
+      repository.findPractitionerByUserId.mockResolvedValue({
+        id: 'practitioner-1',
+        verified: true,
+        verificationStatus: 'approved',
+      } as any);
       repository.findUserOrganizationMemberships.mockResolvedValue([]);
       repository.findReceivedConsents.mockResolvedValue({
         items: [{ id: 'c-1', patientId: 'patient-1' }] as any,
@@ -370,6 +379,26 @@ describe('ConsentService (Unit Tests)', () => {
         expect.any(Object),
       );
       expect(result.items).toHaveLength(1);
+    });
+
+    it('should reject unapproved practitioner calling listReceivedConsents', async () => {
+      repository.findPractitionerByUserId.mockResolvedValue({
+        id: 'practitioner-pending',
+        verified: false,
+        verificationStatus: 'pending',
+      } as any);
+      repository.findUserOrganizationMemberships.mockResolvedValue([]);
+
+      await expect(
+        service.listReceivedConsents(
+          {
+            id: 'user-pending-doc',
+            roles: ['patient'],
+            status: 'active',
+          },
+          { page: 1, limit: 20 },
+        ),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('should allow organization member to view facility received consents', async () => {

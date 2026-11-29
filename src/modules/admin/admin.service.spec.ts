@@ -24,6 +24,9 @@ describe('AdminService', () => {
       createAdminUser: jest.fn(),
       updateAdminProfile: jest.fn(),
       deleteAdminUser: jest.fn(),
+      findPractitioners: jest.fn(),
+      findPractitionerById: jest.fn(),
+      updatePractitionerVerification: jest.fn(),
     } as any;
 
     auditService = {
@@ -325,6 +328,46 @@ describe('AdminService', () => {
           verificationAdminUser as any,
         ),
       ).rejects.toThrow();
+    });
+  });
+
+  describe('updatePractitionerVerification', () => {
+    it('should approve practitioner, sync verification fields, and log PRACTITIONER_APPROVED', async () => {
+      adminRepository.findPractitionerById.mockResolvedValue({
+        id: 'prac-1',
+        userId: 'doc-user-1',
+        givenName: 'Tariq',
+        familyName: 'Mahmood',
+        verificationStatus: 'pending',
+        user: { id: 'doc-user-1', email: 'tariq@clinic.pk' },
+      } as any);
+      adminRepository.updatePractitionerVerification.mockResolvedValue({
+        practitioner: {
+          id: 'prac-1',
+          userId: 'doc-user-1',
+          verified: true,
+          verificationStatus: 'approved',
+          verifiedAt: new Date(),
+        } as any,
+        revokedTokensCount: 0,
+      });
+
+      const res = await service.updatePractitionerVerification(
+        'prac-1',
+        { status: 'approved' as any, reason: 'PMDC verified' },
+        'admin-1',
+        '127.0.0.1',
+      );
+
+      expect(res.verified).toBe(true);
+      expect(res.verificationStatus).toBe('approved');
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actionCode: 'PRACTITIONER_APPROVED',
+          resourceType: 'practitioners',
+          resourceId: 'prac-1',
+        }),
+      );
     });
   });
 });

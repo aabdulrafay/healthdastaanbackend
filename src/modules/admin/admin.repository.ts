@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, User, UserStatus } from '@prisma/client';
+import { ApprovalStatus, OrganizationStatus, Prisma, User, UserStatus } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
-import { ListUsersQueryDto } from './dto';
+import { ListPractitionersQueryDto, ListUsersQueryDto } from './dto';
 
 @Injectable()
 export class AdminRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(fn);
+    return this.prisma.$transaction(fn, { maxWait: 10000, timeout: 20000 });
   }
 
   async findUserById(id: string) {
@@ -59,9 +59,16 @@ export class AdminRepository {
     const skip = (page - 1) * limit;
 
     const where: Prisma.UserWhereInput = {};
+    const andConditions: Prisma.UserWhereInput[] = [];
 
     if (query.role) {
-      where.role = query.role;
+      if (query.role === 'practitioner') {
+        andConditions.push({ OR: [{ role: 'practitioner' }, { practitioner: { isNot: null } }] });
+      } else if (query.role === 'patient') {
+        andConditions.push({ OR: [{ role: 'patient' }, { patient: { isNot: null } }] });
+      } else {
+        andConditions.push({ role: query.role });
+      }
     }
 
     if (query.status) {
@@ -70,14 +77,20 @@ export class AdminRepository {
 
     if (query.search && query.search.trim()) {
       const s = query.search.trim();
-      where.OR = [
-        { email: { contains: s, mode: 'insensitive' } },
-        { phone: { contains: s } },
-        { patient: { givenName: { contains: s, mode: 'insensitive' } } },
-        { patient: { familyName: { contains: s, mode: 'insensitive' } } },
-        { practitioner: { givenName: { contains: s, mode: 'insensitive' } } },
-        { practitioner: { familyName: { contains: s, mode: 'insensitive' } } },
-      ];
+      andConditions.push({
+        OR: [
+          { email: { contains: s, mode: 'insensitive' } },
+          { phone: { contains: s } },
+          { patient: { givenName: { contains: s, mode: 'insensitive' } } },
+          { patient: { familyName: { contains: s, mode: 'insensitive' } } },
+          { practitioner: { givenName: { contains: s, mode: 'insensitive' } } },
+          { practitioner: { familyName: { contains: s, mode: 'insensitive' } } },
+        ],
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [total, items] = await Promise.all([
@@ -240,5 +253,163 @@ export class AdminRepository {
     const client = tx || this.prisma;
     await client.adminProfile.deleteMany({ where: { userId } });
     return client.user.delete({ where: { id: userId } });
+  }
+
+  async findPractitioners(query: ListPractitionersQueryDto) {
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(100, Math.max(1, query.limit || 20));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.PractitionerWhereInput = {};
+
+    if (query.verificationStatus) {
+      where.verificationStatus = query.verificationStatus;
+    }
+
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { givenName: { contains: s, mode: 'insensitive' } },
+        { familyName: { contains: s, mode: 'insensitive' } },
+        { registrationNumber: { contains: s, mode: 'insensitive' } },
+        { user: { email: { contains: s, mode: 'insensitive' } } },
+        { user: { phone: { contains: s } } },
+      ];
+    }
+
+    const [total, items] = await Promise.all([
+      this.prisma.practitioner.count({ where }),
+      this.prisma.practitioner.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              phone: true,
+              role: true,
+              status: true,
+              nationalityCode: true,
+              emailVerifiedAt: true,
+              phoneVerifiedAt: true,
+              createdAt: true,
+            },
+          },
+          credentials: {
+            orderBy: { createdAt: 'desc' },
+          },
+          verifiedByUser: {
+            select: {
+              id: true,
+              email: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  async findPractitionerById(id: string) {
+    return this.prisma.practitioner.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            phone: true,
+            role: true,
+            status: true,
+            nationalityCode: true,
+            emailVerifiedAt: true,
+            phoneVerifiedAt: true,
+            createdAt: true,
+          },
+        },
+        credentials: {
+          orderBy: { createdAt: 'desc' },
+        },
+        verifiedByUser: {
+          select: {
+            id: true,
+            email: true,
+          },
+        },
+      },
+    });
+  }
+
+  async updatePractitionerVerification(
+    practitionerId: string,
+    params: { status: ApprovalStatus; adminUserId: string; reason?: string },
+  ) {
+    const isApproved = params.status === ApprovalStatus.approved;
+    const targetOrgStatus =
+      params.status === ApprovalStatus.approved
+        ? OrganizationStatus.verified
+        : params.status === ApprovalStatus.rejected
+          ? OrganizationStatus.rejected
+          : OrganizationStatus.pending;
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.practitioner.update({
+        where: { id: practitionerId },
+        data: {
+          verified: isApproved,
+          verificationStatus: params.status,
+          verifiedByUserId: params.adminUserId,
+          verifiedAt: isApproved ? new Date() : null,
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              phone: true,
+              role: true,
+              status: true,
+            },
+          },
+        },
+      });
+
+      // Keep any owned individual one-person clinic in sync with practitioner verification
+      await tx.organization.updateMany({
+        where: {
+          isIndividual: true,
+          members: {
+            some: {
+              userId: updated.userId,
+              staffRole: 'owner',
+            },
+          },
+        },
+        data: { status: targetOrgStatus },
+      });
+
+      let revokedTokensCount = 0;
+      if (!isApproved) {
+        const revoked = await tx.refreshToken.updateMany({
+          where: { userId: updated.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        revokedTokensCount = revoked.count;
+      }
+
+      return { practitioner: updated, revokedTokensCount };
+    }, { maxWait: 10000, timeout: 20000 });
   }
 }

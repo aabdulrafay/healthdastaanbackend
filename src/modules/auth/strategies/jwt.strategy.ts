@@ -22,8 +22,11 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   ) {
     const secret =
       configService.get<string>('app.jwt.accessSecret') ||
-      process.env.JWT_ACCESS_SECRET ||
-      'dev_jwt_access_secret_change_in_production_min_32_chars';
+      process.env.JWT_ACCESS_SECRET;
+
+    if (!secret) {
+      throw new Error('JWT_ACCESS_SECRET is not configured');
+    }
 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -42,7 +45,11 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('User account not found');
     }
 
-    if (user.status === 'suspended' || user.status === 'locked' || user.status === 'blocked') {
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      throw new UnauthorizedException('Account is temporarily locked');
+    }
+
+    if (user.status !== 'active') {
       throw new UnauthorizedException(
         user.blockedReason
           ? `Account is ${user.status}: ${user.blockedReason}`
@@ -50,9 +57,33 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       );
     }
 
+    // Recompute active, administrator-approved roles dynamically from live database state
     const roles: string[] = [];
-    if (user.patient) roles.push('patient');
-    if (user.practitioner) roles.push('practitioner');
+    if (user.patient) {
+      roles.push('patient');
+    }
+
+    const isPractitionerApproved = Boolean(
+      user.practitioner &&
+        user.practitioner.verified === true &&
+        user.practitioner.verificationStatus === 'approved',
+    );
+    if (isPractitionerApproved) {
+      roles.push('practitioner');
+    }
+
+    const verifiedMemberships = (user.organizationMembers || []).filter(
+      (m: any) => m.status === 'active' && m.organization?.status === 'verified',
+    );
+    if (verifiedMemberships.length > 0) {
+      roles.push('org_staff');
+      for (const m of verifiedMemberships) {
+        if (m.staffRole && !roles.includes(`org_${m.staffRole}`)) {
+          roles.push(`org_${m.staffRole}`);
+        }
+      }
+    }
+
     if (user.adminProfile) {
       roles.push('admin');
       if (user.adminProfile.isSuperAdmin && !roles.includes('super_admin')) {
@@ -64,7 +95,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         });
       }
     }
-    if (roles.length === 0 && user.role) roles.push(user.role);
+
+    if (roles.length === 0 && user.role === 'patient') {
+      roles.push('patient');
+    }
+
+    // Reject tokens for accounts whose professional/organization approval is pending, rejected, or revoked
+    if (roles.length === 0) {
+      throw new UnauthorizedException('Account does not have an approved active role');
+    }
 
     const fullName = user.patient
       ? `${user.patient.givenName} ${user.patient.familyName}`.trim()
@@ -82,7 +121,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       email: user.email,
       phone: user.phone,
       patientId: user.patient?.id || null,
-      practitionerId: user.practitioner?.id || null,
+      practitionerId: isPractitionerApproved ? user.practitioner?.id || null : null,
+      practitionerVerified: isPractitionerApproved,
+      practitionerVerificationStatus: user.practitioner?.verificationStatus || null,
+      organizationIds: verifiedMemberships.map((m: any) => m.organizationId),
     };
   }
 }
