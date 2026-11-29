@@ -229,9 +229,10 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .expect(201);
 
       expect(res.body.success).toBe(true);
-      expect(res.body.data.idType).toBe(IdentifierType.cnic_hash);
-      // Raw CNIC should have been HMAC-hashed (64 hex characters)
-      expect(res.body.data.value).toMatch(/^[a-f0-9]{64}$/);
+      expect(res.body.data.idType).toBe(IdentifierType.cnic);
+      // Raw CNIC should have been AES-256-GCM encrypted and HMAC-indexed in lookupHash
+      expect(res.body.data.value).toMatch(/^v1:[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/);
+      expect(res.body.data.lookupHash).toMatch(/^[a-f0-9]{64}$/);
     });
 
     it('GET /v1/phr/me/identifiers -> should list registered identifiers', async () => {

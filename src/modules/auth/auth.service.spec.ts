@@ -57,7 +57,22 @@ describe('AuthService', () => {
       category: 'psychiatrist',
       registrationCountry: 'PK',
       verified: false,
+      verificationStatus: 'pending',
     },
+    organizationMembers: [
+      {
+        organizationId: 'org-doc-1',
+        staffRole: 'owner',
+        status: 'active',
+        organization: {
+          id: 'org-doc-1',
+          name: 'Dr. Tariq Mahmood Practice',
+          typeCode: 'clinic',
+          status: 'pending',
+          isIndividual: true,
+        },
+      },
+    ],
   };
 
   beforeAll(async () => {
@@ -179,11 +194,16 @@ describe('AuthService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('should link patient profile when existing practitioner registers with valid password (Dual Role)', async () => {
+    it('should link patient profile when approved practitioner registers with valid password (Dual Role)', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(mockPractitionerUser);
       repository.createPatient.mockResolvedValueOnce({ id: 'new-patient-id' } as any);
       repository.findUserById.mockResolvedValueOnce({
         ...mockPractitionerUser,
+        practitioner: {
+          ...mockPractitionerUser.practitioner,
+          verified: true,
+          verificationStatus: 'approved',
+        },
         patient: { id: 'new-patient-id', givenName: 'Dr. Tariq', familyName: 'Mahmood' },
       });
 
@@ -201,6 +221,26 @@ describe('AuthService', () => {
       expect(result.message).toContain('linked successfully');
       expect(repository.createPatient).toHaveBeenCalled();
       expect(repository.createPatientIdentifier).toHaveBeenCalled();
+    });
+
+    it('should NOT grant practitioner role when pending practitioner links a patient profile', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(mockPractitionerUser);
+      repository.createPatient.mockResolvedValueOnce({ id: 'new-patient-id' } as any);
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockPractitionerUser,
+        patient: { id: 'new-patient-id', givenName: 'Dr. Tariq', familyName: 'Mahmood' },
+      });
+
+      const result = await service.registerPatient({
+        email: 'doctor@example.com',
+        password: 'CorrectPassword123!',
+        nationality_code: 'PK',
+        fullName: 'Dr. Tariq Mahmood',
+      });
+
+      expect(result.userId).toBe(mockPractitionerUser.id);
+      expect(result.roles).toEqual(['patient']);
+      expect(result.roles).not.toContain('practitioner');
     });
 
     it('should reject linking patient profile when existing practitioner provides wrong password', async () => {
@@ -379,13 +419,13 @@ describe('AuthService', () => {
       });
 
       expect(result.userId).toBe(mockUser.id);
-      expect(result.roles).toContain('patient');
-      expect(result.roles).toContain('practitioner');
+      expect(result.roles).toEqual(['patient']);
+      expect(result.roles).not.toContain('practitioner');
       expect(result.message).toContain('linked');
       expect(repository.createPractitioner).toHaveBeenCalled();
     });
 
-    it('should successfully register a new practitioner', async () => {
+    it('should successfully register a new practitioner without granting professional roles before admin approval', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(null);
       repository.createUser.mockResolvedValueOnce({
         id: 'new-doc-id',
@@ -407,7 +447,7 @@ describe('AuthService', () => {
       });
 
       expect(result.userId).toBe('new-doc-id');
-      expect(result.roles).toEqual(['practitioner']);
+      expect(result.roles).toEqual([]);
       expect(repository.createPractitioner).toHaveBeenCalledWith(
         expect.objectContaining({
           registrationCountry: 'PK',
@@ -477,6 +517,75 @@ describe('AuthService', () => {
       expect(result.user.nationality_code).toBe('PK');
       expect(result.user.fullName).toBe('Test User');
       expect(repository.resetFailedLogin).toHaveBeenCalledWith(mockUser.id);
+    });
+
+    it('should block OTP-verified but unapproved practitioner from logging in', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(mockPractitionerUser);
+
+      await expect(
+        service.login({
+          identifier: 'doctor@example.com',
+          password: 'CorrectPassword123!',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should allow approved practitioner to log in with practitioner role and verification summary', async () => {
+      const approvedDoc = {
+        ...mockPractitionerUser,
+        practitioner: {
+          ...mockPractitionerUser.practitioner,
+          verified: true,
+          verificationStatus: 'approved',
+        },
+        organizationMembers: [
+          {
+            ...mockPractitionerUser.organizationMembers[0],
+            organization: {
+              ...mockPractitionerUser.organizationMembers[0].organization,
+              status: 'verified',
+            },
+          },
+        ],
+      };
+      repository.findUserByEmail.mockResolvedValueOnce(approvedDoc);
+      repository.createRefreshToken.mockResolvedValueOnce({} as any);
+
+      const result = await service.login({
+        identifier: 'doctor@example.com',
+        password: 'CorrectPassword123!',
+      });
+
+      expect(result.user.roles).toContain('practitioner');
+      expect(result.user.roles).toContain('org_owner');
+      expect(result.user.practitioner?.verified).toBe(true);
+      expect(result.user.practitioner?.verificationStatus).toBe('approved');
+    });
+
+    it('should allow dual-role patient+pending practitioner to log in ONLY with patient role', async () => {
+      const dualPending = {
+        ...mockUser,
+        practitioner: {
+          id: 'doc-pending',
+          givenName: 'Test',
+          familyName: 'User',
+          registrationNumber: 'PMDC-99999',
+          category: 'psychiatrist',
+          verified: false,
+          verificationStatus: 'pending',
+        },
+      };
+      repository.findUserByEmail.mockResolvedValueOnce(dualPending);
+      repository.createRefreshToken.mockResolvedValueOnce({} as any);
+
+      const result = await service.login({
+        identifier: 'test@example.com',
+        password: 'CorrectPassword123!',
+      });
+
+      expect(result.user.roles).toEqual(['patient']);
+      expect(result.user.roles).not.toContain('practitioner');
+      expect(result.user.practitioner?.verificationStatus).toBe('pending');
     });
   });
 

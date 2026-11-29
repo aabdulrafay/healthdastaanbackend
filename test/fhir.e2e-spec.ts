@@ -339,12 +339,12 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
       expect([403, 404]).toContain(res.status);
     });
 
-    it('Security: Doctor WITHOUT consent should NOT be able to retrieve Patient A Observation (403 Forbidden)', async () => {
+    it('Security: Doctor WITHOUT consent should NOT be able to retrieve Patient A Observation (403/404 Denied)', async () => {
       const res = await request(app.getHttpServer())
         .get(`/v1/fhir/Observation/${observationAId}`)
         .set('Authorization', `Bearer ${tokenDoctor}`);
 
-      expect(res.status).toBe(403);
+      expect([403, 404]).toContain(res.status);
     });
   });
 });

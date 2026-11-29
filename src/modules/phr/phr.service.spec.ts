@@ -85,11 +85,18 @@ describe('PhrService', () => {
     } as any;
 
     consentRepository = {
-      findPractitionerByUserId: jest.fn().mockResolvedValue({ id: 'practitioner-uuid-1' }),
+      findPractitionerByUserId: jest.fn().mockResolvedValue({
+        id: 'practitioner-uuid-1',
+        verified: true,
+        verificationStatus: 'approved',
+      }),
       findUserOrganizationMemberships: jest.fn().mockResolvedValue([]),
     } as any;
 
     service = new PhrService(phrRepository, configService, consentService, consentRepository);
+    if ((service as any).s3Client) {
+      (service as any).s3Client = { send: jest.fn().mockResolvedValue({}) };
+    }
   });
 
   describe('resolvePatientContext', () => {
@@ -383,6 +390,8 @@ describe('PhrService', () => {
       roles: ['practitioner'],
       status: 'active',
       practitionerId: 'practitioner-uuid-1',
+      practitionerVerified: true,
+      practitionerVerificationStatus: 'approved',
     };
 
     it('should allow practitioner to list patient encounters when active consent exists', async () => {

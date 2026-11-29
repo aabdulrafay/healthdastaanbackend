@@ -46,8 +46,12 @@ describe('FhirService', () => {
     };
 
     mockConsentRepo = {
-      findPractitionerByUserId: jest.fn(),
-      findUserOrganizationMemberships: jest.fn(),
+      findPractitionerByUserId: jest.fn().mockResolvedValue({
+        id: 'doc-1',
+        verified: true,
+        verificationStatus: 'approved',
+      }),
+      findUserOrganizationMemberships: jest.fn().mockResolvedValue([]),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -79,6 +83,7 @@ describe('FhirService', () => {
       const doctorUser = {
         id: 'doctor-user-1',
         practitionerId: 'doc-1',
+        practitionerVerified: true,
         roles: ['practitioner'],
       } as any;
       mockPhrRepo.findPatientByUserId.mockResolvedValue(null);
@@ -95,6 +100,7 @@ describe('FhirService', () => {
       const doctorUser = {
         id: 'doctor-user-1',
         practitionerId: 'doc-1',
+        practitionerVerified: true,
         roles: ['practitioner'],
       } as any;
       mockPhrRepo.findPatientByUserId.mockResolvedValue(null);

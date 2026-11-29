@@ -18,18 +18,23 @@ import { OrganizationsModule } from '../organizations/organizations.module';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret:
+      useFactory: (configService: ConfigService) => {
+        const secret =
           configService.get<string>('app.jwt.accessSecret') ||
-          process.env.JWT_ACCESS_SECRET ||
-          'dev_jwt_access_secret_change_in_production_min_32_chars',
-        signOptions: {
-          expiresIn:
-            configService.get<string>('app.jwt.accessExpiration') ||
-            process.env.JWT_ACCESS_EXPIRATION ||
-            '15m',
-        },
-      }),
+          process.env.JWT_ACCESS_SECRET;
+        if (!secret) {
+          throw new Error('JWT_ACCESS_SECRET must be configured');
+        }
+        return {
+          secret,
+          signOptions: {
+            expiresIn:
+              configService.get<string>('app.jwt.accessExpiration') ||
+              process.env.JWT_ACCESS_EXPIRATION ||
+              '15m',
+          },
+        };
+      },
     }),
   ],
   controllers: [AuthController],

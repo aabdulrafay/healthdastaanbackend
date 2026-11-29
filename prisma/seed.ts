@@ -72,6 +72,14 @@ async function main() {
   });
 
   if (!existingSuperAdmin) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      (!process.env.INITIAL_SUPER_ADMIN_EMAIL || !process.env.INITIAL_SUPER_ADMIN_PASSWORD)
+    ) {
+      throw new Error(
+        'INITIAL_SUPER_ADMIN_EMAIL and INITIAL_SUPER_ADMIN_PASSWORD must be explicitly configured in production before running seed.',
+      );
+    }
     const adminEmail = process.env.INITIAL_SUPER_ADMIN_EMAIL || 'master.admin@healthdastaan.com';
     const adminPassword = process.env.INITIAL_SUPER_ADMIN_PASSWORD || 'SuperAdmin@Secure2026!';
     const passwordHash = await bcrypt.hash(adminPassword, 10);

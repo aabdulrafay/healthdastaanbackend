@@ -1,5 +1,25 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+export class PractitionerProfileSummaryDto {
+  @ApiProperty({ example: 'd0000000-0000-4000-8000-000000000001' })
+  id: string;
+
+  @ApiProperty({ example: false })
+  verified: boolean;
+
+  @ApiProperty({ example: 'pending', enum: ['pending', 'approved', 'rejected'] })
+  verificationStatus: string;
+
+  @ApiProperty({ example: 'PMDC-12345' })
+  registrationNumber: string;
+
+  @ApiPropertyOptional({ example: 'PMDC' })
+  registrationAuthority?: string | null;
+
+  @ApiProperty({ example: 'psychiatrist' })
+  category: string;
+}
+
 export class OrganizationMembershipSummaryDto {
   @ApiProperty({ example: '11111111-2222-3333-4444-555555555555' })
   id: string;
@@ -15,6 +35,9 @@ export class OrganizationMembershipSummaryDto {
 
   @ApiProperty({ example: 'verified' })
   status: string;
+
+  @ApiPropertyOptional({ example: false })
+  isIndividual?: boolean;
 }
 
 export class UserProfileSummaryDto {
@@ -56,6 +79,12 @@ export class UserProfileSummaryDto {
 
   @ApiPropertyOptional({ example: 'd0000000-0000-4000-8000-000000000001' })
   practitionerId?: string | null;
+
+  @ApiPropertyOptional({
+    type: PractitionerProfileSummaryDto,
+    description: 'Practitioner credential approval status if user has a practitioner profile',
+  })
+  practitioner?: PractitionerProfileSummaryDto | null;
 
   @ApiPropertyOptional({
     type: [OrganizationMembershipSummaryDto],

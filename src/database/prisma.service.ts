@@ -78,7 +78,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
     const txOptions = {
       maxWait: options?.maxWait ?? 10000,
-      timeout: options?.timeout ?? (ctx.identityCorrection ? 30000 : 10000),
+      timeout: options?.timeout ?? (ctx.identityCorrection ? 30000 : 20000),
     };
 
     return this.$transaction(async (tx) => {

@@ -3,6 +3,8 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ServiceUnavailableException,
+  InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -116,40 +118,59 @@ export class PhrService {
       return;
     }
 
-    // 3. Caller is practitioner or organization staff
-    let granteeType: ConsentGranteeType = ConsentGranteeType.practitioner;
-    let granteeId: string | null = user.practitionerId || null;
+    // 3. Caller is an administrator-approved practitioner or verified organization staff
+    const candidateGrantees: Array<{ granteeType: ConsentGranteeType; granteeId: string }> = [];
 
-    if (!granteeId) {
-      const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
-      if (practitioner) {
-        granteeId = practitioner.id;
-      }
+    const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
+    if (
+      practitioner &&
+      practitioner.verified === true &&
+      practitioner.verificationStatus === 'approved'
+    ) {
+      candidateGrantees.push({
+        granteeType: ConsentGranteeType.practitioner,
+        granteeId: practitioner.id,
+      });
+    } else if (!practitioner && user.practitionerId && user.practitionerVerified) {
+      candidateGrantees.push({
+        granteeType: ConsentGranteeType.practitioner,
+        granteeId: user.practitionerId,
+      });
     }
 
-    if (!granteeId) {
-      const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
-      if (memberships.length > 0) {
-        granteeType = ConsentGranteeType.organization;
-        granteeId = memberships[0].organizationId;
+    const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
+    for (const membership of memberships) {
+      if (membership.organization?.status && membership.organization.status !== 'verified') {
+        continue;
       }
+      candidateGrantees.push({
+        granteeType: ConsentGranteeType.organization,
+        granteeId: membership.organizationId,
+      });
     }
 
-    if (!granteeId) {
+    if (candidateGrantees.length === 0) {
       throw new ForbiddenException(
-        'User is neither the patient nor an authorized practitioner/organization',
+        'User is neither the patient nor an administrator-approved practitioner or verified organization',
       );
     }
 
-    // 4. Verify active consent with ConsentService
-    const hasConsent = await this.consentService.hasActiveConsent({
-      patientId: targetPatientId,
-      granteeType,
-      granteeId,
-      dataType,
-      purpose,
-      actorUserId: user.id,
-    });
+    // 4. Verify active consent across all verified grantee identities
+    let hasConsent = false;
+    for (const candidate of candidateGrantees) {
+      const granted = await this.consentService.hasActiveConsent({
+        patientId: targetPatientId,
+        granteeType: candidate.granteeType,
+        granteeId: candidate.granteeId,
+        dataType,
+        purpose,
+        actorUserId: user.id,
+      });
+      if (granted) {
+        hasConsent = true;
+        break;
+      }
+    }
 
     if (!hasConsent) {
       throw new ForbiddenException('No active consent for this clinical data access');
@@ -185,10 +206,14 @@ export class PhrService {
       await this.verifyClinicalAccess(user, patientId, dataType);
     }
 
+    const isSelfAccess =
+      Boolean(user.patientId && user.patientId === patientId) || !requestedPatientId;
+
     const ctx: DbContext = {
-      patientId,
+      patientId: isSelfAccess ? patientId : undefined,
       userId: user.id,
-      organizationId: SYSTEM_ORGANIZATION_ID,
+      practitionerId: user.practitionerId || undefined,
+      organizationId: user.organizationIds?.[0] || undefined,
       authorizedPatientIds: [patientId],
     };
 
@@ -246,14 +271,7 @@ export class PhrService {
     if (isCnic) {
       const digitsOnly = finalValue.replace(/\D/g, '');
       if (digitsOnly.length === 13) {
-        const encKey =
-          this.configService.get<string>('app.security.cnicEncryptionKey') ||
-          process.env.CNIC_ENCRYPTION_KEY ||
-          'dev_cnic_encryption_key_32_bytes_long!!';
-        const cnicSecret =
-          this.configService.get<string>('app.security.cnicHmacSecret') ||
-          process.env.CNIC_HMAC_SECRET ||
-          'dev_cnic_hmac_secret_key_minimum_32_characters_long';
+        const { encKey, cnicSecret } = this.getCnicKeys();
 
         finalValue = encryptCnic(digitsOnly, encKey);
         lookupHash = hashCnicHmac(digitsOnly, cnicSecret);
@@ -305,6 +323,26 @@ export class PhrService {
     return identifiers.map((ident) => this.maskIdentifierIfCnic(ident));
   }
 
+  private getCnicKeys(): { encKey: string; cnicSecret: string } {
+    const encKey =
+      this.configService.get<string>('app.security.cnicEncryptionKey') ||
+      process.env.CNIC_ENCRYPTION_KEY;
+    const cnicSecret =
+      this.configService.get<string>('app.security.cnicHmacSecret') ||
+      process.env.CNIC_HMAC_SECRET;
+
+    if (encKey && cnicSecret) {
+      return { encKey, cnicSecret };
+    }
+    if (process.env.NODE_ENV === 'test') {
+      return {
+        encKey: encKey || 'test_cnic_encryption_key_32bytes!',
+        cnicSecret: cnicSecret || 'test_cnic_hmac_secret_key_minimum_32_characters_long',
+      };
+    }
+    throw new InternalServerErrorException('CNIC cryptographic keys are not configured');
+  }
+
   private maskIdentifierIfCnic<
     T extends { idType?: string; system?: string; value: string; maskedValue?: string },
   >(ident: T): T {
@@ -320,10 +358,7 @@ export class PhrService {
 
     if (isEncryptedCnic(ident.value)) {
       try {
-        const encKey =
-          this.configService.get<string>('app.security.cnicEncryptionKey') ||
-          process.env.CNIC_ENCRYPTION_KEY ||
-          'dev_cnic_encryption_key_32_bytes_long!!';
+        const { encKey } = this.getCnicKeys();
         const decrypted = decryptCnic(ident.value, encKey);
         return {
           ...ident,
@@ -379,12 +414,50 @@ export class PhrService {
     );
   }
 
-  private buildQueryContext(user: AuthenticatedUser): DbContext {
+  private async buildQueryContext(user: AuthenticatedUser): Promise<DbContext> {
+    const authorizedIds = new Set<string>();
+    const shouldResolveGrantee =
+      Boolean(user.practitionerId && user.practitionerVerified) ||
+      Boolean(user.organizationIds && user.organizationIds.length > 0) ||
+      !user.patientId;
+
+    if (shouldResolveGrantee) {
+      const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
+      if (
+        practitioner &&
+        practitioner.verified === true &&
+        practitioner.verificationStatus === 'approved'
+      ) {
+        const ids = await this.consentService.getAuthorizedPatientIds(
+          ConsentGranteeType.practitioner,
+          practitioner.id,
+        );
+        ids.forEach((id) => authorizedIds.add(id));
+      } else if (!practitioner && user.practitionerId && user.practitionerVerified) {
+        const ids = await this.consentService.getAuthorizedPatientIds(
+          ConsentGranteeType.practitioner,
+          user.practitionerId,
+        );
+        ids.forEach((id) => authorizedIds.add(id));
+      }
+
+      const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
+      for (const m of memberships) {
+        if (m.organization?.status && m.organization.status !== 'verified') continue;
+        const ids = await this.consentService.getAuthorizedPatientIds(
+          ConsentGranteeType.organization,
+          m.organizationId,
+        );
+        ids.forEach((id) => authorizedIds.add(id));
+      }
+    }
+
     return {
       userId: user.id,
       patientId: user.patientId || undefined,
       practitionerId: user.practitionerId || undefined,
-      organizationId: SYSTEM_ORGANIZATION_ID,
+      organizationId: user.organizationIds?.[0] || undefined,
+      authorizedPatientIds: Array.from(authorizedIds),
     };
   }
 
@@ -398,7 +471,7 @@ export class PhrService {
   }
 
   async getEncounter(user: AuthenticatedUser, id: string) {
-    const ctx = this.buildQueryContext(user);
+    const ctx = await this.buildQueryContext(user);
     const encounter = await this.phrRepository.findEncounterById(id, ctx);
     if (!encounter) {
       throw new NotFoundException(`Encounter with ID '${id}' not found`);
@@ -408,8 +481,12 @@ export class PhrService {
   }
 
   async updateEncounter(user: AuthenticatedUser, id: string, dto: UpdateEncounterDto) {
-    const { ctx } = await this.resolvePatientContext(user);
-    await this.getEncounter(user, id);
+    const encounter = await this.getEncounter(user, id);
+    const { ctx } = await this.resolvePatientContext(
+      user,
+      encounter.patientId,
+      ConsentDataType.encounters,
+    );
 
     const updateData: any = {};
     if (dto.status !== undefined) updateData.status = dto.status;
@@ -471,7 +548,7 @@ export class PhrService {
   }
 
   async getObservation(user: AuthenticatedUser, id: string) {
-    const ctx = this.buildQueryContext(user);
+    const ctx = await this.buildQueryContext(user);
     const obs = await this.phrRepository.findObservationById(id, ctx);
     if (!obs || !obs.isActive) {
       throw new NotFoundException(`Observation with ID '${id}' not found`);
@@ -481,8 +558,8 @@ export class PhrService {
   }
 
   async updateObservation(user: AuthenticatedUser, id: string, dto: UpdateObservationDto) {
-    const { ctx } = await this.resolvePatientContext(user);
-    await this.getObservation(user, id);
+    const obs = await this.getObservation(user, id);
+    const { ctx } = await this.resolvePatientContext(user, obs.patientId, ConsentDataType.vitals);
 
     const updateData: any = {};
     if (dto.status !== undefined) updateData.status = dto.status;
@@ -532,7 +609,7 @@ export class PhrService {
   }
 
   async getCondition(user: AuthenticatedUser, id: string) {
-    const ctx = this.buildQueryContext(user);
+    const ctx = await this.buildQueryContext(user);
     const cond = await this.phrRepository.findConditionById(id, ctx);
     if (!cond) {
       throw new NotFoundException(`Condition with ID '${id}' not found`);
@@ -542,8 +619,12 @@ export class PhrService {
   }
 
   async updateCondition(user: AuthenticatedUser, id: string, dto: UpdateConditionDto) {
-    const { ctx } = await this.resolvePatientContext(user);
-    await this.getCondition(user, id);
+    const cond = await this.getCondition(user, id);
+    const { ctx } = await this.resolvePatientContext(
+      user,
+      cond.patientId,
+      ConsentDataType.conditions,
+    );
 
     const updateData: any = {};
     if (dto.clinicalStatus !== undefined) updateData.clinicalStatus = dto.clinicalStatus;
@@ -590,7 +671,7 @@ export class PhrService {
   }
 
   async getMedicationRequest(user: AuthenticatedUser, id: string) {
-    const ctx = this.buildQueryContext(user);
+    const ctx = await this.buildQueryContext(user);
     const med = await this.phrRepository.findMedicationRequestById(id, ctx);
     if (!med) {
       throw new NotFoundException(`Medication request with ID '${id}' not found`);
@@ -604,8 +685,12 @@ export class PhrService {
     id: string,
     dto: UpdateMedicationRequestDto,
   ) {
-    const { ctx } = await this.resolvePatientContext(user);
-    await this.getMedicationRequest(user, id);
+    const med = await this.getMedicationRequest(user, id);
+    const { ctx } = await this.resolvePatientContext(
+      user,
+      med.patientId,
+      ConsentDataType.medications,
+    );
 
     const updateData: any = {};
     if (dto.status !== undefined) updateData.status = dto.status;
@@ -647,7 +732,7 @@ export class PhrService {
   }
 
   async getMedicationStatement(user: AuthenticatedUser, id: string) {
-    const ctx = this.buildQueryContext(user);
+    const ctx = await this.buildQueryContext(user);
     const med = await this.phrRepository.findMedicationStatementById(id, ctx);
     if (!med) {
       throw new NotFoundException(`Medication statement with ID '${id}' not found`);
@@ -661,8 +746,12 @@ export class PhrService {
     id: string,
     dto: UpdateMedicationStatementDto,
   ) {
-    const { ctx } = await this.resolvePatientContext(user);
-    await this.getMedicationStatement(user, id);
+    const med = await this.getMedicationStatement(user, id);
+    const { ctx } = await this.resolvePatientContext(
+      user,
+      med.patientId,
+      ConsentDataType.medications,
+    );
 
     const updateData: any = {};
     if (dto.status !== undefined) updateData.status = dto.status;
@@ -704,7 +793,7 @@ export class PhrService {
   }
 
   async getAllergy(user: AuthenticatedUser, id: string) {
-    const ctx = this.buildQueryContext(user);
+    const ctx = await this.buildQueryContext(user);
     const allergy = await this.phrRepository.findAllergyById(id, ctx);
     if (!allergy) {
       throw new NotFoundException(`Allergy intolerance with ID '${id}' not found`);
@@ -714,8 +803,12 @@ export class PhrService {
   }
 
   async updateAllergy(user: AuthenticatedUser, id: string, dto: UpdateAllergyDto) {
-    const { ctx } = await this.resolvePatientContext(user);
-    await this.getAllergy(user, id);
+    const allergy = await this.getAllergy(user, id);
+    const { ctx } = await this.resolvePatientContext(
+      user,
+      allergy.patientId,
+      ConsentDataType.allergies,
+    );
 
     const updateData: any = {};
     if (dto.clinicalStatus !== undefined) updateData.clinicalStatus = dto.clinicalStatus;
@@ -754,7 +847,7 @@ export class PhrService {
     const safeOriginalName = (file.originalname || 'document.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
     const fileKey = `clinical-documents/${patientId}/${Date.now()}-${crypto.randomUUID()}-${safeOriginalName}`;
 
-    // Upload to Cloudflare R2 / S3 if client is configured
+    // Upload to Cloudflare R2 / S3 if client is configured; fail closed on storage error
     if (this.s3Client) {
       try {
         await this.s3Client.send(
@@ -767,8 +860,9 @@ export class PhrService {
         );
         this.logger.log(`Uploaded document to S3/R2 with key: ${fileKey}`);
       } catch (err: any) {
-        this.logger.warn(
-          `Failed to upload to S3: ${err?.message || err}. Continuing with metadata persistence.`,
+        this.logger.error(`Failed to upload clinical document to S3/R2: ${err?.message || err}`);
+        throw new ServiceUnavailableException(
+          'Document storage upload failed. Please try again later.',
         );
       }
     }
@@ -802,7 +896,7 @@ export class PhrService {
   }
 
   async getDocument(user: AuthenticatedUser, id: string) {
-    const ctx = this.buildQueryContext(user);
+    const ctx = await this.buildQueryContext(user);
     const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
     if (!doc) {
       throw new NotFoundException(`Document reference with ID '${id}' not found`);
@@ -812,8 +906,8 @@ export class PhrService {
   }
 
   async updateDocument(user: AuthenticatedUser, id: string, dto: UpdateDocumentDto) {
-    const { ctx } = await this.resolvePatientContext(user);
-    await this.getDocument(user, id);
+    const doc = await this.getDocument(user, id);
+    const { ctx } = await this.resolvePatientContext(user, doc.patientId, ConsentDataType.documents);
 
     const updateData: any = {};
     if (dto.status !== undefined) updateData.status = dto.status;

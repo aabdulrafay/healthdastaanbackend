@@ -97,12 +97,17 @@ export class ConsentService {
       }
     }
 
-    // Verify polymorphic grantee existence
+    // Verify polymorphic grantee existence and administrator approval
     let granteeName = dto.granteeId;
     if (dto.granteeType === ConsentGranteeType.practitioner) {
       const practitioner = await this.consentRepository.findPractitionerById(dto.granteeId);
       if (!practitioner) {
         throw new NotFoundException(`Practitioner grantee not found with ID ${dto.granteeId}`);
+      }
+      if (!practitioner.verified || practitioner.verificationStatus !== 'approved') {
+        throw new BadRequestException(
+          'Cannot grant consent to an unverified or unapproved practitioner',
+        );
       }
       granteeName = `Dr. ${practitioner.givenName} ${practitioner.familyName}`;
     } else if (dto.granteeType === ConsentGranteeType.organization) {
@@ -391,23 +396,30 @@ export class ConsentService {
   // ============================================================================
 
   async listReceivedConsents(user: AuthenticatedUser, filters: QueryReceivedConsentsDto) {
-    // 1. Check if caller is a Practitioner
-    let practitionerId = user.practitionerId;
-    if (!practitionerId) {
-      const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
-      if (practitioner) {
-        practitionerId = practitioner.id;
+    // 1. Check if caller is an administrator-verified Practitioner
+    let approvedPractitionerId: string | null = null;
+    const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
+    if (practitioner) {
+      if (practitioner.verified && practitioner.verificationStatus === 'approved') {
+        approvedPractitionerId = practitioner.id;
       }
+    } else if (user.practitionerId && user.practitionerVerified) {
+      approvedPractitionerId = user.practitionerId;
     }
 
-    // 2. Check if caller belongs to any organizations
+    // 2. Check if caller belongs to any verified organizations
     const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
-    const memberOrgIds = memberships.map((m) => m.organizationId);
+    const verifiedMemberships = memberships.filter(
+      (m: any) => !m.organization?.status || m.organization.status === OrganizationStatus.verified,
+    );
+    const memberOrgIds = verifiedMemberships.map((m) => m.organizationId);
 
     // Specific organization requested
     if (filters.organizationId) {
       if (!memberOrgIds.includes(filters.organizationId)) {
-        throw new ForbiddenException('You are not an active member of the specified organization');
+        throw new ForbiddenException(
+          'You are not an active member of the specified verified organization',
+        );
       }
       return this.consentRepository.findReceivedConsents(
         ConsentGranteeType.organization,
@@ -416,16 +428,16 @@ export class ConsentService {
       );
     }
 
-    // Practitioner queries their direct consents
-    if (practitionerId) {
+    // Approved practitioner queries their direct consents
+    if (approvedPractitionerId) {
       return this.consentRepository.findReceivedConsents(
         ConsentGranteeType.practitioner,
-        [practitionerId],
+        [approvedPractitionerId],
         filters,
       );
     }
 
-    // Organization staff queries facility consents
+    // Verified organization staff queries facility consents
     if (memberOrgIds.length > 0) {
       return this.consentRepository.findReceivedConsents(
         ConsentGranteeType.organization,
@@ -435,7 +447,7 @@ export class ConsentService {
     }
 
     throw new ForbiddenException(
-      'Caller is neither a verified practitioner nor an active organization staff member',
+      'Caller is neither a verified practitioner nor an active staff member of a verified organization',
     );
   }
 
