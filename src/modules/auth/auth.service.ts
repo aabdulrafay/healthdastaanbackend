@@ -15,6 +15,7 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { MailService } from '../mail/mail.service';
+import { AuditService } from '../audit/audit.service';
 import {
   encryptCnic,
   decryptCnic,
@@ -30,6 +31,7 @@ import {
   PractitionerCategory,
   Gender,
   IdentifierType,
+  AuditOutcome,
 } from '@prisma/client';
 import { AuthRepository, UserWithProfiles } from './auth.repository';
 import {
@@ -61,6 +63,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     @Optional() private readonly mailService?: MailService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   // ============================================================================
@@ -318,6 +321,14 @@ export class AuthService {
         'verify_account',
       );
     }
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'AUTH_REGISTER_PATIENT',
+      resourceType: 'User',
+      resourceId: user.id,
+      metadata: { role: 'patient', nationalityCode },
+    });
 
     return {
       userId: user.id,
@@ -594,6 +605,14 @@ export class AuthService {
       );
     }
 
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'AUTH_REGISTER_PRACTITIONER',
+      resourceType: 'User',
+      resourceId: user.id,
+      metadata: { role: 'practitioner', category: dto.category, registrationNumber: dto.registrationNumber },
+    });
+
     return {
       userId: user.id,
       roles: [],
@@ -654,6 +673,16 @@ export class AuthService {
     const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isPasswordValid) {
       await this.authRepository.incrementFailedLogin(user.id);
+      void this.auditService?.log({
+        actorUserId: user.id,
+        actionCode: 'AUTH_LOGIN_FAILED',
+        outcome: AuditOutcome.failure,
+        resourceType: 'User',
+        resourceId: user.id,
+        ipAddress,
+        userAgent,
+        metadata: { reason: 'invalid_password' },
+      });
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -722,6 +751,16 @@ export class AuthService {
     // Issue tokens
     const tokens = await this.issueTokenPair(user, ipAddress, userAgent);
 
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'AUTH_LOGIN_SUCCESS',
+      resourceType: 'User',
+      resourceId: user.id,
+      ipAddress,
+      userAgent,
+      metadata: { platform: dto.platform || 'web' },
+    });
+
     return {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
@@ -782,6 +821,14 @@ export class AuthService {
         );
       }
     }
+
+    void this.auditService?.log({
+      actorUserId: activeCode.userId,
+      actionCode: 'AUTH_VERIFY_OTP',
+      resourceType: 'User',
+      resourceId: activeCode.userId,
+      metadata: { purpose },
+    });
 
     return {
       message:
@@ -925,6 +972,13 @@ export class AuthService {
       this.logger.warn(`Failed to dispatch password changed email for user ${targetUserId}: ${err.message}`);
     }
 
+    void this.auditService?.log({
+      actorUserId: targetUserId,
+      actionCode: 'AUTH_RESET_PASSWORD',
+      resourceType: 'User',
+      resourceId: targetUserId,
+    });
+
     return {
       message: 'Password reset successful. Please log in with your new password.',
     };
@@ -1026,6 +1080,12 @@ export class AuthService {
 
     if (existingToken && !existingToken.revokedAt) {
       await this.authRepository.revokeRefreshToken(existingToken.id);
+      void this.auditService?.log({
+        actorUserId: existingToken.userId,
+        actionCode: 'AUTH_LOGOUT',
+        resourceType: 'RefreshToken',
+        resourceId: existingToken.id,
+      });
     }
 
     return {
