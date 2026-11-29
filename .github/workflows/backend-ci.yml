@@ -42,11 +42,8 @@ jobs:
       CORS_ALLOWED_ORIGINS: http://localhost:3000
       THROTTLE_TTL: 60
       THROTTLE_LIMIT: 100
-      S3_ENDPOINT: https://dummy-account.r2.cloudflarestorage.com
       S3_REGION: auto
       S3_BUCKET_NAME: healthdastaan-docs
-      S3_ACCESS_KEY_ID: dummy_cloudflare_r2_access_key
-      S3_SECRET_ACCESS_KEY: dummy_cloudflare_r2_secret_key
       S3_USE_SSL: true
       AI_SERVICE_URL: http://localhost:8000
       LLM_MODEL: llama3.2

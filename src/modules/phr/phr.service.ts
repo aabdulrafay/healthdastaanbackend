@@ -74,7 +74,17 @@ export class PhrService {
     const storage = this.configService.get('app.storage');
     this.bucketName = storage?.bucketName || 'healthdastaan-docs';
 
-    if (storage?.accessKeyId && storage?.secretAccessKey && storage?.endpoint) {
+    const isDummyTestStorage =
+      process.env.NODE_ENV === 'test' &&
+      (String(storage?.endpoint || '').includes('dummy-account') ||
+        String(storage?.accessKeyId || '').startsWith('dummy_'));
+
+    if (
+      storage?.accessKeyId &&
+      storage?.secretAccessKey &&
+      storage?.endpoint &&
+      !isDummyTestStorage
+    ) {
       try {
         const rawEndpoint = storage.endpoint.startsWith('http')
           ? storage.endpoint
