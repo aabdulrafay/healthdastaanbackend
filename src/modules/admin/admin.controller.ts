@@ -17,7 +17,9 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@ne
 import { Request } from 'express';
 import { AdminService } from './admin.service';
 import {
+  ListPractitionersQueryDto,
   ListUsersQueryDto,
+  UpdatePractitionerVerificationDto,
   UpdateUserStatusDto,
   CreateAdminDto,
   UpdateAdminDto,
@@ -200,6 +202,43 @@ export class AdminController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Audit log entries retrieved' })
   async listAuditLogs(@Query() query: ListAuditLogsQueryDto) {
     return this.adminService.listAuditLogs(query);
+  }
+
+  // ============================================================================
+  // Practitioner Credential Verification (super_admin, verification_admin)
+  // ============================================================================
+
+  @Get('practitioners')
+  @Roles('super_admin', 'verification_admin')
+  @ApiOperation({ summary: 'List practitioners with optional verification status filtering' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Practitioners list retrieved' })
+  async listPractitioners(@Query() query: ListPractitionersQueryDto) {
+    return this.adminService.listPractitioners(query);
+  }
+
+  @Get('practitioners/:id')
+  @Roles('super_admin', 'verification_admin')
+  @ApiOperation({ summary: 'Retrieve full practitioner profile and uploaded license credentials' })
+  @ApiParam({ name: 'id', description: 'Practitioner UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Practitioner details retrieved' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Practitioner not found' })
+  async getPractitionerById(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.adminService.getPractitionerById(id);
+  }
+
+  @Patch('practitioners/:id/verification')
+  @Roles('super_admin', 'verification_admin')
+  @ApiOperation({ summary: 'Approve, reject, or reset a practitioner credential verification' })
+  @ApiParam({ name: 'id', description: 'Practitioner UUID' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Practitioner verification status updated' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Practitioner not found' })
+  async updatePractitionerVerification(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdatePractitionerVerificationDto,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updatePractitionerVerification(id, dto, admin.id, this.getClientIp(req));
   }
 
   // ============================================================================

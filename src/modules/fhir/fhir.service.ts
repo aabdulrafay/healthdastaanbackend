@@ -36,9 +36,9 @@ export class FhirService {
   private createDbContext(user: AuthenticatedUser, targetPatientId?: string): DbContext {
     const ctx: DbContext = {
       userId: user.id,
-      patientId: targetPatientId || user.patientId || undefined,
+      patientId: user.patientId || undefined,
       practitionerId: user.practitionerId || undefined,
-      organizationId: SYSTEM_ORGANIZATION_ID,
+      organizationId: user.organizationIds?.[0] || undefined,
     };
     if (targetPatientId) {
       ctx.authorizedPatientIds = [targetPatientId];
@@ -66,49 +66,65 @@ export class FhirService {
       return;
     }
 
-    // 2. Resolve Practitioner or Organization Grantee
-    let granteeType: ConsentGranteeType = ConsentGranteeType.practitioner;
-    let granteeId: string | null = user.practitionerId || null;
+    // 2. Resolve approved Practitioner or verified Organization grantees
+    const candidateGrantees: Array<{ granteeType: ConsentGranteeType; granteeId: string }> = [];
 
-    if (!granteeId) {
-      const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
-      if (practitioner) {
-        granteeId = practitioner.id;
+    const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
+    if (
+      practitioner &&
+      practitioner.verified === true &&
+      practitioner.verificationStatus === 'approved'
+    ) {
+      candidateGrantees.push({
+        granteeType: ConsentGranteeType.practitioner,
+        granteeId: practitioner.id,
+      });
+    } else if (!practitioner && user.practitionerId && user.practitionerVerified) {
+      candidateGrantees.push({
+        granteeType: ConsentGranteeType.practitioner,
+        granteeId: user.practitionerId,
+      });
+    }
+
+    const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
+    for (const membership of memberships) {
+      if (membership.organization?.status && membership.organization.status !== 'verified') {
+        continue;
+      }
+      candidateGrantees.push({
+        granteeType: ConsentGranteeType.organization,
+        granteeId: membership.organizationId,
+      });
+    }
+
+    if (candidateGrantees.length === 0) {
+      throw new ForbiddenException(
+        'User is neither the patient nor an administrator-approved practitioner or verified organization staff member',
+      );
+    }
+
+    // 3. Verify Active Consent across all verified grantee identities
+    for (const candidate of candidateGrantees) {
+      const hasConsent = await this.consentService.hasActiveConsent({
+        patientId: targetPatientId,
+        granteeType: candidate.granteeType,
+        granteeId: candidate.granteeId,
+        dataType,
+        purpose,
+        actorUserId: user.id,
+      });
+      if (hasConsent) {
+        return;
       }
     }
 
-    if (!granteeId) {
-      const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
-      if (memberships.length > 0) {
-        granteeType = ConsentGranteeType.organization;
-        granteeId = memberships[0].organizationId;
-      }
-    }
-
-    if (!granteeId) {
-      throw new ForbiddenException(
-        'User is neither the patient nor an authorized practitioner/organization',
-      );
-    }
-
-    // 3. Verify Active Consent
-    const hasConsent = await this.consentService.hasActiveConsent({
-      patientId: targetPatientId,
-      granteeType,
-      granteeId,
-      dataType,
-      purpose,
-      actorUserId: user.id,
-    });
-
-    if (!hasConsent) {
-      this.logger.warn(
-        `[SECURITY] Access denied to patient ${targetPatientId} for grantee ${granteeId} (${dataType})`,
-      );
-      throw new ForbiddenException(
-        'Access denied: Active, unexpired patient consent is required for clinical data access.',
-      );
-    }
+    const primaryGrantee = candidateGrantees[0].granteeId;
+    this.logger.warn(
+      `[SECURITY] Access denied to patient ${targetPatientId} for grantee ${primaryGrantee} (${dataType})`,
+    );
+    throw new ForbiddenException(
+      'Access denied: Active, unexpired patient consent is required for clinical data access.',
+    );
   }
 
   /**

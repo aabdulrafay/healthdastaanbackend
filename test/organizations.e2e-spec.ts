@@ -165,36 +165,14 @@ describe('Organizations & API Clients System (e2e)', () => {
   // 2. Organization Members & Login /me Response
   // ============================================================================
 
-  describe('2. POST /v1/auth/login and GET /v1/auth/me (Organization Memberships)', () => {
-    it('should return user organizations and role in login response', async () => {
+  describe('2. POST /v1/auth/login and GET /v1/auth/me (Pending Organization Gate)', () => {
+    it('should block pending organization admin from logging in before admin verification', async () => {
       const res = await request(app.getHttpServer())
         .post('/v1/auth/login')
         .send({ identifier: orgAdminEmail, password });
 
-      expect(res.status).toBe(200);
-      expect(res.body.accessToken).toBeDefined();
-      orgAdminToken = res.body.accessToken;
-
-      expect(res.body.user).toBeDefined();
-      expect(Array.isArray(res.body.user.organizations)).toBe(true);
-      expect(res.body.user.organizations.length).toBeGreaterThan(0);
-
-      const org = res.body.user.organizations.find((o: any) => o.id === createdOrgId);
-      expect(org).toBeDefined();
-      expect(org.role).toBe('owner');
-      expect(org.typeCode).toBe('hospital');
-    });
-
-    it('should return user organizations and role in GET /v1/auth/me', async () => {
-      const res = await request(app.getHttpServer())
-        .get('/v1/auth/me')
-        .set('Authorization', `Bearer ${orgAdminToken}`);
-
-      expect(res.status).toBe(200);
-      expect(Array.isArray(res.body.organizations)).toBe(true);
-      const org = res.body.organizations.find((o: any) => o.id === createdOrgId);
-      expect(org).toBeDefined();
-      expect(org.role).toBe('owner');
+      expect(res.status).toBe(403);
+      expect(res.body.message).toContain('pending administrator verification');
     });
   });
 
@@ -235,6 +213,32 @@ describe('Organizations & API Clients System (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('verified');
       expect(res.body.previousStatus).toBe('pending');
+    });
+
+    it('should allow organization admin to login and inspect verified organizations in /auth/me after approval', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .send({ identifier: orgAdminEmail, password });
+
+      expect(res.status).toBe(200);
+      expect(res.body.accessToken).toBeDefined();
+      orgAdminToken = res.body.accessToken;
+
+      expect(res.body.user.roles).toContain('org_owner');
+      const org = res.body.user.organizations.find((o: any) => o.id === createdOrgId);
+      expect(org).toBeDefined();
+      expect(org.role).toBe('owner');
+      expect(org.typeCode).toBe('hospital');
+      expect(org.status).toBe('verified');
+
+      const meRes = await request(app.getHttpServer())
+        .get('/v1/auth/me')
+        .set('Authorization', `Bearer ${orgAdminToken}`);
+
+      expect(meRes.status).toBe(200);
+      const meOrg = meRes.body.organizations.find((o: any) => o.id === createdOrgId);
+      expect(meOrg).toBeDefined();
+      expect(meOrg.status).toBe('verified');
     });
   });
 
@@ -355,7 +359,7 @@ describe('Organizations & API Clients System (e2e)', () => {
       expect(clinicMembership.staffRole).toBe('owner');
       expect(clinicMembership.organization.isIndividual).toBe(true);
       expect(clinicMembership.organization.typeCode).toBe('clinic');
-      expect(clinicMembership.organization.status).toBe('verified');
+      expect(clinicMembership.organization.status).toBe('pending');
 
       // Verify practitioner role link
       const roles = await prisma.practitionerRole.findMany({

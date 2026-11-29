@@ -4,3 +4,4 @@ export * from './create-admin.dto';
 export * from './update-admin.dto';
 export * from './update-feature-flag.dto';
 export * from './list-audit-logs-query.dto';
+export * from './practitioner-verification.dto';

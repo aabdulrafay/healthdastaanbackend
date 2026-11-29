@@ -34,7 +34,7 @@ export class AuthRepository {
    * Run operations inside a Prisma transaction
    */
   async transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(fn);
+    return this.prisma.$transaction(fn, { maxWait: 10000, timeout: 20000 });
   }
 
   /**
@@ -269,6 +269,53 @@ export class AuthRepository {
         replacedById,
       },
     });
+  }
+
+  /**
+   * Atomically claim an unrevoked refresh token and issue its replacement inside one transaction
+   */
+  async rotateRefreshToken(params: {
+    oldTokenId: string;
+    userId: string;
+    newTokenHash: string;
+    familyId: string;
+    expiresAt: Date;
+    userAgent?: string;
+    ipAddress?: string;
+  }): Promise<{ rotated: boolean; token?: RefreshToken }> {
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.refreshToken.updateMany({
+        where: {
+          id: params.oldTokenId,
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: new Date(),
+        },
+      });
+
+      if (claimed.count === 0) {
+        return { rotated: false };
+      }
+
+      const token = await tx.refreshToken.create({
+        data: {
+          userId: params.userId,
+          tokenHash: params.newTokenHash,
+          familyId: params.familyId,
+          expiresAt: params.expiresAt,
+          userAgent: params.userAgent,
+          ipAddress: params.ipAddress,
+        },
+      });
+
+      await tx.refreshToken.update({
+        where: { id: params.oldTokenId },
+        data: { replacedById: token.id },
+      });
+
+      return { rotated: true, token };
+    }, { maxWait: 10000, timeout: 20000 });
   }
 
   /**

@@ -19,6 +19,8 @@ export const DEFAULT_FEATURE_FLAGS = [
 export class FeatureFlagsService implements OnModuleInit {
   private readonly logger = new Logger(FeatureFlagsService.name);
   private readonly cache = new Map<string, { isEnabled: boolean; disabledReason: string | null }>();
+  private lastRefreshedAt = 0;
+  private readonly CACHE_TTL_MS = 30_000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -68,12 +70,20 @@ export class FeatureFlagsService implements OnModuleInit {
           disabledReason: flag.disabledReason,
         });
       }
+      this.lastRefreshedAt = Date.now();
     } catch (err) {
       this.logger.error(`Failed to refresh feature flags cache: ${err}`);
     }
   }
 
+  private async ensureFreshCache(): Promise<void> {
+    if (this.lastRefreshedAt > 0 && Date.now() - this.lastRefreshedAt > this.CACHE_TTL_MS) {
+      await this.refreshCache();
+    }
+  }
+
   async isFeatureEnabled(flagKey: string): Promise<boolean> {
+    await this.ensureFreshCache();
     if (this.cache.has(flagKey)) {
       return this.cache.get(flagKey)!.isEnabled;
     }
@@ -98,6 +108,7 @@ export class FeatureFlagsService implements OnModuleInit {
   async getFlagDetails(
     flagKey: string,
   ): Promise<{ isEnabled: boolean; disabledReason: string | null }> {
+    await this.ensureFreshCache();
     if (this.cache.has(flagKey)) {
       return this.cache.get(flagKey)!;
     }

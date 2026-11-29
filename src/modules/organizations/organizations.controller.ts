@@ -24,6 +24,8 @@ import { Request } from 'express';
 import { OrganizationsService } from './organizations.service';
 import { RegisterOrganizationDto, CreateApiClientDto } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
 import { RequireFeatureFlag } from '../feature-flags/feature-flag.decorator';
@@ -69,7 +71,8 @@ export class OrganizationsController {
   // ============================================================================
 
   @Get('me/api-clients')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @ApiOperation({
     summary: 'List API clients belonging to the authenticated user’s organization',
@@ -85,7 +88,8 @@ export class OrganizationsController {
   }
 
   @Post('me/api-clients')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -111,7 +115,8 @@ export class OrganizationsController {
   }
 
   @Delete('me/api-clients/:id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Revoke an organization API client credential' })
   @ApiParam({ name: 'id', description: 'API Client UUID' })

@@ -1,0 +1,477 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request from 'supertest';
+import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/database/prisma.service';
+import {
+  AdminRole,
+  ConsentDataType,
+  ConsentGranteeType,
+  ConsentPurpose,
+  Gender,
+  UserRole,
+  UserStatus,
+} from '@prisma/client';
+
+jest.setTimeout(90000);
+
+describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+
+  const runId = Date.now().toString().slice(-6);
+  const password = 'StrongSecurePassword123!';
+  const adminEmail = `audit_admin_${runId}@test.com`;
+  const doctorEmail = `pending_doc_${runId}@test.com`;
+  const orgEmail = `pending_org_${runId}@test.com`;
+  const orgAdminEmail = `pending_org_admin_${runId}@test.com`;
+  const dualEmail = `dual_patient_${runId}@test.com`;
+  const targetPatientEmail = `target_patient_${runId}@test.com`;
+
+  let adminToken: string;
+  let adminUserId: string;
+  let doctorUserId: string;
+  let doctorPractitionerId: string;
+  let orgId: string;
+  let orgAdminUserId: string;
+  let dualUserId: string;
+  let dualToken: string;
+  let targetPatientUserId: string;
+  let targetPatientId: string;
+  let targetPatientToken: string;
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+
+    prisma = app.get<PrismaService>(PrismaService);
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const admin = await prisma.user.create({
+      data: {
+        email: adminEmail,
+        passwordHash,
+        role: UserRole.admin,
+        status: UserStatus.active,
+        nationalityCode: 'PK',
+        adminProfile: {
+          create: {
+            isSuperAdmin: true,
+            roles: [AdminRole.super_admin, AdminRole.verification_admin],
+          },
+        },
+      },
+    });
+    adminUserId = admin.id;
+
+    const targetPatientUser = await prisma.user.create({
+      data: {
+        email: targetPatientEmail,
+        passwordHash,
+        role: UserRole.patient,
+        status: UserStatus.active,
+        nationalityCode: 'PK',
+        patient: {
+          create: {
+            givenName: 'Target',
+            familyName: 'Patient',
+            gender: Gender.female,
+            dob: new Date('1992-05-10'),
+          },
+        },
+      },
+      include: { patient: true },
+    });
+    targetPatientUserId = targetPatientUser.id;
+    targetPatientId = targetPatientUser.patient!.id;
+
+    const adminLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: adminEmail, password })
+      .expect(200);
+    adminToken = adminLogin.body.accessToken;
+
+    const targetLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: targetPatientEmail, password })
+      .expect(200);
+    targetPatientToken = targetLogin.body.accessToken;
+  });
+
+  afterAll(async () => {
+    try {
+      const userIds = [
+        adminUserId,
+        doctorUserId,
+        orgAdminUserId,
+        dualUserId,
+        targetPatientUserId,
+      ].filter(Boolean);
+
+      await prisma.consent.deleteMany({
+        where: { patientId: targetPatientId },
+      });
+      await prisma.practitionerRole.deleteMany({
+        where: { practitioner: { userId: { in: userIds } } },
+      });
+      await prisma.apiClient.deleteMany({
+        where: { organization: { contactEmail: { in: [doctorEmail, orgEmail, dualEmail] } } },
+      });
+      await prisma.organizationMember.deleteMany({
+        where: { userId: { in: userIds } },
+      });
+      await prisma.organization.deleteMany({
+        where: { contactEmail: { in: [doctorEmail, orgEmail, dualEmail] } },
+      });
+      await prisma.practitioner.deleteMany({
+        where: { userId: { in: userIds } },
+      });
+      await prisma.patientIdentifier.deleteMany({
+        where: { patient: { userId: { in: userIds } } },
+      });
+      await prisma.patient.deleteMany({
+        where: { userId: { in: userIds } },
+      });
+      await prisma.refreshToken.deleteMany({
+        where: { userId: { in: userIds } },
+      });
+      await prisma.verificationCode.deleteMany({
+        where: { userId: { in: userIds } },
+      });
+      await prisma.adminProfile.deleteMany({
+        where: { userId: { in: userIds } },
+      });
+      await prisma.auditLog.deleteMany({
+        where: { actorUserId: { in: userIds } },
+      });
+      await prisma.user.deleteMany({
+        where: { id: { in: userIds } },
+      });
+    } catch {
+      // ignore cleanup failures
+    }
+    if (app) {
+      await app.close();
+    }
+  });
+
+  it('1. Blocks newly registered practitioner even after OTP verification until admin approves', async () => {
+    const regRes = await request(app.getHttpServer())
+      .post('/v1/auth/register/practitioner')
+      .send({
+        fullName: 'Dr. Pending Clinician',
+        email: doctorEmail,
+        password,
+        nationality_code: 'PK',
+        registrationCountry: 'PK',
+        registrationNumber: `PMDC-AUD-${runId}`,
+        category: 'psychiatrist',
+      })
+      .expect(201);
+
+    expect(regRes.body.roles).toEqual([]);
+    doctorUserId = regRes.body.userId;
+
+    const dbDoc = await prisma.user.findUnique({
+      where: { id: doctorUserId },
+      include: {
+        practitioner: true,
+        organizationMembers: { include: { organization: true } },
+      },
+    });
+    expect(dbDoc?.practitioner?.verified).toBe(false);
+    expect(dbDoc?.practitioner?.verificationStatus).toBe('pending');
+    expect(dbDoc?.organizationMembers[0]?.organization.isIndividual).toBe(true);
+    expect(dbDoc?.organizationMembers[0]?.organization.status).toBe('pending');
+    doctorPractitionerId = dbDoc!.practitioner!.id;
+
+    // Complete OTP verification
+    const otp = '112233';
+    await prisma.verificationCode.create({
+      data: {
+        userId: doctorUserId,
+        channel: 'email',
+        purpose: 'verify_account',
+        codeHash: crypto.createHash('sha256').update(otp).digest('hex'),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/verify-otp')
+      .send({ userId: doctorUserId, code: otp, purpose: 'verify_account' })
+      .expect(200);
+
+    // CRITICAL: OTP alone MUST NOT allow doctor login!
+    const loginPending = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: doctorEmail, password })
+      .expect(403);
+    expect(loginPending.body.message).toContain('pending administrator verification');
+
+    // Patient CANNOT grant consent to unverified practitioner
+    await request(app.getHttpServer())
+      .post('/v1/consents')
+      .set('Authorization', `Bearer ${targetPatientToken}`)
+      .send({
+        granteeType: ConsentGranteeType.practitioner,
+        granteeId: doctorPractitionerId,
+        dataType: ConsentDataType.all,
+        purpose: ConsentPurpose.treatment,
+        periodEnd: new Date(Date.now() + 86400000).toISOString(),
+      })
+      .expect(400);
+  });
+
+  it('2. Approves practitioner via Admin API -> unlocks login, refresh, consent, and PHR access -> then revokes on rejection', async () => {
+    const listRes = await request(app.getHttpServer())
+      .get('/v1/admin/practitioners?verificationStatus=pending')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(listRes.body.items.some((p: any) => p.id === doctorPractitionerId)).toBe(true);
+
+    // Admin approves practitioner
+    const approveRes = await request(app.getHttpServer())
+      .patch(`/v1/admin/practitioners/${doctorPractitionerId}/verification`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'approved', reason: 'PMDC registry verified' })
+      .expect(200);
+    expect(approveRes.body.verified).toBe(true);
+    expect(approveRes.body.verificationStatus).toBe('approved');
+
+    // Login succeeds after approval
+    const loginRes = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: doctorEmail, password })
+      .expect(200);
+    const docAccessToken = loginRes.body.accessToken;
+    const docRefreshToken = loginRes.body.refreshToken;
+    expect(loginRes.body.user.roles).toContain('practitioner');
+    expect(loginRes.body.user.roles).toContain('org_owner');
+    expect(loginRes.body.user.practitioner.verified).toBe(true);
+
+    // Refresh succeeds
+    const refreshRes = await request(app.getHttpServer())
+      .post('/v1/auth/refresh')
+      .send({ refreshToken: docRefreshToken })
+      .expect(200);
+    const rotatedRefresh = refreshRes.body.refreshToken;
+
+    // Target patient can now grant consent to verified doctor
+    await request(app.getHttpServer())
+      .post('/v1/consents')
+      .set('Authorization', `Bearer ${targetPatientToken}`)
+      .send({
+        granteeType: ConsentGranteeType.practitioner,
+        granteeId: doctorPractitionerId,
+        dataType: ConsentDataType.all,
+        purpose: ConsentPurpose.treatment,
+        periodEnd: new Date(Date.now() + 86400000).toISOString(),
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .get('/v1/consents/received')
+      .set('Authorization', `Bearer ${docAccessToken}`)
+      .expect(200);
+
+    // Admin rejects / revokes practitioner -> immediate revocation of JWT, refresh token, and login
+    await request(app.getHttpServer())
+      .patch(`/v1/admin/practitioners/${doctorPractitionerId}/verification`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'rejected', reason: 'License suspended' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Authorization', `Bearer ${docAccessToken}`)
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .get('/v1/consents/received')
+      .set('Authorization', `Bearer ${docAccessToken}`)
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/refresh')
+      .send({ refreshToken: rotatedRefresh })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: doctorEmail, password })
+      .expect(403);
+  });
+
+  it('3. Dual-role Patient+Pending Practitioner retains patient access only and cannot call practitioner APIs', async () => {
+    const regPat = await request(app.getHttpServer())
+      .post('/v1/auth/register/patient')
+      .send({
+        email: dualEmail,
+        password,
+        fullName: 'Dual Role Patient',
+        nationality_code: 'PK',
+      })
+      .expect(201);
+    dualUserId = regPat.body.userId;
+
+    const otp = '223344';
+    await prisma.verificationCode.create({
+      data: {
+        userId: dualUserId,
+        channel: 'email',
+        purpose: 'verify_account',
+        codeHash: crypto.createHash('sha256').update(otp).digest('hex'),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+    await request(app.getHttpServer())
+      .post('/v1/auth/verify-otp')
+      .send({ userId: dualUserId, code: otp, purpose: 'verify_account' })
+      .expect(200);
+
+    // Link pending practitioner profile
+    const linkRes = await request(app.getHttpServer())
+      .post('/v1/auth/register/practitioner')
+      .send({
+        email: dualEmail,
+        password,
+        fullName: 'Dr. Dual Role',
+        nationality_code: 'PK',
+        registrationNumber: `PMDC-DUAL-AUD-${runId}`,
+        category: 'general_physician',
+      })
+      .expect(201);
+
+    expect(linkRes.body.roles).toEqual(['patient']);
+    expect(linkRes.body.roles).not.toContain('practitioner');
+
+    // Dual-role login remains functional as patient ONLY
+    const dualLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: dualEmail, password })
+      .expect(200);
+    dualToken = dualLogin.body.accessToken;
+    expect(dualLogin.body.user.roles).toEqual(['patient']);
+    expect(dualLogin.body.user.practitioner.verificationStatus).toBe('pending');
+
+    // Can access own patient profile
+    await request(app.getHttpServer())
+      .get('/v1/phr/me')
+      .set('Authorization', `Bearer ${dualToken}`)
+      .expect(200);
+
+    // Cannot access received consents or target patient records
+    await request(app.getHttpServer())
+      .get('/v1/consents/received')
+      .set('Authorization', `Bearer ${dualToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get(`/v1/phr/encounters?patientId=${targetPatientId}`)
+      .set('Authorization', `Bearer ${dualToken}`)
+      .expect(403);
+  });
+
+  it('4. Organization lifecycle: blocks pending org, allows verified org, revokes all sessions on suspend, and omits userId in forgotPassword', async () => {
+    const forgotRes = await request(app.getHttpServer())
+      .post('/v1/auth/forgot-password')
+      .send({ identifier: targetPatientEmail })
+      .expect(200);
+    expect(forgotRes.body.userId).toBeUndefined();
+
+    const regOrg = await request(app.getHttpServer())
+      .post('/v1/organizations/register')
+      .send({
+        name: `Audit Org ${runId}`,
+        type_code: 'clinic',
+        official_email: orgEmail,
+        phone: '+92518463001',
+        admin_full_name: 'Org Owner',
+        admin_email: orgAdminEmail,
+        admin_password: password,
+        nationality_code: 'PK',
+      })
+      .expect(201);
+    orgId = regOrg.body.organization.id;
+    orgAdminUserId = regOrg.body.admin.id;
+
+    // Verify OTP for org admin
+    const otp = '334455';
+    await prisma.verificationCode.create({
+      data: {
+        userId: orgAdminUserId,
+        channel: 'email',
+        purpose: 'verify_account',
+        codeHash: crypto.createHash('sha256').update(otp).digest('hex'),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+    await request(app.getHttpServer())
+      .post('/v1/auth/verify-otp')
+      .send({ userId: orgAdminUserId, code: otp, purpose: 'verify_account' })
+      .expect(200);
+
+    // Pending org login blocked even after OTP
+    await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: orgAdminEmail, password })
+      .expect(403);
+
+    // Admin verifies org
+    await request(app.getHttpServer())
+      .patch(`/v1/admin/organizations/${orgId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'verified', reason: 'Verified facility' })
+      .expect(200);
+
+    const orgLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: orgAdminEmail, password })
+      .expect(200);
+    const orgToken = orgLogin.body.accessToken;
+    const orgRefresh = orgLogin.body.refreshToken;
+    expect(orgLogin.body.user.roles).toContain('org_owner');
+
+    await request(app.getHttpServer())
+      .get('/v1/organizations/me/api-clients')
+      .set('Authorization', `Bearer ${orgToken}`)
+      .expect(200);
+
+    // Suspend org -> immediate session & token revocation
+    await request(app.getHttpServer())
+      .patch(`/v1/admin/organizations/${orgId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'suspended', reason: 'Compliance audit hold' })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get('/v1/organizations/me/api-clients')
+      .set('Authorization', `Bearer ${orgToken}`)
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/refresh')
+      .send({ refreshToken: orgRefresh })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: orgAdminEmail, password })
+      .expect(403);
+  });
+});

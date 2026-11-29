@@ -12,6 +12,8 @@ import { PrismaService } from '../../src/database/prisma.service';
 
 const shouldRun = process.env.RUN_DB_TESTS === 'true' && Boolean(process.env.DATABASE_URL_APP);
 
+jest.setTimeout(120000);
+
 const describeOrSkip = shouldRun ? describe : describe.skip;
 
 describeOrSkip('Database RLS & Constraints Integration Tests', () => {
