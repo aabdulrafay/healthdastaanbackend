@@ -1,0 +1,150 @@
+<!-- PASTE AS: healthdastaanbackend/docs/contracts/USE_CASES.md (new file) -->
+
+# HealthDastaan – Priority Use Cases (stabilization, 3 Dec 2026)
+
+These 12 use cases are the priority workflows for stabilization and the demo. They do NOT replace the complete functional specifications. The full scope is in docs/contracts/UNIFIED_SRS_v6.md and docs/contracts/M1-M10_TEAM_REVIEW.md.
+
+Rules for every use case:
+- Identity, role, patientId, practitionerId and organizationId always come from the token on the backend, checked against the current account state.
+- Every "Must reject" line needs a negative test. Every reject returns a clear errorCode and never leaks data.
+- Every clinical read by someone other than the patient writes an audit_log row (granted or denied).
+
+Actors: Patient (role patient, mobile); Doctor (role practitioner, mobile and web /doctor); Clinic staff (role org_staff, web /org); Admin (roles super_admin, verification_admin, admin portal); System (backend jobs only, e.g. FHIR sync to HAPI).
+
+## UC-01 Patient registration with CNIC and OTP
+Actor: Patient (mobile). Related: UC-M1-01, UC-M1-02, UC-M1-03, UC-M1-15; FR-001; BR-M1-01.
+Main flow:
+1. Patient enters name, CNIC (or other identifier allowed for their nationality), phone, date of birth, gender and password.
+2. Backend validates the registration details and creates a temporary verification challenge. Do not create permanent user, patient or identifier records before successful OTP verification.
+3. After successful OTP verification, resolve the patient identity through MPI and atomically create the required permanent records. Failed, expired or abandoned verification must not leave permanent unverified accounts.
+4. If the OTP did not arrive, patient taps "Resend"; backend sends a new code and the old one stops working.
+Must reject: a verified national identity that already belongs to an active patient (409, generic message, no detail about the other account); wrong, expired or replayed OTP; too many resend requests (429); two registrations at the same time for the same identity creating two accounts; weak password; login before OTP verification.
+Endpoints: POST /v1/auth/register, POST /v1/auth/verify-otp, POST /v1/auth/resend-otp.
+Fixed by: P2, P3, P6.
+
+## UC-02 Login, session refresh and logout
+Actors: all (mobile, web, admin). Related: UC-M1-04, UC-M1-09, UC-M1-13, UC-M1-16, UC-M1-17, UC-M1-19; FR-097.
+Main flow:
+1. User logs in with phone/CNIC/email and password.
+2. Backend returns access + refresh tokens. Mobile stores them in flutter_secure_storage. Web and admin never see tokens in the browser: their server (BFF) keeps them in HttpOnly cookies.
+3. When the access token expires, the client refreshes once; the old refresh token stops working (rotation).
+4. Logout revokes the refresh token and clears all cached data on the device and in the BFF.
+5. Admin login requires MFA (UC-M1-19, FR-097). If MFA is missing or incomplete, this is a Critical security and acceptance blocker; a warning banner does not satisfy it.
+Must reject: wrong password (generic message); suspended or otherwise ineligible account (also on refresh and on protected requests); reused refresh token (revoke the whole session family); pending practitioner (see UC-03); org_staff opening /doctor, or practitioner opening /org; non-admin opening the admin portal.
+Endpoints: POST /v1/auth/login, POST /v1/auth/refresh, POST /v1/auth/logout, GET /v1/auth/me.
+Fixed by: P2, P6, P7, P8.
+
+## UC-03 Practitioner registration and waiting for approval
+Actor: Doctor (mobile or web). Related: UC-M1-06 to UC-M1-12, UC-M1-14.
+Main flow:
+1. Doctor registers with PMDC registration number, qualification, specialty and credential documents (or, with an existing verified patient account, requests the practitioner role).
+2. Verify the registration OTP before creating permanent practitioner registration records. For an existing verified patient account, use the authorized role-addition workflow.
+3. Create the pending practitioner application and applicable inactive independent organization. Professional login and access remain blocked until admin approval. Logging in as practitioner returns 403 PRACTITIONER_NOT_APPROVED and no professional tokens; the app shows an "awaiting approval" screen.
+4. A dual-role user can still log in, but only the patient role is active until approval. After approval, the user can switch the active role through the approved role-switch workflow.
+5. After approval, the doctor can edit the profile (bio, languages, service mode, fee) through /v1/practitioners/me.
+Must reject: duplicate PMDC registration; login as practitioner before approval; switching to the practitioner role before approval; editing fields that need re-verification (registration number, name).
+Endpoints: POST /v1/auth/register (practitioner), role-addition endpoint (existing), GET/PATCH /v1/practitioners/me.
+Fixed by: P2, P3, P4, P6, P7.
+
+## UC-04 Admin verifies a practitioner
+Actor: Admin (admin portal). Related: M9 verification use cases.
+Main flow:
+1. Admin opens the verification queue (pending first) and opens one application.
+2. Admin sees the real submitted data and documents (through the backend or a short-lived signed URL). Missing data shows "Not provided".
+3. Admin approves, or rejects with a required reason, after a confirmation dialog.
+4. Backend, in one transaction, stores verifiedBy and verifiedAt from the token, activates the doctor's organization on approval, and writes PRACTITIONER_APPROVED or PRACTITIONER_REJECTED to the audit log.
+5. Approved doctors appear in the directory; rejected doctors see the reason in the app.
+Must reject: approving an account whose OTP is not verified; reject without reason; approving or rejecting twice at the same time; any non-admin role; invented default values in the admin UI.
+Endpoints: GET /v1/admin/practitioners, GET /v1/admin/practitioners/:id, POST /v1/admin/practitioners/:id/approve, POST /v1/admin/practitioners/:id/reject, GET /v1/directory/practitioners.
+Fixed by: P2, P4, P8.
+
+## UC-05 Patient manages their own health record
+Actor: Patient (mobile). Related: M4 use cases.
+Main flow:
+1. Patient adds or edits vitals (code + unit), allergies (category, type, criticality), conditions, medicine statements and documents.
+2. Records entered by the patient are marked self-reported and "unconfirmed"; records from a clinic show the source organization and recorder.
+3. Patient sees one timeline built by the backend, with the source of each record.
+4. Each successful write queues a FHIR sync to HAPI automatically (no client call).
+Must reject: patient creating medication requests (prescriptions) or encounters (403); any request carrying another patient's ID; invalid units or codes.
+Endpoints: /v1/phr/me/* (observations, conditions, allergies, medication-statements, documents, timeline).
+Fixed by: P2, P3, P4, P6.
+
+## UC-06 Patient grants consent
+Actor: Patient (mobile). Related: M2 use cases.
+Main flow:
+1. Patient picks a doctor (from the directory) or an organization.
+2. Patient chooses data types (vitals, allergies, conditions, medicines, documents), purpose (treatment), access type (read and/or write; write only for organizations) and expiry date.
+3. Backend creates the consent and writes CONSENT_GRANTED to the audit log. Read and write permissions are independent.
+4. The grantee sees the patient in "Shared patients".
+Must reject: expiry in the past; an unapproved or inactive practitioner or organization as grantee; a second active consent for the same grantee, purpose and access type (update instead).
+Endpoints: POST /v1/consents, GET /v1/consents/me, GET /v1/consents/received.
+Fixed by: P2, P3, P6.
+
+## UC-07 Patient withdraws consent
+Actor: Patient (mobile). Related: M2 use cases.
+Main flow:
+1. Patient opens active consents and withdraws one after a confirmation dialog.
+2. Backend sets status withdrawn with the time, writes CONSENT_WITHDRAWN and invalidates any cached authorization.
+3. The very next request from that grantee is denied and logged as denied.
+Must reject: withdrawing someone else's consent; any access after withdrawal or after expiry; a request already in progress must not disclose data after the withdrawal is committed.
+Endpoints: the existing consent withdraw endpoint, GET /v1/consents/me.
+Fixed by: P3, P4, P6.
+
+## UC-08 Doctor views a shared patient
+Actor: Doctor (web /doctor and mobile).
+Main flow:
+1. Doctor opens "Shared patients": patients with an active consent for this doctor, with granted data types, access type and expiry.
+2. With read consent, doctor opens a patient summary: allergies, active conditions, current medicines, latest vitals – only the consented types.
+3. Every view writes an audit row the patient can see.
+Must reject: a patient without consent (403 + denied audit row); a data type not in the consent; expired or withdrawn consent; a pending or suspended practitioner.
+Endpoints: GET /v1/shared/patients, GET /v1/shared/patients/:patientId/summary, GET /v1/shared/patients/:patientId/{type}.
+Fixed by: P4, P6, P7.
+
+## UC-09 Clinic views and adds a record with consent
+Actor: Clinic staff (web /org). Related: M8 use cases, FR-035.
+Main flow:
+1. Staff sees patients who gave the organization a consent. The list shows only minimal identity (name, age, gender, patient reference) and the consent scope (data types, access types, expiry).
+2. With read consent: staff sees the consented summary (as in UC-08).
+3. With write consent: staff submits a record (lab result or diagnosis) of a consented data type. Before every submission the backend checks current staff membership, clinical permission, organization eligibility and consent. Source organization and recorder come from the token; the record is marked confirmed by the clinic.
+4. With write-only consent: staff can submit records but cannot read any clinical data (no summary, no lists, no FHIR read).
+5. The record appears in the patient's timeline with the clinic's name and is synced to HAPI automatically.
+Must reject: writing without write consent; writing a data type not in the consent; reading clinical data with write-only consent; a forged organizationId in the body; staff who left the organization; staff of another organization.
+Endpoints: GET /v1/shared/patients, GET /v1/shared/patients/:patientId/summary, POST /v1/shared/patients/:patientId/{observations|conditions}.
+Fixed by: P3, P4, P7.
+
+## UC-10 Patient views who accessed their record
+Actor: Patient (mobile). Related: M2 audit use cases.
+Main flow:
+1. Patient opens the access log and sees who viewed or added which data, when, and whether it was granted or denied.
+Must reject: seeing another patient's log; any client editing or deleting log rows (append-only).
+Endpoints: GET /v1/access-log/me (the duplicate /v1/consents/access-log/me is removed after client dependencies are checked).
+Fixed by: P3, P4, P6.
+
+## UC-11 Patient exports their record as FHIR
+Actor: Patient (mobile). Related: M5 use cases.
+Main flow:
+1. Patient taps "Export" and receives a FHIR R4 Bundle of their own record (Patient + clinical resources, validated codes, identifier URIs, emergency contacts).
+Must reject: a patient using /fhir/patients/:id/$everything with another ID; any client calling HAPI directly or triggering a manual sync.
+Endpoints: GET /v1/fhir/me/$everything.
+Fixed by: P3, P4, P6.
+
+## UC-12 Patient manages emergency contacts
+Actor: Patient (mobile). Related: M4 ICE use cases.
+Main flow:
+1. Patient adds, edits or removes an emergency contact (name, relationship, phone).
+2. Contacts are included in the FHIR export as Patient.contact.
+Must reject: another patient's contacts; invalid phone format.
+Endpoints: GET/POST /v1/phr/me/contacts, PATCH/DELETE /v1/phr/me/contacts/:id.
+Fixed by: P3, P4, P6.
+
+## Demo flow (all 12 use cases joined)
+1. Patient registers and verifies OTP (UC-01).
+2. Patient adds vitals, an allergy, a condition, a medicine and an emergency contact (UC-05, UC-12).
+3. Doctor registers and sees "awaiting approval"; practitioner login is blocked (UC-03).
+4. Admin approves the doctor (UC-04).
+5. Patient grants the doctor read consent (vitals, allergies, conditions; treatment; 7 days) and grants the clinic write consent (UC-06).
+6. Doctor opens the shared patient and sees only consented data (UC-08).
+7. Clinic adds a lab result under write consent (UC-09).
+8. Patient sees the new clinic record and the access log (UC-05, UC-10).
+9. Patient withdraws the doctor's consent; the doctor's next request is denied and logged (UC-07).
+10. Patient exports the full record as FHIR (UC-11).
