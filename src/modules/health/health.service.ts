@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from 'src/database/prisma.service';
-import { HealthResponseDto } from './health.dto';
+import { HapiFhirClient } from '../fhir/hapi-fhir.client';
+import { HealthResponseDto, ReadinessResponseDto } from './health.dto';
 
 @Injectable()
 export class HealthService {
@@ -10,6 +11,7 @@ export class HealthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    private readonly hapiClient: HapiFhirClient,
   ) {}
 
   async checkHealth(): Promise<HealthResponseDto> {
@@ -60,5 +62,39 @@ export class HealthService {
       db: dbStatus,
       ai: aiStatus,
     };
+  }
+
+  async checkReadiness(): Promise<ReadinessResponseDto> {
+    const version = this.configService.get<string>('app.appVersion', '1.0.0');
+    const time = new Date().toISOString();
+
+    const [dbResult, hapiResult] = await Promise.all([
+      this.prisma.isHealthy().catch((err) => {
+        this.logger.warn('Readiness check DB probe failed', err);
+        return false;
+      }),
+      this.hapiClient.checkHealth().catch((err) => {
+        this.logger.warn('Readiness check HAPI probe failed', err);
+        return { status: 'down' as const, latencyMs: 0 };
+      }),
+    ]);
+
+    const db: 'ok' | 'down' = dbResult ? 'ok' : 'down';
+    const hapi: 'ok' | 'down' = hapiResult.status === 'up' ? 'ok' : 'down';
+    const ready = db === 'ok' && hapi === 'ok';
+
+    const payload: ReadinessResponseDto = {
+      status: ready ? 'ready' : 'not_ready',
+      version,
+      time,
+      db,
+      hapi,
+    };
+
+    if (!ready) {
+      throw new ServiceUnavailableException(payload);
+    }
+
+    return payload;
   }
 }

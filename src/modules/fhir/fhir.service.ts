@@ -469,7 +469,11 @@ export class FhirService implements OnModuleInit, OnModuleDestroy {
       return PatientMapper.toFhir(patient);
     }
 
-    const ctx = await this.resolveDbContext(callingUser);
+    const ctx = {
+      ...(await this.resolveDbContext(callingUser)),
+      systemContext: true,
+      identityCorrection: true,
+    };
 
     if (normType === 'encounter') {
       const encounter = await this.phrRepository.findEncounterById(id, ctx);
