@@ -4,11 +4,15 @@ import {
   ConflictException,
   BadRequestException,
   ForbiddenException,
+  ServiceUnavailableException,
   Logger,
   Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
 import * as bcrypt from 'bcrypt';
-import { UserStatus, AdminRole, Prisma } from '@prisma/client';
+import { Readable } from 'stream';
+import { ApprovalStatus, UserStatus, AdminRole, Prisma } from '@prisma/client';
 import { AdminRepository } from './admin.repository';
 import { AuditService } from '../audit/audit.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
@@ -28,13 +32,49 @@ import {
 @Injectable()
 export class AdminService {
   private readonly logger = new Logger(AdminService.name);
+  private s3Client: S3Client | null = null;
+  private readonly bucketName: string;
 
   constructor(
     private readonly adminRepository: AdminRepository,
     private readonly auditService: AuditService,
     private readonly featureFlagsService: FeatureFlagsService,
     @Optional() private readonly mailService?: MailService,
-  ) {}
+    @Optional() private readonly configService?: ConfigService,
+  ) {
+    const storage = this.configService?.get('app.storage');
+    this.bucketName = storage?.bucketName || process.env.S3_BUCKET_NAME || 'healthdastaan-docs';
+
+    const isDummyTestStorage =
+      process.env.NODE_ENV === 'test' &&
+      (String(storage?.endpoint || '').includes('dummy-account') ||
+        String(storage?.accessKeyId || '').startsWith('dummy_'));
+
+    if (
+      storage?.accessKeyId &&
+      storage?.secretAccessKey &&
+      storage?.endpoint &&
+      !isDummyTestStorage
+    ) {
+      try {
+        const rawEndpoint = storage.endpoint.startsWith('http')
+          ? storage.endpoint
+          : `https://${storage.endpoint}`;
+
+        this.s3Client = new S3Client({
+          region: storage.region || 'auto',
+          endpoint: rawEndpoint,
+          credentials: {
+            accessKeyId: storage.accessKeyId,
+            secretAccessKey: storage.secretAccessKey,
+          },
+          forcePathStyle: true,
+        });
+      } catch (err: any) {
+        this.logger.warn(`Failed to initialize S3 storage client in AdminService: ${err?.message || err}`);
+      }
+    }
+  }
 
   private isVerificationAdminOnly(user?: AuthenticatedUser): boolean {
     if (!user) return false;
@@ -201,8 +241,37 @@ export class AdminService {
   // Practitioner Credential Review & Verification (super_admin, verification_admin)
   // ---------------------------------------------------------------------------
 
+  private sanitizePractitionerRecord(practitioner: any) {
+    if (!practitioner) return practitioner;
+    const { verified: _legacyVerified, credentials, ...rest } = practitioner;
+    return {
+      ...rest,
+      credentials: Array.isArray(credentials)
+        ? credentials.map((c: any) => ({
+            id: c.id,
+            practitionerId: c.practitionerId,
+            docType: c.docType,
+            fileName: c.fileName,
+            contentType: c.contentType,
+            sizeBytes: c.sizeBytes,
+            status: c.status,
+            reviewedByUserId: c.reviewedByUserId,
+            reviewedAt: c.reviewedAt,
+            rejectReason: c.rejectReason,
+            downloadUrl: `/v1/admin/practitioners/${practitioner.id}/credentials/${c.id}`,
+            createdAt: c.createdAt,
+            updatedAt: c.updatedAt,
+          }))
+        : undefined,
+    };
+  }
+
   async listPractitioners(query: ListPractitionersQueryDto) {
-    return this.adminRepository.findPractitioners(query);
+    const result = await this.adminRepository.findPractitioners(query);
+    return {
+      ...result,
+      items: result.items.map((p: any) => this.sanitizePractitionerRecord(p)),
+    };
   }
 
   async getPractitionerById(id: string) {
@@ -210,7 +279,82 @@ export class AdminService {
     if (!practitioner) {
       throw new NotFoundException(`Practitioner with ID '${id}' not found`);
     }
-    return practitioner;
+    return this.sanitizePractitionerRecord(practitioner);
+  }
+
+  async getPractitionerCredentialStream(practitionerId: string, credentialId: string): Promise<{
+    stream: Readable;
+    contentType: string;
+    fileName: string;
+  }> {
+    const credential = await this.adminRepository.findPractitionerCredentialById(
+      practitionerId,
+      credentialId,
+    );
+    if (!credential) {
+      throw new NotFoundException('Practitioner credential document not found');
+    }
+
+    if (!this.s3Client) {
+      throw new ServiceUnavailableException('Object storage is not configured in this environment');
+    }
+
+    try {
+      const response = await this.s3Client.send(
+        new GetObjectCommand({
+          Bucket: this.bucketName,
+          Key: credential.fileKey,
+        }),
+      );
+      if (!response.Body) {
+        throw new NotFoundException('Credential object is empty or missing in storage');
+      }
+      return {
+        stream: response.Body as Readable,
+        contentType: credential.contentType || 'application/octet-stream',
+        fileName: credential.fileName || 'credential',
+      };
+    } catch (err: any) {
+      if (err instanceof NotFoundException) throw err;
+      this.logger.error(`Failed retrieving practitioner credential ${credentialId}: ${err?.message || err}`);
+      throw new NotFoundException('Credential document could not be retrieved from storage');
+    }
+  }
+
+  async approvePractitioner(
+    practitionerId: string,
+    adminUserId: string,
+    reason?: string,
+    ipAddress?: string,
+  ) {
+    return this.decidePractitionerVerification(practitionerId, {
+      status: ApprovalStatus.approved,
+      adminUserId,
+      reason,
+      ipAddress,
+      requirePending: true,
+    });
+  }
+
+  async rejectPractitioner(
+    practitionerId: string,
+    adminUserId: string,
+    reason: string,
+    ipAddress?: string,
+  ) {
+    if (!reason || !reason.trim()) {
+      throw new BadRequestException({
+        errorCode: 'REJECTION_REASON_REQUIRED',
+        message: 'Rejection reason is required',
+      });
+    }
+    return this.decidePractitionerVerification(practitionerId, {
+      status: ApprovalStatus.rejected,
+      adminUserId,
+      reason: reason.trim(),
+      ipAddress,
+      requirePending: true,
+    });
   }
 
   async updatePractitionerVerification(
@@ -219,58 +363,87 @@ export class AdminService {
     adminUserId: string,
     ipAddress?: string,
   ) {
+    return this.decidePractitionerVerification(practitionerId, {
+      status: dto.status,
+      adminUserId,
+      reason: dto.reason,
+      ipAddress,
+      requirePending: false,
+    });
+  }
+
+  private async decidePractitionerVerification(
+    practitionerId: string,
+    params: {
+      status: ApprovalStatus;
+      adminUserId: string;
+      reason?: string;
+      ipAddress?: string;
+      requirePending: boolean;
+    },
+  ) {
     const existing = await this.adminRepository.findPractitionerById(practitionerId);
     if (!existing) {
       throw new NotFoundException(`Practitioner with ID '${practitionerId}' not found`);
     }
 
-    const previousStatus = existing.verificationStatus;
-    const { practitioner: updated, revokedTokensCount } =
-      await this.adminRepository.updatePractitionerVerification(practitionerId, {
-        status: dto.status,
-        adminUserId,
-        reason: dto.reason,
+    if (params.status === ApprovalStatus.approved && existing.user?.status !== UserStatus.active) {
+      throw new BadRequestException({
+        errorCode: 'USER_NOT_VERIFIED',
+        message: 'Cannot approve practitioner before account OTP verification is completed',
       });
+    }
 
-    const actionCode =
-      dto.status === 'approved'
-        ? 'PRACTITIONER_APPROVED'
-        : dto.status === 'rejected'
-          ? 'PRACTITIONER_REJECTED'
-          : 'PRACTITIONER_VERIFICATION_RESET';
+    if (params.status === ApprovalStatus.rejected && !params.reason?.trim()) {
+      throw new BadRequestException({
+        errorCode: 'REJECTION_REASON_REQUIRED',
+        message: 'Rejection reason is required',
+      });
+    }
 
-    await this.auditService.log({
-      actorUserId: adminUserId,
-      actionCode,
-      resourceType: 'practitioners',
-      resourceId: practitionerId,
-      ipAddress,
-      metadata: {
-        practitionerId,
-        userId: existing.userId,
-        previousStatus,
-        newStatus: dto.status,
-        reason: dto.reason || null,
-        revokedTokensCount,
-      },
+    if (params.requirePending && existing.verificationStatus !== ApprovalStatus.pending) {
+      throw new ConflictException({
+        errorCode: 'DECISION_ALREADY_RECORDED',
+        message: `Practitioner application is already '${existing.verificationStatus}'`,
+      });
+    }
+
+    const previousStatus = existing.verificationStatus;
+    const txResult = await this.adminRepository.updatePractitionerVerification(practitionerId, {
+      status: params.status,
+      adminUserId: params.adminUserId,
+      reason: params.reason,
+      ipAddress: params.ipAddress,
+      requirePending: params.requirePending,
+      previousStatus,
     });
+
+    if (txResult.conflict || !txResult.practitioner) {
+      throw new ConflictException({
+        errorCode: 'DECISION_ALREADY_RECORDED',
+        message: 'Practitioner verification decision was already recorded',
+      });
+    }
+
+    const updated = txResult.practitioner;
+    const revokedTokensCount = txResult.revokedTokensCount;
 
     if (existing.user?.email) {
       const doctorName = `Dr. ${existing.givenName} ${existing.familyName}`.trim();
       void this.mailService?.sendSecurityAlertEmail(
         existing.user.email,
         doctorName,
-        `Practitioner Verification Update: ${dto.status.toUpperCase()}`,
-        `Your HealthDastaan practitioner verification status has changed from ${previousStatus} to ${dto.status}.${dto.reason ? ` Notes: ${dto.reason}` : ''}`,
+        `Practitioner Verification Update: ${params.status.toUpperCase()}`,
+        `Your HealthDastaan practitioner verification status has changed from ${previousStatus} to ${params.status}.${params.reason ? ` Notes: ${params.reason}` : ''}`,
       );
     }
 
     return {
       id: updated.id,
       userId: updated.userId,
-      verified: updated.verified,
       verificationStatus: updated.verificationStatus,
       previousStatus,
+      verifiedByUserId: updated.verifiedByUserId,
       verifiedAt: updated.verifiedAt,
       revokedTokensCount,
       message: `Practitioner verification status updated to ${updated.verificationStatus}`,

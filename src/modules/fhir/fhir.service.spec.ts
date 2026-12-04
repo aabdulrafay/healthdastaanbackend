@@ -83,7 +83,7 @@ describe('FhirService', () => {
       const doctorUser = {
         id: 'doctor-user-1',
         practitionerId: 'doc-1',
-        practitionerVerified: true,
+        practitionerVerificationStatus: 'approved',
         roles: ['practitioner'],
       } as any;
       mockPhrRepo.findPatientByUserId.mockResolvedValue(null);
@@ -100,7 +100,7 @@ describe('FhirService', () => {
       const doctorUser = {
         id: 'doctor-user-1',
         practitionerId: 'doc-1',
-        practitionerVerified: true,
+        practitionerVerificationStatus: 'approved',
         roles: ['practitioner'],
       } as any;
       mockPhrRepo.findPatientByUserId.mockResolvedValue(null);

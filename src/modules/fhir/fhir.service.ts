@@ -70,16 +70,12 @@ export class FhirService {
     const candidateGrantees: Array<{ granteeType: ConsentGranteeType; granteeId: string }> = [];
 
     const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
-    if (
-      practitioner &&
-      practitioner.verified === true &&
-      practitioner.verificationStatus === 'approved'
-    ) {
+    if (practitioner && practitioner.verificationStatus === 'approved') {
       candidateGrantees.push({
         granteeType: ConsentGranteeType.practitioner,
         granteeId: practitioner.id,
       });
-    } else if (!practitioner && user.practitionerId && user.practitionerVerified) {
+    } else if (!practitioner && user.practitionerId && user.practitionerVerificationStatus === 'approved') {
       candidateGrantees.push({
         granteeType: ConsentGranteeType.practitioner,
         granteeId: user.practitionerId,

@@ -135,16 +135,12 @@ export class PhrService {
     const candidateGrantees: Array<{ granteeType: ConsentGranteeType; granteeId: string }> = [];
 
     const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
-    if (
-      practitioner &&
-      practitioner.verified === true &&
-      practitioner.verificationStatus === 'approved'
-    ) {
+    if (practitioner && practitioner.verificationStatus === 'approved') {
       candidateGrantees.push({
         granteeType: ConsentGranteeType.practitioner,
         granteeId: practitioner.id,
       });
-    } else if (!practitioner && user.practitionerId && user.practitionerVerified) {
+    } else if (!practitioner && user.practitionerId && user.practitionerVerificationStatus === 'approved') {
       candidateGrantees.push({
         granteeType: ConsentGranteeType.practitioner,
         granteeId: user.practitionerId,
@@ -456,23 +452,19 @@ export class PhrService {
   private async buildQueryContext(user: AuthenticatedUser): Promise<DbContext> {
     const authorizedIds = new Set<string>();
     const shouldResolveGrantee =
-      Boolean(user.practitionerId && user.practitionerVerified) ||
+      Boolean(user.practitionerId && user.practitionerVerificationStatus === 'approved') ||
       Boolean(user.organizationIds && user.organizationIds.length > 0) ||
       !user.patientId;
 
     if (shouldResolveGrantee) {
       const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
-      if (
-        practitioner &&
-        practitioner.verified === true &&
-        practitioner.verificationStatus === 'approved'
-      ) {
+      if (practitioner && practitioner.verificationStatus === 'approved') {
         const ids = await this.consentService.getAuthorizedPatientIds(
           ConsentGranteeType.practitioner,
           practitioner.id,
         );
         ids.forEach((id) => authorizedIds.add(id));
-      } else if (!practitioner && user.practitionerId && user.practitionerVerified) {
+      } else if (!practitioner && user.practitionerId && user.practitionerVerificationStatus === 'approved') {
         const ids = await this.consentService.getAuthorizedPatientIds(
           ConsentGranteeType.practitioner,
           user.practitionerId,

@@ -104,7 +104,7 @@ export class ConsentService {
       if (!practitioner) {
         throw new NotFoundException(`Practitioner grantee not found with ID ${dto.granteeId}`);
       }
-      if (!practitioner.verified || practitioner.verificationStatus !== 'approved') {
+      if (practitioner.verificationStatus !== 'approved') {
         throw new BadRequestException(
           'Cannot grant consent to an unverified or unapproved practitioner',
         );
@@ -400,10 +400,10 @@ export class ConsentService {
     let approvedPractitionerId: string | null = null;
     const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
     if (practitioner) {
-      if (practitioner.verified && practitioner.verificationStatus === 'approved') {
+      if (practitioner.verificationStatus === 'approved') {
         approvedPractitionerId = practitioner.id;
       }
-    } else if (user.practitionerId && user.practitionerVerified) {
+    } else if (user.practitionerId && user.practitionerVerificationStatus === 'approved') {
       approvedPractitionerId = user.practitionerId;
     }
 

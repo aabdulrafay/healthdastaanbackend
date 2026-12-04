@@ -1,0 +1,640 @@
+# HealthDastaan Database Data Dictionary (Audit Baseline)
+
+- **Last Updated:** 2026-12-04 (`fix/p2-auth-rbac`)
+- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`45` tables, `47` enums), `prisma/migrations/*` (`10` migrations), `prisma/sql/create_app_role.sql`
+- **Backend Commit:** `d7a4871`
+
+---
+
+## 1. Database Roles & `BYPASSRLS` Posture
+
+| Role | Created Where | Privileges | `BYPASSRLS`? | Runtime Usage & Gap |
+|---|---|---|---|---|
+| `neondb_owner` (or Postgres superuser / schema owner) | Neon / Postgres provisioning (`DATABASE_URL`) | Full DDL/DML ownership on `public` schema, trigger/extension creation | **YES (`BYPASSRLS` effective)** | **Fail-Open Fallback in Code:** `PrismaService` (`src/database/prisma.service.ts`) connects using `DATABASE_URL_APP` only if set, otherwise falls back to `DATABASE_URL` (`neondb_owner`). In `.env`, `DATABASE_URL_APP` IS set to `healthdastaan_app`, so `.env` enforces RLS at runtime, though omitting `DATABASE_URL_APP` in other environments silently disables RLS. |
+| `healthdastaan_app` | `prisma/sql/create_app_role.sql` *(manual SQL script, NOT a Prisma migration)* | `LOGIN NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION`; `SELECT, INSERT, UPDATE, DELETE` on domain tables; **`REVOKE UPDATE, DELETE ON "audit_log"` and `"patient_merge_history"`** | **NO (`NOBYPASSRLS`)** | Active runtime role in `.env` (`DATABASE_URL_APP`). Note: `create_app_role.sql` is excluded from core `prisma/migrations/`, so fresh CI databases created solely via `prisma migrate deploy` must grant or run it separately (`20261203120000_add_pending_registrations` conditionally grants on `pending_registrations` if the role exists). |
+
+---
+
+## 2. Row-Level Security (RLS) Classification (`44` Tables)
+
+All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdastaan_app`). Policies use session variables set via `set_config(..., true)` per transaction (`DbContext` / `PrismaService.withDbContext`).
+
+### A. Tables WITH RLS Enabled & Forced (`25` Tables)
+- **Strict Tenant/Patient Isolation (No `ELSE true` fallback) — `23` Tables** (`migration 20261027113037`):
+  - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `allergy_intolerances`, `document_references`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`: Policies check `organization_id = app_org_id() OR patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_identity_correction()`. **Note gap:** `INSERT`/`UPDATE`/`DELETE` policies also allow `organization_id = app_org_id()` OR `patient_id = app_patient_id()` — they do NOT verify whether `patient_id` granted `write` consent to `organization_id` at the SQL layer or block patients from updating clinic-authored records (`organization_id = SYSTEM_ORG` vs clinic org)!
+  - `fhir_resources`: Same logic guarding nullable `patient_id` (`organization_id = app_org_id() OR (patient_id IS NOT NULL AND ...) OR app_identity_correction()`).
+  - `goals`: Scoped via `EXISTS (SELECT 1 FROM care_plans cp WHERE cp.id = goals.care_plan_id AND ...)`.
+- **Fail-OPEN RLS (`CASE WHEN app_is_context_set() ... ELSE true END`) — `2` Tables** (`migration 20261116183000`):
+  - **`consents` (`consents_select_policy`, `consents_insert_policy`, `consents_update_policy`):** Whenever ALL four session GUCs (`app.current_patient_id`, `app.user_id`, `app.current_practitioner_id`, `app.current_org_id`) are unset (`app_is_context_set() = false`), **`ELSE true` allows unrestricted `SELECT`, `INSERT`, and `UPDATE` across ALL patient consents!** (Furthermore `DELETE` has NO policy — denied by default — and `consents_update_policy` lacks a check preventing patient from reassigning `patient_id`? `WITH CHECK` uses `patient_id = app_patient_id()`, OK if context set, bypassed when unset!).
+  - **`audit_log` (`audit_log_select_policy`, `audit_log_insert_policy`):** `audit_log_select_policy` uses `CASE WHEN app_is_context_set() ... ELSE true END`, allowing unrestricted read of ALL audit logs whenever session GUCs are unset! `audit_log_insert_policy` uses `WITH CHECK (true)` unconditionally (append-only protection is instead via trigger `audit_log_prevent_mutation` `BEFORE UPDATE OR DELETE`).
+
+### B. Tables WITHOUT RLS (`20` Tables)
+`users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patients`, `patient_identifiers`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `availability_slots`, `knowledge_chunks`, `device_tokens`.
+- **Risk Note:** `patients` and `patient_identifiers` store sensitive demographics and encrypted CNICs / external MRNs with **NO RLS**; multi-tenant/patient isolation for these tables depends 100% on NestJS service/repository `where` clauses.
+
+---
+
+## 3. Master Patient Index (M3) Dependency Matrix
+
+Every table, column, constraint, and index involved in M3 matching, duplicate review, merge, undo, record movement, and account association:
+
+| Mechanism | Dependent Tables & Columns | Constraints & Indexes | Code & Schema Gaps |
+|---|---|---|---|
+| **Patient Identity Matching (`UC-M3-03`)** | `patients` (`id`, `given_name`, `family_name`, `dob`, `gender`, `user_id`); `patient_identifiers` (`id`, `patient_id`, `id_type`, `system`, `value`, `lookup_hash`, `verified_status`, `organization_id`); `users` (`phone`) | `patient_identifiers_lookup_hash_idx` (`lookup_hash`); `(id_type, value)` index; `@@unique([patientId, idType, system, value])` | `DetectDuplicates` (`identity.service.ts`) only runs on manual admin trigger (`POST /v1/identity/detect-duplicates`) — NEVER automatically at registration (`UC-01`) or FHIR import (`UC-M5-03`). Scoring uses `lookupHash` (weight `80`), normalized DOB (`25`), normalized name/phone. `patient_identifiers.lookup_hash` is NOT `UNIQUE`, permitting multiple active patients with the same CNIC unless checked in code (`registerPatient` checks active user conflict, `addIdentifier` does NOT). |
+| **Duplicate Review Queue (`UC-M3-04`, `UC-M3-05`)** | `identity_review_tasks` (`id`, `patient_id`, `candidate_patient_id`, `organization_id`, `match_score`, `match_reason`, `status`, `resolved_by_user_id`, `resolved_at`) | Indexes on `patient_id`, `candidate_patient_id`, `organization_id`, `resolved_by_user_id` | No `UNIQUE (patient_id, candidate_patient_id) WHERE status = 'open'` DB constraint (deduplication is app-level only, vulnerable under concurrency `U07`). Missing `resolution_reason` / notes column (`ResolveReviewTaskDto.reason` is only written to `audit_log` or ignored!). |
+| **Merge Execution (`UC-M3-06`)** | `patients` (`family_name` abused as `[MERGED_INTO_<targetId>]`), `patient_identifiers` (reassigned or deleted if duplicate), `patient_merge_history` (`patient_id`, `other_patient_id`, `action`, `done_by_user_id`, `reason`, `snapshot` JSONB), plus reassigned clinical tables via `app.identity_correction = 'true'` | `patient_merge_history_prevent_mutation` trigger (`BEFORE UPDATE OR DELETE`); `REVOKE UPDATE, DELETE ON patient_merge_history FROM healthdastaan_app`; FK `onDelete: Restrict` | **Critical Gaps:** (1) No `merged_into_patient_id` or `is_active` column on `patients` (appending `[MERGED_INTO_...]` to `family_name` corrupts FHIR `Patient.name.family` & search); (2) **`IdentityRepository.reassignClinicalRecords` reassigns 12 tables (`encounters`, `observations`, `conditions`, `medicationRequests`, `medicationStatements`, `allergyIntolerances`, `documentReferences`, `appointments`, `carePlans`, `immunizations`, `procedures`, `consents`, `moodEntries`, `assessments`, `aiConversations`, `recommendations`, `reminders`, `lifestyleLogs` — verify exact list: it MISSES 5 tables: `fhir_resources`, `recommendation_feedback`, `patient_embeddings`, `extraction_queue`, `ratings`!)**; (3) No guard merging two active portal accounts (`source.userId !== null && target.userId !== null`, violating `BR-M3-06`); (4) `consents` reassigned naively without checking `(patientId, granteeType, granteeId, dataType, purpose)` unique conflict (`consents_active_unique_idx` -> P2002 error on merge if both patients consented the same doctor!). |
+| **Merge Reversal / Undo (`UC-M3-07`)** | `patient_merge_history` (`snapshot` JSONB storing moved IDs, original `family_name`, deleted `patient_identifiers`), `patients`, `patient_identifiers`, reassigned clinical tables | Same `patient_merge_history` trigger & `app.identity_correction = 'true'` RLS bypass | **Critical Bugs:** (1) `undoMerge` (`identity.repository.ts:624`) recreates deleted duplicate `PatientIdentifier`s **WITHOUT `lookupHash`**, silently breaking future CNIC matching; (2) Only supports `undo` on tables recorded in snapshot (5 missed tables never moved/restored); (3) No lock/guard if post-merge clinical updates occurred (`M3-G07`). |
+| **Wrong-Record Movement (`UC-M3-08`)** | All 11 movable types in `MoveRecordDto` (`encounter`, `observation`, `condition`, `medication_request`, `medication_statement`, `allergy_intolerance`, `document_reference`, `appointment`, `care_plan`, `immunization`, `procedure`) + child records when moving `encounter` + `patient_merge_history` (`action='move'`, `record_ref`) | FKs with `patient_id` & `encounter_id` | **Gap:** When moving an `encounter`, `IdentityRepository` cascades `observations`, `conditions`, `medicationRequests`, and `documentReferences` — **missing `immunizations` and `procedures`!** Also does not update `fhir_resources.patient_id` or queue HAPI re-sync (`UC-M3-10`). |
+| **Account Claim & Association (`UC-M3-01`, `M3-G03`)** | `patients.user_id` (`@unique`, nullable, `onDelete: Restrict`), `patients.created_by_organization_id` | `@unique` on `patients.user_id`, index on `created_by_organization_id` | No verified account-claim workflow exists for hospital-imported patients (`patients.userId IS NULL`) to safely link a newly registered `User` (`BR-M3-05`, `M3-G03`). |
+
+---
+
+## 4. Detailed Table-by-Table Data Dictionary (`44` Tables)
+
+### Table 1: `users` — RLS: **NO** | MPI Dependency: **Account Association (`user_id`, `phone`, `status`)**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Canonical internal user UUID | N/A (Auth principal; links `Patient`/`Practitioner`) | No RLS on `users`; `AdminService.createAdmin` has no `fullName` column here so admin names are lost. |
+| `role` | `UserRole` (`enum`) | No | — | Primary account role (`patient`, `practitioner`, `org_staff`, `admin`) | N/A | Dual-role stored implicitly by presence of `Patient`/`Practitioner`/`OrganizationMember` profiles (`users.role` is single enum column). |
+| `email` | `TEXT` (`@unique`) | Yes | `NULL` | Lowercase normalized user email | `Patient/Practitioner.telecom` (`email`) | Check constraint `chk_users_email_lowercase` & `chk_users_email_or_phone`. |
+| `phone` | `TEXT` (`@unique`) | Yes | `NULL` | Phone number (E.164 or PK local `03xx`) | `Patient/Practitioner.telecom` (`phone`) | Local `03xx` vs `+923xx` inconsistency causes duplicates unless normalized identically on login/signup (`M1-G02`). Used in MPI phone matching. |
+| `password_hash` | `TEXT` | No | — | Bcrypt password hash | N/A | None. |
+| `status` | `UserStatus` (`enum`) | No | `'pending_verification'` | Account lifecycle (`pending_verification`, `active`, `suspended`, `locked`, `pending`, `blocked`) | `Patient/Practitioner.active` | Created in `users` BEFORE OTP verification (`BR-M1-01` violation). Unused overlap between `pending` and `pending_verification`, and `locked` vs `locked_until`. |
+| `nationality_code` | `VARCHAR(2)` | Yes | `NULL` | ISO 3166-1 alpha-2 country code | `Patient.extension` (nationality) | Missing default enforcement in DB; nullable despite required at registration. |
+| `blocked_reason` | `TEXT` | Yes | `NULL` | Admin suspension/block rationale | N/A | Overwritten on status toggle (prior block reasons only in `audit_log`). |
+| `blocked_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Timestamp when user was blocked/suspended | N/A | None. |
+| `blocked_by` | `UUID` (FK->`users`) | Yes | `NULL` | Admin UUID who blocked user | N/A | No `suspended_until` column despite `healthdastaanadmin` UI computing 14-day expiry. |
+| `locale` | `TEXT` | No | `'en'` | Preferred UI locale (`en`/`ur`) | `Patient.communication.language` | No DB constraint restricting valid locales. |
+| `timezone` | `TEXT` | No | `'Asia/Karachi'` | IANA user timezone | N/A | None. |
+| `email_verified_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Time email OTP verified | N/A | Org admin registration sets `status='active'` with `emailVerifiedAt = NULL` (OTP skipped!). |
+| `phone_verified_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Time phone OTP verified | N/A | Unused when SMS OTP is only mocked to logs. |
+| `failed_login_count` | `INT` | No | `0` | Consecutive failed password counter | N/A | Resets to 0 after lock or success. |
+| `locked_until` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Temporary brute-force lockout end | N/A | None. |
+| `mfa_enabled` | `BOOLEAN` | No | `false` | Whether TOTP MFA is active | N/A | **Critical (`FR-097`):** Seeded & created admin accounts set `false`; column is completely unused in `AuthService.login`! |
+| `mfa_secret_encrypted` | `TEXT` | Yes | `NULL` | Encrypted TOTP secret | N/A | **Critical:** Never populated or verified anywhere in backend (`UC-02`, `BR-M9-01`). |
+| `last_login_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Timestamp of last login | N/A | None. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Record creation time | N/A | None. |
+| `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Last update time | N/A | None. |
+
+### Table 2: `admin_profiles` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Admin profile UUID | N/A | — |
+| `user_id` | `UUID` (`@unique`, FK->`users`) | No | — | Linked `User` UUID (`role='admin'`) | N/A | Missing `full_name` column (`CreateAdminDto.fullName` discarded!). |
+| `roles` | `AdminRole[]` (`enum[]`) | No | `'{}'` | Fine-grained admin sub-roles | N/A | Empty default array could permit roleless admin row unless app validates. |
+| `is_super_admin` | `BOOLEAN` | No | `false` | Master admin bypass flag | N/A | Redundant alongside `AdminRole.super_admin` enum value (`RolesGuard` checks both). |
+| `department` | `TEXT` | Yes | `NULL` | Admin operational unit | N/A | None. |
+| `assigned_by` | `UUID` (FK->`users`) | Yes | `NULL` | Provisioning super admin UUID | N/A | None. |
+| `assigned_at` | `TIMESTAMPTZ(6)` | No | `now()` | Assignment timestamp | N/A | None. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
+| `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | — |
+
+### Table 3: `system_feature_flags` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Feature flag UUID | N/A | — |
+| `key` | `TEXT` (`@unique`) | No | — | Dot-namespaced feature key | N/A | Missing `is_mandatory_safeguard` / protected flag column (`FR-103`, `BR-M9-09`) & metadata columns (`category`, `criticality` invented in admin UI). |
+| `is_enabled` | `BOOLEAN` | No | `true` | Toggle state | N/A | `PATCH` allows disabling ANY flag without safety check (`BR-M9-09`). |
+| `disabled_reason` | `TEXT` | Yes | `NULL` | Reason provided when disabled | N/A | None. |
+| `disabled_by` | `UUID` (FK->`users`) | Yes | `NULL` | Admin UUID who disabled flag | N/A | None. |
+| `disabled_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Timestamp flag was disabled | N/A | None. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
+| `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | — |
+
+### Table 4: `refresh_tokens` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Refresh token row UUID | N/A | — |
+| `user_id` | `UUID` (FK->`users`) | No | — | Owner user UUID | N/A | Indexed (`refresh_tokens_active_user_idx` WHERE `revoked_at IS NULL`). |
+| `token_hash` | `TEXT` (`@unique`) | No | — | SHA-256 hash of opaque token | N/A | None. |
+| `family_id` | `UUID` | No | — | Token rotation lineage UUID | N/A | Enables replay detection revoking whole family. |
+| `user_agent` | `TEXT` | Yes | `NULL` | Client User-Agent header | N/A | None. |
+| `ip_address` | `TEXT` | Yes | `NULL` | Request IP address | N/A | None. |
+| `expires_at` | `TIMESTAMPTZ(6)` | No | — | Expiration timestamp | N/A | None. |
+| `revoked_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Revocation timestamp | N/A | Revoking refresh token does not revoke active short-lived access JWTs (`M9-G08`). |
+| `replaced_by_id` | `UUID` (FK self) | Yes | `NULL` | Next token in rotation chain | N/A | None. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
+| `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | — |
+
+### Table 5: `verification_codes` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | OTP challenge UUID | N/A | Table requires a **non-null `user_id` FK** (`verification_codes_user_id_fkey`), forcing pre-OTP permanent `User` creation (`BR-M1-01` violation!). Must support temporary pre-registration challenge storage instead. |
+| `user_id` | `UUID` (FK->`users`) | No | — | Associated user UUID | N/A | Forces permanent user row before OTP (`UC-01`, `FR-001`). |
+| `channel` | `VerificationChannel` (`enum`) | No | — | `email` or `phone` | N/A | `phone` channel not wired to real SMS provider. |
+| `purpose` | `VerificationPurpose` (`enum`) | No | — | `verify_account` or `reset_password` | N/A | Missing `mfa_challenge` / `role_addition` / `resend` tracking metadata. |
+| `code_hash` | `TEXT` | No | — | Bcrypt-hashed 6-digit OTP | N/A | Partial index `verification_codes_unconsumed_idx` WHERE `consumed_at IS NULL`. |
+| `attempts` | `INT` | No | `0` | Wrong OTP entry counter | N/A | Enforced max 5 in service (`OTP_MAX_ATTEMPTS`). |
+| `expires_at` | `TIMESTAMPTZ(6)` | No | — | Expiry timestamp | N/A | No scheduled cleanup of expired/abandoned codes (`M1-G01`). |
+| `consumed_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Consumption timestamp | N/A | Old OTP invalidation only occurs cleanly if consumed on resend (`missing resend-otp`). |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
+| `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | — |
+
+### Table 5B: `pending_registrations` — RLS: **NO** *(Added in P2 migration `20261203120000_add_pending_registrations`)*
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `gen_random_uuid()` | Temporary registration challenge UUID | N/A (Pre-OTP staging) | Cleaned up on expiry or registration completion. |
+| `registration_type` | `UserRole` (`enum`) | No | — | `patient` or `practitioner` | N/A | Staged challenge prevents unverified rows in `users`/`patients`/`practitioners`. |
+| `email` / `phone` | `TEXT` | Yes | `NULL` | Normalized contact channel | N/A | Indexed for resend & stale cleanup. |
+| `cnic_lookup_hash` / `registration_number` | `TEXT` | Yes | `NULL` | Pre-verified identity/PMDC lookup keys | N/A | Indexed for duplicate/stale challenge cleanup. |
+| `channel` / `code_hash` | `VerificationChannel` / `TEXT` | No | — | Delivery channel & SHA-256 hashed 6-digit OTP | N/A | Rotated cleanly on `/v1/auth/resend-otp`. |
+| `attempts` / `resend_count` | `INT` | No | `0` | Failed verify count / resend count | N/A | Locked at 5 invalid verification attempts. |
+| `last_sent_at` / `expires_at` / `consumed_at` | `TIMESTAMPTZ(6)` | No / No / Yes | `now()` / — / `NULL` | Challenge dispatch, expiry & atomic claim timestamps | N/A | Claimed atomically inside `verifyOtp` `$transaction`. |
+| `payload_json` | `JSONB` | No | — | Registration metadata (bcrypt `passwordHash` + AES-256-GCM encrypted CNIC) | N/A | Zero plaintext passwords or CNICs persisted. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 6: `patients` — RLS: **NO** | MPI Dependency: **Core Canonical Record (`id`, `user_id`, `given_name`, `family_name`, `dob`, `gender`, `created_by_organization_id`)**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Canonical Master Patient Index UUID | `Patient.id`, `Patient.identifier[official]` | **MPI Core:** Should have `is_active` / `merged_into_patient_id` FK instead of mutating `family_name` with `[MERGED_INTO_...]`! No RLS on `patients`. |
+| `user_id` | `UUID` (`@unique`, FK->`users`) | Yes | `NULL` | Linked portal user (NULL if hospital-imported) | N/A | **MPI Account Claim:** No workflow claims `user_id IS NULL` rows; merge doesn't enforce `BR-M3-06` when both have `user_id`. |
+| `given_name` | `TEXT` | No | — | Patient given/first name | `Patient.name.given` | Used in fuzzy MPI scoring (`identity.service.ts`). |
+| `family_name` | `TEXT` | No | — | Patient family/last name | `Patient.name.family` | **Corrupted on Merge:** `IdentityRepository` writes `[MERGED_INTO_<uuid>]` into `family_name`, polluting FHIR `Patient.name.family`. |
+| `dob` | `DATE` | Yes | `NULL` | Date of birth | `Patient.birthDate` | Used in MPI matching (+25 score). Nullable -> missing DOB weakens matching. |
+| `gender` | `Gender` (`enum`) | No | `'unknown'` | Administrative gender (`male\|female\|other\|unknown`) | `Patient.gender` | Matches FHIR R4 ValueSet. |
+| `blood_type` | `TEXT` | Yes | `NULL` | ABO/Rh blood group (`A+`, etc.) | Custom `Observation` or `Patient.extension` | Not mapped to FHIR R4 in `PatientMapper`; mobile invents `'O+'` when null! |
+| `created_by_organization_id` | `UUID` (FK->`organizations`) | Yes | `NULL` | Creating clinic/system org | Provenance | NULL for self-registered mobile patients; set on org imports. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | `Patient.meta.lastUpdated` (proxy) | — |
+| `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | `Patient.meta.lastUpdated` | — |
+
+### Table 7: `patient_identifiers` — RLS: **NO** | MPI Dependency: **Exact Match Registry (`id_type`, `system`, `value`, `lookup_hash`, `verified_status`)**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Identifier row UUID | N/A | — |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Owning canonical patient UUID | Reference -> `Patient` | Reassigned/deduplicated during MPI merge. |
+| `organization_id` | `UUID` (FK->`organizations`) | Yes | `NULL` | Issuing org (for `hospital_mrn`) | `Patient.identifier.assigner` | Trusted from client DTO in `POST /v1/phr/me/identifiers`! |
+| `id_type` | `IdentifierType` (`enum`) | No | — | `cnic_hash\|cnic\|passport\|phone\|hospital_mrn\|fhir_id\|other` | `Patient.identifier.type` | Dual `cnic` & `cnic_hash` legacy values complicate queries. |
+| `system` | `TEXT` | No | — | Naming system URI | `Patient.identifier.system` | Standardized URI (`https://nadra.gov.pk/cnic`) not enforced by constraint. |
+| `value` | `TEXT` | No | — | Encrypted CNIC (`v1:...`) or plain external ID | `Patient.identifier.value` | **Conflict:** Migration 2 SQL comment says HMAC-only; Migration 9 stores **reversible AES-256-GCM** vs `UNIFIED_SRS_v6.md` **NFR-28 / `BR-M3-02`** ("keyed hashing rather than plaintext"). `PatientMapper` mistakenly reads non-existent `id.valueHmac` for `hospital_mrn`, emitting `undefined`! |
+| `lookup_hash` | `TEXT` | Yes | `NULL` | HMAC-SHA256 fingerprint for O(1) lookup | **Internal only (NEVER export to FHIR!)** | **Bugs:** (1) `undoMerge` recreates deleted duplicate rows **without `lookup_hash`**; (2) Not unique per verified national ID in DB; (3) No RLS on table. |
+| `verified_status` | `VerifiedStatus` (`enum`) | No | `'unverified'` | `verified` vs `unverified` | Custom extension | `registerPatient` inserts `'unverified'` before OTP and never sets `'verified'` after OTP! `BR-M3-03` unfulfilled. |
+| `verified_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Verification timestamp | N/A | Never populated in `verifyOtp`. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
+| `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | Unique index `[patient_id, id_type, system, value]`; indexes `[id_type, value]`, `[lookup_hash]`, `[patient_id]`, `[organization_id]`. |
+
+### Table 8: `patient_merge_history` — RLS: **NO** (Append-Only Trigger + REVOKE) | MPI Dependency: **Merge/Undo/Move Audit Ledger (`snapshot`, `record_ref`)**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | History entry UUID | `Provenance` (conceptual) | Trigger `patient_merge_history_prevent_mutation` + `REVOKE UPDATE, DELETE` (`create_app_role.sql`). |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Target/primary patient UUID | `Provenance.target` | Indexed. |
+| `other_patient_id` | `UUID` (FK->`patients`) | Yes | `NULL` | Source/secondary patient UUID | N/A | Indexed. |
+| `action` | `MergeAction` (`enum`) | No | — | `merge`, `undo`, `move` | `Provenance.activity` | None. |
+| `record_ref` | `TEXT` | Yes | `NULL` | `<resourceType>:<recordId>` for `move` | `Provenance.entity.what` | None. |
+| `done_by_user_id` | `UUID` (FK->`users`) | No | — | Admin user UUID | `Provenance.agent.who` | None. |
+| `reason` | `TEXT` | No | — | Audit reason text | `Provenance.reason` | None. |
+| `snapshot` | `JSONB` | Yes | `NULL` | Moved IDs, original `family_name`, deleted identifiers for rollback | N/A | Snapshot schema omits the 5 tables excluded from `reassignClinicalRecords` (`fhir_resources`, `ratings`, etc.). |
+| `done_at` | `TIMESTAMPTZ(6)` | No | `now()` | Action timestamp | `Provenance.recorded` | None. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Row insert time | N/A | Append-only (no `updated_at`). |
+
+### Table 9: `identity_review_tasks` — RLS: **NO** | MPI Dependency: **Duplicate Candidate Queue**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Review task UUID | N/A | — |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | First candidate patient (lexicographically min) | Reference -> `Patient` | Missing DB unique partial index `(patient_id, candidate_patient_id) WHERE status = 'open'`. |
+| `candidate_patient_id` | `UUID` (FK->`patients`) | No | — | Second candidate patient | Reference -> `Patient` | Same as above. |
+| `organization_id` | `UUID` (FK->`organizations`) | Yes | `NULL` | Context organization UUID | N/A | Often null when matching cross-org patients. |
+| `match_score` | `DECIMAL(5,2)` | Yes | `NULL` | Additive match score (0–100+) | N/A | Matching thresholds unapproved (`M3-G01`). |
+| `match_reason` | `TEXT` | No | — | Human-readable breakdown of matched signals | N/A | None. |
+| `status` | `IdentityReviewStatus` (`enum`) | No | `'open'` | `open\|confirmed_same\|confirmed_different\|dismissed` | N/A | Missing `resolution_reason` column (`ResolveReviewTaskDto.reason` not saved on row!). |
+| `resolved_by_user_id` | `UUID` (FK->`users`) | Yes | `NULL` | Reviewer user UUID | N/A | None. |
+| `resolved_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Resolution timestamp | N/A | None. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | Indexes on `patient_id`, `candidate_patient_id`, `organization_id`, `resolved_by_user_id`. |
+
+### Table 10: `organizations` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Tenant organization UUID | `Organization.id` | Reserved `SYSTEM_ORGANIZATION_ID` (`00000000-0000-0000-0000-000000000001`) seeded (`is_system=true`). |
+| `name` | `TEXT` | No | — | Organization legal/display name | `Organization.name` | Individual practitioner orgs have no uniqueness rule (`M8-G02`). |
+| `type_code` | `TEXT` | No | — | Facility category (`hospital`, `clinic`, `laboratory`, `individual_practice`, `other`) | `Organization.type` | Free `TEXT` instead of enum/check constraint. |
+| `parent_organization_id` | `UUID` (FK self) | Yes | `NULL` | Parent network organization UUID | `Organization.partOf` | None. |
+| `status` | `OrganizationStatus` (`enum`) | No | `'pending'` | `pending\|verified\|suspended\|rejected` | `Organization.active` | **Defect (`UC-03`, `UC-04`):** `AuthService.registerPractitioner` creates independent org with `status: 'verified'` BEFORE admin approval! |
+| `is_system` | `BOOLEAN` | No | `false` | Marks personal-PHR sentinel org | N/A | None. |
+| `is_individual` | `BOOLEAN` | No | `false` | Solo practitioner org flag | N/A | Not activated conditionally by `UC-04` because already inserted `'verified'`. |
+| `registration_number` | `TEXT` | Yes | `NULL` | Healthcare commission license number | `Organization.identifier.value` | Nullable & not unique-indexed (`M8-G01`). |
+| `contact_email` / `contact_phone` | `TEXT` | Yes | `NULL` | Official contacts | `Organization.telecom` | None. |
+| `city` / `address` | `TEXT` | Yes | `NULL` | Physical address fields | `Organization.address` | Added in migration 7 (`address`). |
+| `country` | `TEXT` | No | `'PK'` | Country ISO code | `Organization.address.country` | None. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | `Organization.meta.lastUpdated` | Index on `parent_organization_id`. |
+
+### Table 11: `organization_members` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Membership UUID | `PractitionerRole.id` (partial) | Unique `[user_id, organization_id]`. |
+| `user_id` | `UUID` (FK->`users`) | No | — | Member user UUID | N/A | None. |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Facility org UUID | `PractitionerRole.organization` | None. |
+| `staff_role` | `OrgStaffRole` (`enum`) | No | — | `owner`, `admin`, `staff` | N/A | Missing clinical vs clerical distinction (`BR-M8-03`, `M8-G04`: any `staff` vs clinical recorder). |
+| `status` | `MemberStatus` (`enum`) | No | `'invited'` | `invited`, `active`, `suspended` | N/A | No API endpoints exist to invite, accept, promote, or remove staff (`UC-M8-05..07`). |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 12: `api_clients` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | OAuth2 client UUID | `Device` / client audit ref | Used as `sub` in `client-credentials` JWT, which **breaks `JwtStrategy.validate`** (expects `User.id`)! |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Owning organization UUID | N/A | None. |
+| `name` | `TEXT` | No | — | Integration label | N/A | None. |
+| `client_id` | `TEXT` (`@unique`) | No | — | Public OAuth2 client identifier | N/A | None. |
+| `secret_hash` | `TEXT` | No | — | Bcrypt hash of client secret | N/A | Never returned after creation (`BR-M8-07`). |
+| `scopes` | `TEXT[]` | No | — | OAuth2 scope list | N/A | Unvalidated free strings; never enforced by any endpoint (`POST /v1/fhir` missing). |
+| `status` | `ApiClientStatus` (`enum`) | No | `'active'` | `active` vs `revoked` | N/A | **Defect (`BR-M9-07`, `E2E-35`):** Missing `revoked_by_suspension` vs independent admin/org revocation flag, AND `revoked_at` doesn't invalidate live access tokens. |
+| `last_used_at` / `revoked_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Usage & revocation timestamps | N/A | `last_used_at` updated on token issuance only (not API calls). |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 13: `practitioners` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Practitioner UUID | `Practitioner.id` | Used polymorphically as `consents.grantee_id`. |
+| `user_id` | `UUID` (`@unique`, FK->`users`) | No | — | Linked user UUID | N/A | Created before OTP verification (`BR-M1-01`). |
+| `given_name` / `family_name` | `TEXT` | No | — | Legal practitioner name | `Practitioner.name` | Not locked against unauthorized edits (`GET/PATCH /v1/practitioners/me` missing). |
+| `gender` | `Gender` (`enum`) | No | `'unknown'` | Administrative gender | `Practitioner.gender` | Mobile signup form hardcodes `'male'`! |
+| `registration_number` | `TEXT` | No | — | PMDC / licensing number | `Practitioner.identifier.value` | **Critical:** Only `@@index` (NOT `UNIQUE` with `registration_authority` & `registration_country`) and `registerPractitioner` never checks duplicates (`UC-03` Must reject!). |
+| `registration_authority` | `TEXT` | Yes | `NULL` | Council (`PMDC`, etc.) | `Practitioner.qualification.issuer` | None. |
+| `category` | `PractitionerCategory` (`enum`) | No | — | 14 specialty categories | `Practitioner.qualification.code` | None. |
+| `qualification` | `TEXT` | Yes | `NULL` | Degree summary (`MBBS, FCPS`) | `Practitioner.qualification.code.text` | Not exposed in `UserProfileSummaryDto.practitioner`. |
+| `bio` | `TEXT` | Yes | `NULL` | Clinical biography | `Practitioner.extension` | No update endpoint exists (`UC-03` step 5). |
+| `registration_country` | `VARCHAR(2)` | Yes | `'PK'` | Licensing country code | `Practitioner.qualification.extension` | None. |
+| `verified` | `BOOLEAN` | No | `false` | Legacy duplicate boolean column | `Practitioner.active` | **Deprecated (P2):** Removed from all TypeScript runtime checks (`verificationStatus === 'approved'` is single source of truth; P3 drops column). |
+| `verification_status` | `ApprovalStatus` (`enum`) | No | `'pending'` | `pending\|approved\|rejected` | N/A | Missing `reject_reason` column directly on `practitioners` (stored only on credentials or audit log, hindering rejected doctor view `UC-04` step 5!). |
+| `verified_by_user_id` / `verified_at` | `UUID` / `TIMESTAMPTZ(6)` | Yes | `NULL` | Approving/rejecting admin & timestamp | N/A | Can be overwritten twice because atomic `WHERE verification_status = 'pending'` guard is absent (`UC-04`). |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 14: `practitioner_credentials` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Credential document UUID | N/A | Zero upload or admin view endpoints exist in `AuthController` or `AdminController`! |
+| `practitioner_id` | `UUID` (FK->`practitioners`) | No | — | Applicant practitioner UUID | N/A | Indexed. |
+| `doc_type` | `TEXT` | No | — | Document kind (`pmdc_license`, `degree`, `cnic`) | N/A | None. |
+| `file_key` | `TEXT` | No | — | Cloudflare R2 private object key | N/A | Admin portal expects file preview/download (`UC-04` step 2) which has no signed-URL endpoint. |
+| `file_name` / `content_type` / `size_bytes` | `TEXT` / `TEXT` / `INT` | No | — | Upload metadata | N/A | None. |
+| `status` | `ApprovalStatus` (`enum`) | No | `'pending'` | Document review outcome | N/A | None. |
+| `reviewed_by_user_id` / `reviewed_at` / `reject_reason` | `UUID` / `TIMESTAMPTZ` / `TEXT` | Yes | `NULL` | Admin review outcome fields | N/A | Populated nowhere in `AdminService` except if manually updated. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 15: `practitioner_roles` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Practitioner-in-Org role UUID | `PractitionerRole.id` | Unique `[practitioner_id, organization_id, specialty_code]`. |
+| `practitioner_id` | `UUID` (FK->`practitioners`) | No | — | Practitioner UUID | `PractitionerRole.practitioner` | None. |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Facility or solo org UUID | `PractitionerRole.organization` | **Created prematurely on signup with `is_active = true`** inside a `verified` solo org (`UC-03`). |
+| `specialty_code` | `TEXT` | No | — | Role specialty code | `PractitionerRole.specialty` | None. |
+| `languages` | `TEXT[]` | No | — | Spoken languages (`en`, `ur`) | `Practitioner.communication` | No `/v1/practitioners/me` endpoint to edit. |
+| `service_mode` | `ServiceMode` (`enum`) | No | `'both'` | `online\|in_person\|both` | `PractitionerRole.extension` | Same — no edit/directory endpoint. |
+| `fee_amount` / `fee_currency` | `DECIMAL(10,2)` / `TEXT` | Yes / No | `NULL` / `'PKR'` | Consultation fee | Non-FHIR | Same. |
+| `is_active` | `BOOLEAN` | No | `true` | Active role flag | `PractitionerRole.active` | True even before admin verification! |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 16: `encounters` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge (`reassignClinicalRecords`) & Movable (`MoveRecordDto` + cascades child records)**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Encounter UUID | `Encounter.id` | `PhrController` allows `patient` role to create & update (`UC-05` violation!). |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Facility org UUID | `Encounter.serviceProvider` | `CreateEncounterDto` trusts client-supplied `organizationId`! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Canonical patient UUID | `Encounter.subject` | Encounter move (`identity.repository.ts`) **omits `immunizations` & `procedures` cascades**! |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External FHIR ID & system | `Encounter.identifier` | Partial unique `(organization_id, fhir_id) WHERE fhir_id IS NOT NULL`. |
+| `appointment_id` | `UUID` (FK->`appointments`) | Yes | `NULL` | Linked appointment UUID | `Encounter.appointment` | Check M7 unbuilt. |
+| `practitioner_role_id` | `UUID` (FK->`practitioner_roles`) | Yes | `NULL` | Attending clinician role | `Encounter.participant.individual` | Trusted from client body in `PhrService`. |
+| `status` | `EncounterStatus` (`enum`) | No | — | `planned\|in_progress\|finished\|cancelled\|entered_in_error` | `Encounter.status` | None. |
+| `encounter_class` | `EncounterClass` (`enum`) | No | `'ambulatory'` | `ambulatory\|virtual\|emergency\|inpatient` | `Encounter.class` | None. |
+| `reason` | `TEXT` | Yes | `NULL` | Visit reason text | `Encounter.reasonCode.text` | None. |
+| `period_start` / `period_end` | `TIMESTAMPTZ(6)` | No / Yes | — / `NULL` | Encounter interval | `Encounter.period.start` / `.end` | Check constraint `chk_encounters_period_order` (`period_end IS NULL OR period_end >= period_start`). |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | `Encounter.meta.lastUpdated` | Index `(patient_id, period_start DESC)`. |
+
+### Table 17: `observations` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Observation UUID | `Observation.id` | — |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Originating org (System UUID if self-reported) | `Observation.performer` | **Critical (`Zero Trust #1`):** `PhrService.createObservation` trusts `dto.organizationId` from body! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Canonical patient UUID | `Observation.subject` | `PhrService.listObservations` checks `ConsentDataType.vitals` even for `category='laboratory'`! |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External ID & source tag | `Observation.identifier` | Partial unique `(organization_id, fhir_id)`. Patient writes don't distinguish self-reported status clearly (`status` defaults `'final'`). |
+| `encounter_id` | `UUID` (FK->`encounters`) | Yes | `NULL` | Linked encounter UUID | `Observation.encounter` | None. |
+| `status` | `ObservationStatus` (`enum`) | No | `'final'` | `registered\|preliminary\|final\|amended\|cancelled\|entered_in_error` | `Observation.status` | `UC-05` step 2 requires patient self-reported data clearly marked self-reported / unconfirmed vs clinic-confirmed. |
+| `category` | `TEXT` | No | — | `vital-signs`, `laboratory`, etc. | `Observation.category` | Free text, not allowlisted (`M4-G01`). |
+| `code` / `code_display` | `TEXT` | No / Yes | — / `NULL` | LOINC/observation code & label | `Observation.code` | No code/unit/range bounds validation (`UC-05` "Must reject: invalid units or codes"). |
+| `value_numeric` / `value_string` / `components` | `DECIMAL(14,4)` / `TEXT` / `JSONB` | Yes | `NULL` | Quant/qual/panel values (e.g. BP sys/dia) | `Observation.valueQuantity` / `.valueString` / `.component` | Check constraint `chk_observations_has_value`. Height/BMI calculation (`FR-007`) & glucose fasting context (`M4-G02`) not stored cleanly. |
+| `unit` | `TEXT` | Yes | `NULL` | UCUM unit (`mmHg`, `mg/dL`, `kg`) | `Observation.valueQuantity.unit` | Unvalidated string. |
+| `reference_low` / `reference_high` | `DECIMAL(14,4)` | Yes | `NULL` | Lab reference bounds | `Observation.referenceRange.low/.high` | None. |
+| `effective_time` | `TIMESTAMPTZ(6)` | No | — | Measurement timestamp | `Observation.effectiveDateTime` | Indexes `[patient_id, effective_time DESC]`, `[patient_id, code, effective_time DESC]`. |
+| `recorded_by_user_id` | `UUID` (FK->`users`) | Yes | `NULL` | Authoring user UUID | `Observation.performer` | Needed to show recorder on timeline (`UC-05` step 2, `UC-09`). |
+| `is_active` | `BOOLEAN` | No | `true` | Soft-delete flag | Non-FHIR (`entered_in_error` mapping) | Patient `PATCH` can alter clinic-authored rows (`BR-M4-04` defect!). |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | `Observation.meta.lastUpdated` | — |
+
+### Table 18: `conditions` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Condition UUID | `Condition.id` | — |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Authoring organization UUID | Non-standard extension / provenance | Trusted from client `dto.organizationId`! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Canonical patient UUID | `Condition.subject` | None. |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External ID & source tag | `Condition.identifier` | Partial unique `(organization_id, fhir_id)`. |
+| `encounter_id` | `UUID` (FK->`encounters`) | Yes | `NULL` | Encounter UUID | `Condition.encounter` | None. |
+| `code` / `code_display` | `TEXT` | No / Yes | — / `NULL` | ICD-10 / SNOMED-CT code & label | `Condition.code` | Mobile `ConditionsListScreen` hardcodes `'73211009'` default. |
+| `clinical_status` | `ConditionClinicalStatus` (`enum`) | No | — | `active\|recurrence\|relapse\|inactive\|remission\|resolved` | `Condition.clinicalStatus` | None. |
+| `verification_status` | `ConditionVerificationStatus` (`enum`) | No | `'confirmed'` | `unconfirmed\|provisional\|differential\|confirmed\|refuted\|entered_in_error` | `Condition.verificationStatus` | **Critical (`BR-M4-01`, `UC-05`):** DB defaults to `'confirmed'`, and `CreateConditionDto` lets patients set `'confirmed'`; must force `'unconfirmed'` for patient self-entries! Also patients can `PATCH` clinic-confirmed records (`BR-M4-04`). |
+| `onset_date` / `abatement_date` | `DATE` | Yes | `NULL` | Start & resolution dates | `Condition.onsetDateTime` / `.abatementDateTime` | No DB constraint `abatement_date >= onset_date`. |
+| `recorded_by_user_id` | `UUID` (FK->`users`) | Yes | `NULL` | Recorder user UUID | `Condition.recorder` | None. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | `Condition.meta.lastUpdated` | — |
+
+### Table 19: `medication_requests` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Prescription UUID | `MedicationRequest.id` | **No FHIR Mapper or `$everything` export implemented!** |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Prescribing clinic UUID | `MedicationRequest.performer` / provenance | Trusted from client `dto.organizationId`! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Canonical patient UUID | `MedicationRequest.subject` | **Critical (`UC-05`):** Patients can call `POST`/`PATCH /v1/phr/medication-requests` because `@Roles` is missing! |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External FHIR ID & source | `MedicationRequest.identifier` | Partial unique `(organization_id, fhir_id)`. |
+| `encounter_id` | `UUID` (FK->`encounters`) | Yes | `NULL` | Encounter UUID | `MedicationRequest.encounter` | None. |
+| `requester_role_id` / `requester_name` | `UUID` / `TEXT` | Yes | `NULL` | Prescribing clinician | `MedicationRequest.requester` | Client can spoof `requesterRoleId` & `requesterName`! |
+| `code` / `code_display` | `TEXT` | No | — | RxNorm/drug code & label | `MedicationRequest.medicationCodeableConcept` | — |
+| `dosage_text` | `TEXT` | Yes | `NULL` | Dosage instructions | `MedicationRequest.dosageInstruction.text` | — |
+| `status` | `MedicationRequestStatus` (`enum`) | No | — | `active\|on_hold\|cancelled\|completed\|entered_in_error\|stopped\|draft\|unknown` | `MedicationRequest.status` | — |
+| `authored_on` | `TIMESTAMPTZ(6)` | No | — | Prescription date/time | `MedicationRequest.authoredOn` | Index `[patient_id, authored_on DESC]`. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 20: `medication_statements` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Self-reported / summary med UUID | `MedicationStatement.id` | **No FHIR Mapper or `$everything` export implemented!** Also misses dose-adherence occurrence tracking (`FR-022`, `BR-M4-06`, `UC-M4-12`). |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Org UUID | Provenance | Trusted from client `dto.organizationId`! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Canonical patient UUID | `MedicationStatement.subject` | Mobile app never queries this endpoint (mistakenly uses `medication-requests`). |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External ID & source | `MedicationStatement.identifier` | Partial unique `(organization_id, fhir_id)`. |
+| `code` / `code_display` | `TEXT` | No | — | Medication code & label | `MedicationStatement.medicationCodeableConcept` | — |
+| `dosage_text` | `TEXT` | Yes | `NULL` | Dosage text | `MedicationStatement.dosage.text` | — |
+| `status` | `MedicationStatementStatus` (`enum`) | No | — | `active\|completed\|entered_in_error\|intended\|stopped\|on_hold\|not_taken\|unknown` | `MedicationStatement.status` | — |
+| `information_source` | `InformationSource` (`enum`) | No | `'patient'` | `patient\|practitioner\|other` | `MedicationStatement.informationSource` | DTO allows patient to submit `'practitioner'`! |
+| `effective_start` / `effective_end` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Start & end dates | `MedicationStatement.effectivePeriod` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 21: `allergy_intolerances` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Allergy UUID | `AllergyIntolerance.id` | **No FHIR Mapper or `$everything` export implemented!** |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Org UUID | Provenance | Trusted from client `dto.organizationId`! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Canonical patient UUID | `AllergyIntolerance.patient` | — |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External ID & source | `AllergyIntolerance.identifier` | Partial unique `(organization_id, fhir_id)`. |
+| `substance_code` / `substance_display` | `TEXT` | No | — | Allergen code & display | `AllergyIntolerance.code` | **Missing columns per `UC-05`:** `category` (`food\|medication\|environment\|biologic`), `type` (`allergy\|intolerance`), and `criticality` (`low\|high\|unable-to-assess`) are missing! |
+| `reaction` | `TEXT` | Yes | `NULL` | Reaction manifestation | `AllergyIntolerance.reaction.manifestation` | — |
+| `severity` | `AllergySeverity` (`enum`) | Yes | `NULL` | `mild\|moderate\|severe` | `AllergyIntolerance.reaction.severity` | — |
+| `clinical_status` | `AllergyClinicalStatus` (`enum`) | No | `'active'` | `active\|inactive\|resolved` | `AllergyIntolerance.clinicalStatus` | — |
+| `recorded_date` | `TIMESTAMPTZ(6)` | No | — | Recorded timestamp | `AllergyIntolerance.recordedDate` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 22: `document_references` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Document metadata UUID | `DocumentReference.id` | Zero binary/signed download endpoints exist (`UC-M6-07`). |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Uploading/issuing org UUID | `DocumentReference.custodian` | Trusted from client `dto.organizationId`! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Canonical patient UUID | `DocumentReference.subject` | — |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External ID & source | `DocumentReference.identifier` | Partial unique `(organization_id, fhir_id)`. |
+| `encounter_id` | `UUID` (FK->`encounters`) | Yes | `NULL` | Encounter UUID | `DocumentReference.context.encounter` | — |
+| `doc_type` | `DocumentType` (`enum`) | No | — | `lab_report\|prescription\|imaging\|discharge_summary\|other` | `DocumentReference.type` | — |
+| `status` | `DocumentStatus` (`enum`) | No | `'current'` | `current\|superseded\|entered_in_error` | `DocumentReference.status` | — |
+| `file_key` | `TEXT` | No | — | Cloudflare R2 private key | `DocumentReference.content.attachment.url` | **Mapper bug:** `DocumentReferenceMapper` outputs `urn:filekey:<key>` instead of backend URL; R2 orphan risk if DB insert fails (`BR-M6-06`). |
+| `file_name` / `content_type` / `size_bytes` | `TEXT` / `TEXT` / `INT` | No | — | File metadata | `DocumentReference.content.attachment.title/.contentType/.size` | Missing MIME/magic validation for malformed PDF content/malware scan (`M6-G01`). |
+| `checksum_sha256` | `TEXT` | Yes | `NULL` | SHA-256 hex digest | `DocumentReference.content.attachment.hash` | **Mapper bug:** `DocumentReferenceMapper` passes hex string directly instead of base64-encoded bytes required by FHIR R4 `base64Binary`! |
+| `description` | `TEXT` | Yes | `NULL` | Description | `DocumentReference.description` | — |
+| `uploaded_by_user_id` | `UUID` (FK->`users`) | No | — | Uploader user UUID | `DocumentReference.author` | Preserved properly from JWT `userId`. |
+| `uploaded_at` | `TIMESTAMPTZ(6)` | No | `now()` | Upload timestamp | `DocumentReference.date` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 23: `consents` — RLS: **YES (`FAIL-OPEN ELSE true`!)** | MPI Dependency: **Reassigned on Merge (Subject to unique-index collision)**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Consent grant UUID | `Consent.id` | **FAIL-OPEN RLS (`migration 20261116183000`):** `consents_select_policy`, `consents_insert_policy`, and `consents_update_policy` use `ELSE true` when `app_is_context_set()` is false! |
+| `patient_id` | `UUID` (FK->`patients`) | No | — | Granting canonical patient | `Consent.patient` | Reassigned in MPI merge **without resolving `consents_active_unique_idx` collisions**! |
+| `grantee_type` | `ConsentGranteeType` (`enum`) | No | — | `organization` vs `practitioner` | `Consent.provision.actor.role` | — |
+| `grantee_id` | `UUID` (polymorphic, NO FK) | No | — | `organizations.id` or `practitioners.id` | `Consent.provision.actor.reference` | No DB FK; integrity depends on service check (`ConsentService` checks grantee existence, but not pending practitioner/org status consistently). |
+| `data_type` | `ConsentDataType` (`enum`) | No | — | `all\|demographics\|vitals\|labs\|conditions\|medications\|allergies\|documents\|encounters\|mental_health\|ai_signals` | `Consent.provision.class` | `PhrService.listObservations` checks `vitals` even for `labs`; `$everything` ignores granular `data_type` filters. |
+| `purpose` | `ConsentPurpose` (`enum`) | No | — | `treatment\|care_coordination\|ai_recommendation\|emergency_access` | `Consent.provision.purpose` | Check `emergency_access` delegation policy (`M2-G05`). |
+| `status` | `ConsentStatus` (`enum`) | No | `'active'` | `active\|withdrawn\|expired` | `Consent.status` | `expired` only updated lazily on read; no background cron sweeps expired consents. |
+| `period_start` / `period_end` | `TIMESTAMPTZ(6)` | No | `now()` / — | Validity interval | `Consent.provision.period` | Check constraint `chk_consents_period_order` (`period_end > period_start`). Missing **`access_type` (`read\|write`) column (`FR-031`, `FR-035`, `BR-M2-01`, `UC-06`)!** |
+| `granted_at` | `TIMESTAMPTZ(6)` | No | `now()` | Grant timestamp | `Consent.dateTime` | — |
+| `withdrawn_at` / `withdrawn_reason` | `TIMESTAMPTZ(6)` / `TEXT` | Yes | `NULL` | Withdrawal metadata | Custom extension | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | Partial unique `consents_active_unique_idx` omits `access_type`, blocking independent active `read` + `write` grants (`UC-06` "Read and write permissions are independent")! |
+
+### Table 24: `audit_log` — RLS: **YES (`FAIL-OPEN ELSE true`!)** (Append-Only Trigger + REVOKE)
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Immutable audit event UUID | `AuditEvent.id` | **FAIL-OPEN RLS (`migration 20261116183000`):** `audit_log_select_policy` uses `ELSE true` when `app_is_context_set()` is false; `audit_log_insert_policy` uses `WITH CHECK (true)`. Protected against mutation by `audit_log_prevent_mutation` trigger & `REVOKE UPDATE, DELETE`. |
+| `actor_type` | `ActorType` (`enum`) | Yes | `NULL` | `user` vs `api_client` | `AuditEvent.agent.type` | Nullable despite every audit row having an actor or system source. |
+| `actor_user_id` | `UUID` (FK->`users`) | Yes | `NULL` | Human actor user UUID | `AuditEvent.agent.who` | — |
+| `actor_api_client_id` | `UUID` (FK->`api_clients`) | Yes | `NULL` | Machine API client UUID | `AuditEvent.agent.who` | Unused while `client_credentials` auth is broken. |
+| `patient_id` | `UUID` (FK->`patients`) | Yes | `NULL` | Target patient UUID (determines visibility in `/v1/access-log/me`) | `AuditEvent.entity[patient].what` | Nullable; admin audit searches (`GET /v1/admin/audit-logs`) do NOT write audit rows (`BR-M2-07`, `FR-104`). |
+| `organization_id` | `UUID` (FK->`organizations`) | Yes | `NULL` | Context organization UUID | `AuditEvent.source.site` | Note `AccessLogEntryDto` Swagger type calls this `orgId` (`consent-response.dto.ts:1009`) whereas schema field is `organizationId`! |
+| `action_code` | `TEXT` | No | — | Standardized event code (`consent.grant`, `USER_BLOCKED`, etc.) | `AuditEvent.subtype` | Inconsistent casing (`snake.dot` vs `UPPER_SNAKE`) across modules; not an enum. |
+| `resource_type` / `resource_id` | `TEXT` | Yes | `NULL` | Affected entity type & ID | `AuditEvent.entity.type/.what` | — |
+| `outcome` | `AuditOutcome` (`enum`) | No | — | `granted\|denied\|success\|failure` | `AuditEvent.outcome` | Missing `outcome_reason` / denial description column (`BR-M2-06`). |
+| `ip_address` / `user_agent` / `request_id` | `TEXT` | Yes | `NULL` | HTTP correlation metadata | `AuditEvent.agent.network` | Must never log tokens or raw CNICs in `metadata`. |
+| `metadata` | `JSONB` | Yes | `NULL` | Event payload details | `AuditEvent.entity.detail` | No automated redaction validator enforcing zero PHI/CNIC leakage (`M2-G08`, `U10`). |
+| `recorded_at` / `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Event & insert timestamps | `AuditEvent.recorded` | Append-only (no `updated_at`). `AccessLogEntryDto` labels timestamp as `timestamp` while Prisma model uses `recordedAt`! |
+
+### Table 25: `fhir_resources` — RLS: **YES** (Strict) | MPI Dependency: **MISSED in `IdentityRepository.reassignClinicalRecords` & `moveClinicalRecord`!**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | FHIR resource store UUID | Internal store row | **CRITICAL MPI BUG:** `IdentityRepository.reassignClinicalRecords` and `moveClinicalRecord` NEVER update `fhir_resources.patient_id` or `json.subject`, leaving orphaned stale FHIR payloads after merge/undo/move! |
+| `organization_id` | `UUID` (FK->`organizations`) | No | — | Tenant org UUID | Tenant scope | — |
+| `resource_type` | `TEXT` | No | — | FHIR R4 resource type (`Patient`, etc.) | `Resource.resourceType` | — |
+| `resource_id` | `TEXT` | No | — | FHIR logical ID | `Resource.id` | — |
+| `version_id` | `INT` | No | `1` | Monotonic resource version | `Meta.versionId` | Unique `[resource_type, resource_id, version_id]`. |
+| `patient_id` | `UUID` (FK->`patients`) | Yes | `NULL` | Canonical patient UUID | Subject reference | GIN index `fhir_resources_json_gin_idx` on `json`; RLS handles nullable `patient_id`. |
+| `json` | `JSONB` | No | — | Stored FHIR R4 JSON | Full FHIR JSON | Table appears **unused by `FhirService`**, which dynamically maps typed tables and calls HAPI directly instead of reading/writing `fhir_resources` (`BR-M5-02` gap)! |
+| `is_deleted` | `BOOLEAN` | No | `false` | Logical deletion marker | Deleted state | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | `Meta.lastUpdated` | — |
+
+### Table 26: `idempotency_keys` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Idempotency ledger UUID | N/A | Unique `[actor_type, actor_id, request_key]`. **Table is completely UNUSED in codebase** (`BR-M5-04`, `FR-113`, `UC-M5-05` unimplemented). |
+| `actor_type` / `actor_id` | `ActorType` / `UUID` | No | — | Requesting user or API client | N/A | Requires `organizationId` scoping too (`BR-M5-04`). |
+| `request_key` | `TEXT` | No | — | Client `Idempotency-Key` header | N/A | — |
+| `request_hash` | `TEXT` | Yes | `NULL` | Canonical payload SHA-256 | N/A | Used to reject modified replay with 409/422 (`E2E-27`). |
+| `status_code` / `response_ref` / `response_body` | `INT` / `TEXT` / `JSONB` | Yes | `NULL` | Cached response state | N/A | Missing `'in_progress'` lock status column (`M5-G06`). |
+| `expires_at` / `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | — / `now()` | Expiration & timestamps | N/A | — |
+
+### Table 27: `availability_slots` — RLS: **NO** (Module M7 Unbuilt)
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Slot UUID | `Slot.id` | Module M7 (`AppointmentsController`) has 0 endpoints (`DEFERRED` in current baseline). |
+| `organization_id` / `practitioner_role_id` | `UUID` (FKs) | No | — | Owning org & practitioner role | `Schedule.actor` | No exclusion constraint preventing overlapping time intervals (`BR-M7-02`, `M7-G02`: unique `[practitioner_role_id, start_time]` only blocks identical start times, not overlapping `[start, end)`!). |
+| `start_time` / `end_time` | `TIMESTAMPTZ(6)` | No | — | Slot boundaries | `Slot.start` / `Slot.end` | Check constraint `chk_availability_slots_time_order` (`end_time > start_time`). |
+| `is_booked` | `BOOLEAN` | No | `false` | Reservation flag | `Slot.status` (`busy`/`free`) | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 28: `appointments` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Appointment UUID | `Appointment.id` | Module M7 unbuilt (0 endpoints; mobile UI uses mock SnackBar). |
+| `organization_id` / `patient_id` / `practitioner_role_id` | `UUID` (FKs) | No | — | Org, patient, practitioner role | `Appointment.participant` | Reassigned cleanly in `IdentityRepository`. |
+| `slot_id` | `UUID` (FK->`availability_slots`) | Yes | `NULL` | Reserved slot | `Appointment.slot` | Partial unique index `appointments_slot_id_active_uidx` (`WHERE slot_id IS NOT NULL AND status IN ('pending','booked','arrived')`) enforces `BR-M7-03` atomic single booking. |
+| `status` / `appointment_type` | `AppointmentStatus` / `AppointmentType` | No | — | State & `online\|in_person` | `Appointment.status` / `.appointmentType` | — |
+| `reason` | `TEXT` | Yes | `NULL` | Chief complaint / reason | `Appointment.reasonCode.text` | — |
+| `start_time` / `end_time` | `TIMESTAMPTZ(6)` | No | — | Interval | `Appointment.start` / `.end` | Check constraint `chk_appointments_time_order`. |
+| `jitsi_link` / `source_system` | `TEXT` | Yes | `NULL` | Video URL & source tag | Extension | P3 video consultation scope. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 29: `mood_entries` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **Reassigned on Merge**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Mood entry UUID | `Observation` (survey) | `MentalHealthController` empty (P2 deferred scope). |
+| `organization_id` / `patient_id` | `UUID` (FKs) | No | — | Org & canonical patient | `Observation.subject` | — |
+| `mood` / `energy` | `INT` / `INT?` | No / Yes | — | 1–5 integer ratings | `Observation.valueInteger` | Check constraints `chk_mood_entries_mood_range` & `chk_mood_entries_energy_range`. |
+| `note` | `TEXT` | Yes | `NULL` | Free-text note | `Observation.note` | — |
+| `entry_time` | `TIMESTAMPTZ(6)` | No | — | Recorded time | `Observation.effectiveDateTime` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 30: `assessments` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **Reassigned on Merge**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Assessment UUID | `QuestionnaireResponse` | Mobile PHQ-9/GAD-7 are local-only; no backend endpoint (`MentalHealthController` empty). |
+| `organization_id` / `patient_id` | `UUID` (FKs) | No | — | Org & canonical patient | `QuestionnaireResponse.subject` | — |
+| `questionnaire_code` / `questionnaire_version` | `TEXT` | No | — | e.g. `PHQ-9`, `GAD-7` | `QuestionnaireResponse.questionnaire` | — |
+| `score` / `severity_band` / `answers` | `INT` / `TEXT?` / `JSONB` | No / Yes / No | — | Deterministic score, severity, item responses | `QuestionnaireResponse.item` | Check constraint `chk_assessments_score_non_negative`. |
+| `crisis_flag` / `completed_at` | `BOOLEAN` / `TIMESTAMPTZ(6)` | No | `false` / — | Crisis escalation flag & completion time | Extension / `.authored` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 31: `ai_conversations` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **Reassigned on Merge**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Conversation summary UUID | Non-FHIR / `Communication` | Unused (P2 AI deferred). |
+| `organization_id` / `patient_id` | `UUID` (FKs) | No | — | Org & canonical patient | — | — |
+| `signals` / `summary` | `JSONB` / `TEXT?` | No / Yes | — | Extracted triage signals & summary | — | **CONFLICT:** Migration comment & ADR-015 forbid storing raw transcripts, whereas `UNIFIED_SRS_v6.md` **FR-135, FR-164, S09, S14** require consented clinician access to conversation transcripts (`D04` open team decision). |
+| `crisis_flag` / `language` | `BOOLEAN` / `TEXT?` | No / Yes | `false` / `NULL` | Crisis flag & locale (`en`/`ur`/`roman-ur`) | — | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 32: `care_plans` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **Reassigned on Merge & Movable**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Care plan UUID | `CarePlan.id` | No CarePlan PHR endpoints exist yet. |
+| `organization_id` / `patient_id` / `practitioner_role_id` | `UUID` (FKs) | No / No / Yes | — | Org, patient, author role | `CarePlan.subject` / `.author` | Reassigned/movable in `IdentityRepository`. |
+| `title` / `description` / `status` | `TEXT` / `TEXT?` / `CarePlanStatus` | No / Yes / No | — / `'draft'` | Plan metadata & lifecycle | `CarePlan.title/.description/.status` | — |
+| `period_start` / `period_end` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Plan period | `CarePlan.period` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 33: `goals` — RLS: **YES** (Via `care_plans` EXISTS)
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Goal UUID | `Goal.id` | P2 unbuilt. |
+| `care_plan_id` | `UUID` (FK->`care_plans`, `Cascade`) | No | — | Parent care plan UUID | `CarePlan.goal` | Inherited indirectly during `care_plans` reassignment/move. |
+| `description` / `status` / `target_date` / `progress_note` | `TEXT` / `GoalStatus` / `DATE?` / `TEXT?` | No / No / Yes / Yes | — / `'proposed'` / `NULL` | Goal target & progress | `Goal.description/.lifecycleStatus/.target.dueDate` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 34: `recommendations` — RLS: **YES** (Strict, P2 M13/M14 Unbuilt) | MPI Dependency: **Reassigned on Merge**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Care routing/recommendation UUID | `ServiceRequest` / `CarePlan.activity` | P2 deferred. |
+| `organization_id` / `patient_id` / `practitioner_role_id` | `UUID` (FKs) | No / No / Yes | — | Org, patient, clinician | `ServiceRequest.subject/.performer` | — |
+| `type` / `reason` / `status` | `RecommendationType` / `TEXT` / `RecommendationStatus` | No | — / `'proposed'` | `expert\|self_help\|exercise`, rationale, status | — | Missing clinician sign-off columns (`signed_off_by`, `signed_off_at`, `care_tier`, `S11` / `FR-124..143`). |
+| `supersedes_id` | `UUID` (FK self) | Yes | `NULL` | Replaced recommendation | — | — |
+| `knowledge_chunk_ids` | `TEXT[]` | No | — | Grounding chunk refs | Evidence refs | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 35: `recommendation_feedback` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **MISSED in `IdentityRepository.reassignClinicalRecords`!**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Match feedback UUID | Non-FHIR | **MPI Gap:** `patient_id` is NOT reassigned in `IdentityRepository.reassignClinicalRecords`! |
+| `organization_id` / `patient_id` / `recommendation_id` | `UUID` (FKs) | No | — | Org, patient, rec | — | — |
+| `fit_score` / `reason` | `INT` / `TEXT?` | No / Yes | — | 1–5 fit rating (`chk_recommendation_feedback_fit_score`) & feedback | — | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 36: `knowledge_chunks` — RLS: **NO** (Shared Public/Curated Clinical Knowledge Base, P2 Unbuilt)
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Knowledge chunk UUID | Non-FHIR | Requires `pgvector` HNSW index (`knowledge_chunks_embedding_hnsw_idx`). |
+| `source` / `source_url` / `title` / `language` | `TEXT` / `TEXT?` / `TEXT?` / `TEXT` | No / Yes / Yes / No | — | Clinical source metadata | — | — |
+| `chunk_index` / `version` / `content` | `INT` / `TEXT` / `TEXT` | No | — | Chunk ordering, version, prose | — | — |
+| `embedding` | `vector(384)` | No | — | 384-d semantic embedding | N/A | Uses `Unsupported("vector(384)")` in Prisma. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 37: `patient_embeddings` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **MISSED in `IdentityRepository.reassignClinicalRecords`!**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Vector chunk UUID | Non-FHIR | **MPI Gap:** Missed by `IdentityRepository.reassignClinicalRecords`! |
+| `organization_id` / `patient_id` | `UUID` (FKs) | No | — | Org & patient (`onDelete: Cascade`) | — | — |
+| `source_type` / `source_id` | `TEXT` / `TEXT?` | No / Yes | — | Derived clinical record origin | — | — |
+| `consent_id` | `UUID` (FK->`consents`, `Cascade`) | Yes | `NULL` | Consent governing vector retrieval (`FR-127`) | — | When consent withdrawn, vectors must be invalidated (`UC-M2-09`, `IT-02` — deletion/cascade only occurs if consent row deleted, not on status `'withdrawn'`!). |
+| `embedding` | `vector(384)` | No | — | HNSW indexed vector | — | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 38: `immunizations` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge, Movable — BUT MISSED in Encounter Move Cascade!**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Immunization UUID | `Immunization.id` | **No PHR endpoints & no FHIR Mapper** (`UC-M4-08`, `FR-166`). |
+| `organization_id` / `patient_id` / `encounter_id` | `UUID` (FKs) | No / No / Yes | — | Org, patient, encounter | `Immunization.patient/.encounter` | **MPI Bug:** Moving an `encounter` (`IdentityRepository`) fails to cascade child `immunizations` to target patient! |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External FHIR ID & source | `Immunization.identifier` | Partial unique `(organization_id, fhir_id)`. |
+| `vaccine_code` / `vaccine_display` / `status` / `occurrence_date` / `lot_number` | `TEXT` / `TEXT` / `ImmunizationStatus` / `DATE` / `TEXT?` | No..Yes | — | Vaccine code, label, status, date, lot | `Immunization.vaccineCode/.status/.occurrenceDateTime/.lotNumber` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 39: `procedures` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge, Movable — BUT MISSED in Encounter Move Cascade!**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Procedure UUID | `Procedure.id` | **No PHR endpoints & no FHIR Mapper** (`UC-M4-08`, `FR-166`). |
+| `organization_id` / `patient_id` / `encounter_id` | `UUID` (FKs) | No / No / Yes | — | Org, patient, encounter | `Procedure.subject/.encounter` | **MPI Bug:** Moving an `encounter` fails to cascade child `procedures` to target patient! |
+| `fhir_id` / `source_system` | `TEXT` | Yes | `NULL` | External ID & source | `Procedure.identifier` | Partial unique `(organization_id, fhir_id)`. |
+| `code` / `code_display` / `status` / `performed_start` / `performed_end` | `TEXT` / `TEXT` / `ProcedureStatus` / `TIMESTAMPTZ?` | No..Yes | — | Code, display, status, times | `Procedure.code/.status/.performedPeriod` | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 40: `extraction_queue` — RLS: **YES** (Strict, P3 M18 OCR Unbuilt) | MPI Dependency: **MISSED in `IdentityRepository.reassignClinicalRecords`!**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | OCR extraction job UUID | Non-FHIR | **MPI Gap:** Missed by `IdentityRepository.reassignClinicalRecords` (stale `patient_id` remains after merge while parent `document_reference` moves!). |
+| `organization_id` / `patient_id` / `document_reference_id` | `UUID` (FKs) | No | — | Org, patient, document | — | — |
+| `raw_result` / `status` / `resolved_by_user_id` / `resolved_at` | `JSONB` / `ExtractionStatus` / `UUID?` / `TIMESTAMPTZ?` | No / No / Yes / Yes | — / `'pending'` | Candidate extraction & review state | — | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 41: `ratings` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **MISSED in `IdentityRepository.reassignClinicalRecords`!**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Verified post-consultation rating UUID | Non-FHIR | **MPI Gap:** Missed by `IdentityRepository.reassignClinicalRecords` (`appointment` moves while `rating.patient_id` stays stale!). Moved to P2 (`FR-059/060/077`). |
+| `organization_id` / `patient_id` / `appointment_id` (`@unique`) / `practitioner_role_id` | `UUID` (FKs) | No | — | Ties rating strictly to completed `appointment_id` | — | — |
+| `score` / `comment` | `INT` / `TEXT?` | No / Yes | — | 1–5 integer score (`chk_ratings_score_range`) & review | — | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 42: `reminders` — RLS: **YES** (Strict, P3 Notifications Unbuilt) | MPI Dependency: **Reassigned on Merge**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Reminder UUID | Non-FHIR | `NotificationsController` is empty. |
+| `organization_id` / `patient_id` | `UUID` (FKs) | No | — | Org & canonical patient | — | — |
+| `type` / `title` / `body` / `source_type` / `source_id` / `schedule_rule` / `timezone` / `next_fire_at` / `status` | Mixed | Mixed | `'Asia/Karachi'` / `'active'` | Reminder payload & schedule | — | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 43: `lifestyle_log` — RLS: **YES** (Strict, P3 M19 Unbuilt) | MPI Dependency: **Reassigned on Merge**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Lifestyle entry UUID | `Observation` (lifestyle) | P3 deferred (`M19`). |
+| `organization_id` / `patient_id` | `UUID` (FKs) | No | — | Org & canonical patient | — | — |
+| `log_date` / `type` / `value` / `unit` / `note` | `DATE` / `TEXT` / `DECIMAL(10,2)` / `TEXT` / `TEXT?` | No..Yes | — | Sleep/steps/activity entry | — | — |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
+
+### Table 44: `device_tokens` — RLS: **NO**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Device push token UUID | Non-FHIR | No RLS; logout does not delete user's device token (`UC-02`, `E2E-39`). |
+| `user_id` | `UUID` (FK->`users`, `Cascade`) | No | — | Token holder user UUID | — | — |
+| `token` | `TEXT` (`@unique`) | No | — | FCM/APNs push token | — | Multi-user device login/re-registration not handled via upsert on `token`. |
+| `platform` | `DevicePlatform` (`enum`) | No | — | `android\|ios\|web` | — | — |
+| `last_seen_at` / `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Activity & timestamps | — | — |
+
+---
+
+## 5. Missing Tables & Missing Columns Required by Priority Workflows
+
+| Item | Required By | FHIR R4 Resource.Element | Impact / Current State |
+|---|---|---|---|
+| **Table `emergency_contacts` (ICE)** (`id`, `patient_id`, `name`, `relationship`, `phone`, `is_primary`, RLS `patient_id = app_patient_id()`) | `UC-12`, `UC-M4-18`, `FR-030` | `Patient.contact` (`relationship`, `name`, `telecom`) | **Completely missing** from `schema.prisma`, backend API, FHIR `PatientMapper`, and Flutter mobile app. |
+| **Table `pending_registrations` (or nullable pre-OTP staging table)** | `UC-01`, `UC-03`, `FR-001`, `BR-M1-01`, `E2E-02` | N/A | Currently permanent `users`, `patients`, `practitioners` rows are inserted BEFORE OTP because `verification_codes.user_id` is `NOT NULL` FK. |
+| **Table `correction_requests`** (`id`, `patient_id`, `resource_type`, `record_id`, `reason`, `status`, `reviewed_by`, `reviewed_at`) | `UC-M2-13`, `UC-M4-19`, `FR-153` | Non-FHIR / `Task` | Required P1 workflow (`FR-153`) when patient disputes a provider-authored record (`BR-M4-04`). |
+| **Table `practitioner_affiliations` / `organization_invitations`** | `UC-M8-05..11`, `FR-082`, `FR-083`, `FR-161`, `FR-177` | `PractitionerRole` | Currently `OrganizationMember` / `PractitionerRole` lack invitation tokens, status (`pending/accepted/declined/revoked`), and affiliation approval workflow. |
+| **Column `consents.access_type`** (`read \| write`, update `consents_active_unique_idx`) | `UC-06`, `UC-09`, `BR-M2-01`, `FR-031`, `FR-035` | `Consent.provision.action` | Currently impossible to distinguish read consent from write consent or allow independent active read & write grants. |
+| **Columns `allergy_intolerances.category`, `.allergy_type`, `.criticality`** | `UC-05` step 1 | `AllergyIntolerance.category`, `.type`, `.criticality` | `UC-05` explicitly requires `(category, type, criticality)` on patient allergies. |
+| **Columns `patients.is_active`, `patients.merged_into_patient_id`** | `UC-M3-06`, `M3-AUD-015` | `Patient.active`, `Patient.link` | Replaces brittle `[MERGED_INTO_<uuid>]` string suffix in `patients.family_name`. |
+| **Columns `practitioners.reject_reason` & `organizations.reject_reason`** | `UC-04` step 5, `BR-M9-05` | Non-FHIR | Rejected doctors must see their rejection reason in the app (`UC-04`); currently only logged or attached per-credential. |
+| **Column `users.token_version` / `tokens_revoked_before`** | `UC-02`, `BR-M9-06`, `M9-G08` | N/A | Required so `POST /v1/admin/users/:id/revoke-tokens` & `suspend` invalidate live JWTs immediately instead of waiting for expiry. |
+| **Column `admin_profiles.full_name`** | `FR-097`, `CreateAdminDto` | N/A | Currently `CreateAdminDto.fullName` is dropped silently on admin creation/update. |
+| **Column `system_feature_flags.is_protected_safeguard`** | `FR-103`, `BR-M9-09` | N/A | Prevents disabling mandatory clinical/consent/audit safety controls via feature flags. |
+| **Column `api_clients.suspended_by_org_at` (or revocation cause)** | `UC-M8-21`, `BR-M9-07`, `E2E-35` | N/A | Preserves independently revoked `ApiClient` credentials as revoked when an organization is reactivated. |
+| **FHIR Outbox / Sync Job Table (`fhir_sync_queue`)** | `UC-05` step 4, `UC-09` step 5, `UC-M5-11`, `UC-M5-12` | `Bundle` sync | Replaces removed manual `POST /v1/fhir/patients/:id/sync` endpoint for automatic asynchronous HAPI synchronization. |
+
+---
+
+## 6. Enum Definitions Reference (`47` Enums in `schema.prisma`)
+
+- **Core Identity & Auth:** `UserRole` (`patient`, `practitioner`, `org_staff`, `admin`), `UserStatus` (`pending_verification`, `active`, `suspended`, `locked`, `pending`, `blocked`), `AdminRole` (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`), `Gender` (`male`, `female`, `other`, `unknown`), `IdentifierType` (`cnic_hash`, `cnic`, `passport`, `phone`, `hospital_mrn`, `fhir_id`, `other`), `VerifiedStatus` (`verified`, `unverified`), `MergeAction` (`merge`, `undo`, `move`), `IdentityReviewStatus` (`open`, `confirmed_same`, `confirmed_different`, `dismissed`), `VerificationChannel` (`email`, `phone`), `VerificationPurpose` (`verify_account`, `reset_password`), `DevicePlatform` (`android`, `ios`, `web`).
+- **Organizations & Practitioners:** `OrganizationStatus` (`pending`, `verified`, `suspended`, `rejected`), `MemberStatus` (`invited`, `active`, `suspended`), `OrgStaffRole` (`owner`, `admin`, `staff`), `PractitionerCategory` (14 roles: `psychiatrist`..`peer_support_worker`), `ApprovalStatus` (`pending`, `approved`, `rejected`), `ApiClientStatus` (`active`, `revoked`), `ServiceMode` (`online`, `in_person`, `both`).
+- **PHR & Clinical:** `EncounterStatus`, `EncounterClass`, `ObservationStatus`, `ConditionClinicalStatus`, `ConditionVerificationStatus`, `MedicationRequestStatus`, `MedicationStatementStatus`, `InformationSource`, `AllergyClinicalStatus`, `AllergySeverity`, `DocumentType`, `DocumentStatus`, `ImmunizationStatus`, `ProcedureStatus`.
+- **Consent & Audit:** `ConsentGranteeType` (`organization`, `practitioner`), `ConsentDataType` (11 values: `all`, `demographics`, `vitals`, `labs`, `conditions`, `medications`, `allergies`, `documents`, `encounters`, `mental_health`, `ai_signals`), `ConsentPurpose` (`treatment`, `care_coordination`, `ai_recommendation`, `emergency_access`), `ConsentStatus` (`active`, `withdrawn`, `expired`), `AuditOutcome` (`granted`, `denied`, `success`, `failure`), `ActorType` (`user`, `api_client`).
+- **M7 / Mental Health / P2-P3:** `AppointmentStatus`, `AppointmentType`, `RecommendationType`, `RecommendationStatus`, `CarePlanStatus`, `GoalStatus`, `ExtractionStatus`, `ReminderType`, `ReminderStatus`.
