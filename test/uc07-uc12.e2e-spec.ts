@@ -802,17 +802,26 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
     });
 
     it('outbox sync recovers after HAPI failure and never pushes the same record twice', async () => {
-      // Clean unrelated pending rows from earlier tests so batch is deterministic
-      await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
-        tx.fhirSyncOutbox.updateMany({
+      // Clean unrelated pending rows and reset createdOrgObsId's outbox row so batch is deterministic
+      await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+        await tx.fhirSyncOutbox.updateMany({
           where: {
-            patientId: patientAId,
             resourceId: { not: createdOrgObsId },
             status: 'pending',
           },
           data: { status: 'synced' },
-        }),
-      );
+        });
+        await tx.fhirSyncOutbox.updateMany({
+          where: { resourceType: 'Observation', resourceId: createdOrgObsId },
+          data: {
+            status: 'pending',
+            attempts: 0,
+            lastError: null,
+            syncedAt: null,
+            nextAttemptAt: new Date(Date.now() - 5000),
+          },
+        });
+      });
 
       const putSpy = jest.spyOn(hapiClient, 'putResource');
       putSpy.mockRejectedValueOnce(new Error('Simulated HAPI 503 outage'));
