@@ -262,8 +262,9 @@ export class AdminRepository {
 
     const where: Prisma.PractitionerWhereInput = {};
 
-    if (query.verificationStatus) {
-      where.verificationStatus = query.verificationStatus;
+    const effectiveStatus = query.status || query.verificationStatus;
+    if (effectiveStatus) {
+      where.verificationStatus = effectiveStatus;
     }
 
     if (query.search && query.search.trim()) {
@@ -281,7 +282,7 @@ export class AdminRepository {
       this.prisma.practitioner.count({ where }),
       this.prisma.practitioner.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ verificationStatus: 'asc' }, { createdAt: 'desc' }],
         skip,
         take: limit,
         include: {
@@ -352,9 +353,25 @@ export class AdminRepository {
     });
   }
 
+  async findPractitionerCredentialById(practitionerId: string, credentialId: string) {
+    return this.prisma.practitionerCredential.findFirst({
+      where: {
+        id: credentialId,
+        practitionerId,
+      },
+    });
+  }
+
   async updatePractitionerVerification(
     practitionerId: string,
-    params: { status: ApprovalStatus; adminUserId: string; reason?: string },
+    params: {
+      status: ApprovalStatus;
+      adminUserId: string;
+      reason?: string;
+      ipAddress?: string;
+      requirePending?: boolean;
+      previousStatus?: ApprovalStatus;
+    },
   ) {
     const isApproved = params.status === ApprovalStatus.approved;
     const targetOrgStatus =
@@ -364,15 +381,33 @@ export class AdminRepository {
           ? OrganizationStatus.rejected
           : OrganizationStatus.pending;
 
+    const now = new Date();
+    const actionCode =
+      params.status === ApprovalStatus.approved
+        ? 'PRACTITIONER_APPROVED'
+        : params.status === ApprovalStatus.rejected
+          ? 'PRACTITIONER_REJECTED'
+          : 'PRACTITIONER_VERIFICATION_RESET';
+
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.practitioner.update({
-        where: { id: practitionerId },
+      const updateResult = await tx.practitioner.updateMany({
+        where: {
+          id: practitionerId,
+          ...(params.requirePending ? { verificationStatus: ApprovalStatus.pending } : {}),
+        },
         data: {
-          verified: isApproved,
           verificationStatus: params.status,
           verifiedByUserId: params.adminUserId,
-          verifiedAt: isApproved ? new Date() : null,
+          verifiedAt: isApproved ? now : null,
         },
+      });
+
+      if (updateResult.count === 0) {
+        return { conflict: true as const, practitioner: null, revokedTokensCount: 0 };
+      }
+
+      const updated = await tx.practitioner.findUniqueOrThrow({
+        where: { id: practitionerId },
         include: {
           user: {
             select: {
@@ -404,12 +439,33 @@ export class AdminRepository {
       if (!isApproved) {
         const revoked = await tx.refreshToken.updateMany({
           where: { userId: updated.userId, revokedAt: null },
-          data: { revokedAt: new Date() },
+          data: { revokedAt: now },
         });
         revokedTokensCount = revoked.count;
       }
 
-      return { practitioner: updated, revokedTokensCount };
+      await tx.auditLog.create({
+        data: {
+          actorType: 'user',
+          actorUserId: params.adminUserId,
+          actionCode,
+          outcome: 'success',
+          resourceType: 'practitioners',
+          resourceId: practitionerId,
+          ipAddress: params.ipAddress || null,
+          recordedAt: now,
+          metadata: {
+            practitionerId,
+            userId: updated.userId,
+            previousStatus: params.previousStatus ?? null,
+            newStatus: params.status,
+            reason: params.reason || null,
+            revokedTokensCount,
+          },
+        },
+      });
+
+      return { conflict: false as const, practitioner: updated, revokedTokensCount };
     }, { maxWait: 10000, timeout: 20000 });
   }
 }

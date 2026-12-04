@@ -4,9 +4,6 @@ export class PractitionerProfileSummaryDto {
   @ApiProperty({ example: 'd0000000-0000-4000-8000-000000000001' })
   id: string;
 
-  @ApiProperty({ example: false })
-  verified: boolean;
-
   @ApiProperty({ example: 'pending', enum: ['pending', 'approved', 'rejected'] })
   verificationStatus: string;
 
@@ -108,7 +105,10 @@ export class RegisterResponseDto {
   @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001' })
   userId: string;
 
-  @ApiProperty({ example: 'Account created. Verification code sent.' })
+  @ApiPropertyOptional({ example: 'c0000000-0000-4000-8000-000000000001' })
+  challengeId?: string;
+
+  @ApiProperty({ example: 'Verification code sent. Complete OTP verification to activate account.' })
   message: string;
 
   @ApiProperty({ example: ['patient'], type: [String] })
@@ -135,4 +135,41 @@ export class MessageResponseDto {
 
   @ApiPropertyOptional({ example: 'c0000000-0000-4000-8000-000000000001' })
   userId?: string;
+
+  @ApiPropertyOptional({ example: ['patient'], type: [String] })
+  roles?: string[];
+}
+
+export class SwitchRoleResponseDto {
+  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  accessToken: string;
+
+  @ApiProperty({ example: 'practitioner' })
+  activeRole: string;
+
+  @ApiProperty({ example: ['patient', 'practitioner'], type: [String] })
+  roles: string[];
+
+  @ApiProperty({ type: UserProfileSummaryDto })
+  user: UserProfileSummaryDto;
+}
+
+export class AddPractitionerRoleResponseDto {
+  @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001' })
+  userId: string;
+
+  @ApiProperty({ example: 'd0000000-0000-4000-8000-000000000001' })
+  practitionerId: string;
+
+  @ApiProperty({ example: 'pending', enum: ['pending', 'approved', 'rejected'] })
+  verificationStatus: string;
+
+  @ApiProperty({ example: ['patient'], type: [String] })
+  roles: string[];
+
+  @ApiProperty({
+    example:
+      'Practitioner application submitted. Only patient role remains active until administrator approval.',
+  })
+  message: string;
 }

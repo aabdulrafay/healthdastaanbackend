@@ -52,7 +52,17 @@ describe('Authentication Module (e2e)', () => {
   afterAll(async () => {
     // Cleanup created test records
     try {
+      await prisma.pendingRegistration.deleteMany({
+        where: { email: { in: [patientEmail, practitionerEmail] } },
+      });
       if (patientUserId) {
+        await prisma.practitionerRole.deleteMany({
+          where: { practitioner: { userId: patientUserId } },
+        });
+        await prisma.organizationMember.deleteMany({ where: { userId: patientUserId } });
+        await prisma.organization.deleteMany({
+          where: { contactEmail: patientEmail, isIndividual: true },
+        });
         await prisma.practitioner.deleteMany({ where: { userId: patientUserId } });
         await prisma.patientIdentifier.deleteMany({
           where: { patient: { userId: patientUserId } },
@@ -156,26 +166,21 @@ describe('Authentication Module (e2e)', () => {
 
     patientUserId = res.body.userId;
 
-    // Verify in database: status should be pending_verification
-    const userInDb = await prisma.user.findUnique({
+    // OTP-first rule (BR-M1-01): NO permanent User, Patient, or PatientIdentifier rows exist yet
+    const userBeforeOtp = await prisma.user.findUnique({ where: { id: patientUserId } });
+    expect(userBeforeOtp).toBeNull();
+    const pendingRow = await prisma.pendingRegistration.findUnique({
       where: { id: patientUserId },
-      include: { patient: { include: { identifiers: true } } },
     });
-
-    expect(userInDb).toBeDefined();
-    expect(userInDb?.status).toBe('pending_verification');
-    expect(userInDb?.nationalityCode).toBe('PK');
-    expect(userInDb?.role).toBe('patient');
-    expect(userInDb?.patient?.givenName).toBe('Ayesha');
-    expect(userInDb?.patient?.identifiers.length).toBeGreaterThanOrEqual(1);
-    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'cnic')).toBe(true);
-    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'phone')).toBe(true);
+    expect(pendingRow).toBeDefined();
+    expect(pendingRow?.registrationType).toBe('patient');
+    expect(pendingRow?.consumedAt).toBeNull();
   });
 
   // ============================================================================
   // API 2: POST /v1/auth/register/practitioner
   // ============================================================================
-  it('2. POST /v1/auth/register/practitioner -> should register doctor and dispatch OTP', async () => {
+  it('2. POST /v1/auth/register/practitioner -> should stage doctor challenge before OTP', async () => {
     const payload = {
       email: practitionerEmail,
       password: rawPassword,
@@ -202,50 +207,41 @@ describe('Authentication Module (e2e)', () => {
 
     practitionerUserId = res.body.userId;
 
-    // Verify in database: practitioner profile created with pending verification status
-    const docInDb = await prisma.user.findUnique({
+    // OTP-first rule: NO permanent User or Practitioner created before OTP verification
+    const docBeforeOtp = await prisma.user.findUnique({ where: { id: practitionerUserId } });
+    expect(docBeforeOtp).toBeNull();
+    const pendingDoc = await prisma.pendingRegistration.findUnique({
       where: { id: practitionerUserId },
-      include: { practitioner: true },
     });
-
-    expect(docInDb).toBeDefined();
-    expect(docInDb?.role).toBe('practitioner');
-    expect(docInDb?.nationalityCode).toBe('PK');
-    expect(docInDb?.status).toBe('pending_verification');
-    expect(docInDb?.practitioner?.registrationNumber).toBe(`PMDC-${testRunId}`);
-    expect(docInDb?.practitioner?.registrationCountry).toBe('PK');
-    expect(docInDb?.practitioner?.verificationStatus).toBe('pending');
+    expect(pendingDoc).toBeDefined();
+    expect(pendingDoc?.registrationType).toBe('practitioner');
+    expect(pendingDoc?.registrationNumber).toBe(`PMDC-${testRunId}`);
   });
 
   // ============================================================================
-  // Pre-activation check: Login before OTP verification should be forbidden
+  // Pre-activation check: Login before OTP verification should be rejected
   // ============================================================================
-  it('Login before OTP verification -> should reject with 403 Forbidden', async () => {
+  it('Login before OTP verification -> should reject with 401 Unauthorized', async () => {
     await request(app.getHttpServer())
       .post('/v1/auth/login')
       .send({
         identifier: patientEmail,
         password: rawPassword,
       })
-      .expect(403);
+      .expect(401);
   });
 
   // ============================================================================
   // API 3: POST /v1/auth/verify-otp
   // ============================================================================
-  it('3. POST /v1/auth/verify-otp -> should activate user account with valid code', async () => {
+  it('3. POST /v1/auth/verify-otp -> should create permanent User & Patient on valid code', async () => {
     const crypto = await import('crypto');
     const testCode = '654321';
     const testCodeHash = crypto.createHash('sha256').update(testCode).digest('hex');
 
-    await prisma.verificationCode.create({
-      data: {
-        userId: patientUserId,
-        channel: 'email',
-        purpose: 'verify_account',
-        codeHash: testCodeHash,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-      },
+    await prisma.pendingRegistration.update({
+      where: { id: patientUserId },
+      data: { codeHash: testCodeHash },
     });
 
     const res = await request(app.getHttpServer())
@@ -257,12 +253,19 @@ describe('Authentication Module (e2e)', () => {
       })
       .expect(200);
 
-    expect(res.body.message).toContain('Account verified successfully');
+    expect(res.body.message).toContain('verified');
 
-    // Verify user is now active in database
-    const userInDb = await prisma.user.findUnique({ where: { id: patientUserId } });
+    // Verify user + patient + identifiers are now created & active in database
+    const userInDb = await prisma.user.findUnique({
+      where: { id: patientUserId },
+      include: { patient: { include: { identifiers: true } } },
+    });
+    expect(userInDb).toBeDefined();
     expect(userInDb?.status).toBe('active');
     expect(userInDb?.emailVerifiedAt).toBeDefined();
+    expect(userInDb?.patient?.givenName).toBe('Ayesha');
+    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'cnic')).toBe(true);
+    expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'phone')).toBe(true);
   });
 
   // ============================================================================
@@ -460,22 +463,32 @@ describe('Authentication Module (e2e)', () => {
   });
 
   // ============================================================================
-  // Dual Role Test: Existing Patient registering as Practitioner
+  // Dual Role Test: Verified Patient uses authorized role-addition workflow
   // ============================================================================
-  it('9. Dual Role: Existing active patient registers as practitioner -> should link practitioner role', async () => {
-    const payload = {
-      email: patientEmail,
-      password: newPassword,
-      nationality_code: 'PK',
-      registrationCountry: 'PK',
-      fullName: 'Dr. Ayesha Siddiqui',
-      registrationNumber: `PMDC-DUAL-${testRunId}`,
-      category: 'general_physician',
-    };
+  it('9. Dual Role: Existing active patient adds practitioner role via authorized workflow', async () => {
+    // Public unauthenticated registration endpoint must reject existing accounts (409)
+    await request(app.getHttpServer())
+      .post('/v1/auth/register/practitioner')
+      .send({
+        email: patientEmail,
+        password: newPassword,
+        nationality_code: 'PK',
+        registrationCountry: 'PK',
+        fullName: 'Dr. Ayesha Siddiqui',
+        registrationNumber: `PMDC-DUAL-${testRunId}`,
+        category: 'general_physician',
+      })
+      .expect(409);
 
     const res = await request(app.getHttpServer())
-      .post('/v1/auth/register/practitioner')
-      .send(payload)
+      .post('/v1/auth/roles/practitioner')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        registrationCountry: 'PK',
+        fullName: 'Dr. Ayesha Siddiqui',
+        registrationNumber: `PMDC-DUAL-${testRunId}`,
+        category: 'general_physician',
+      })
       .expect(201);
 
     expect(res.body.userId).toBe(patientUserId);

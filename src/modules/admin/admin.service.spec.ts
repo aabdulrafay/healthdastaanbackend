@@ -331,43 +331,92 @@ describe('AdminService', () => {
     });
   });
 
-  describe('updatePractitionerVerification', () => {
-    it('should approve practitioner, sync verification fields, and log PRACTITIONER_APPROVED', async () => {
+  describe('updatePractitionerVerification & approve/reject', () => {
+    it('should approve active practitioner via POST /approve helper without exposing verified flag', async () => {
       adminRepository.findPractitionerById.mockResolvedValue({
         id: 'prac-1',
         userId: 'doc-user-1',
         givenName: 'Tariq',
         familyName: 'Mahmood',
         verificationStatus: 'pending',
-        user: { id: 'doc-user-1', email: 'tariq@clinic.pk' },
+        user: { id: 'doc-user-1', email: 'tariq@clinic.pk', status: 'active' },
       } as any);
       adminRepository.updatePractitionerVerification.mockResolvedValue({
+        conflict: false,
         practitioner: {
           id: 'prac-1',
           userId: 'doc-user-1',
-          verified: true,
           verificationStatus: 'approved',
+          verifiedByUserId: 'admin-1',
           verifiedAt: new Date(),
         } as any,
         revokedTokensCount: 0,
       });
 
-      const res = await service.updatePractitionerVerification(
-        'prac-1',
-        { status: 'approved' as any, reason: 'PMDC verified' },
-        'admin-1',
-        '127.0.0.1',
-      );
+      const res = await service.approvePractitioner('prac-1', 'admin-1', 'PMDC verified', '127.0.0.1');
 
-      expect(res.verified).toBe(true);
+      expect((res as any).verified).toBeUndefined();
       expect(res.verificationStatus).toBe('approved');
-      expect(auditService.log).toHaveBeenCalledWith(
-        expect.objectContaining({
-          actionCode: 'PRACTITIONER_APPROVED',
-          resourceType: 'practitioners',
-          resourceId: 'prac-1',
-        }),
+      expect(res.verifiedByUserId).toBe('admin-1');
+    });
+
+    it('should reject approval if practitioner user has not verified OTP (status pending_verification)', async () => {
+      adminRepository.findPractitionerById.mockResolvedValue({
+        id: 'prac-1',
+        userId: 'doc-user-1',
+        verificationStatus: 'pending',
+        user: { id: 'doc-user-1', email: 'tariq@clinic.pk', status: 'pending_verification' },
+      } as any);
+
+      await expect(service.approvePractitioner('prac-1', 'admin-1')).rejects.toThrow(
+        'Cannot approve practitioner before account OTP verification is completed',
       );
+    });
+
+    it('should reject parallel/duplicate approval with ConflictException', async () => {
+      adminRepository.findPractitionerById.mockResolvedValue({
+        id: 'prac-1',
+        userId: 'doc-user-1',
+        verificationStatus: 'approved',
+        user: { id: 'doc-user-1', status: 'active' },
+      } as any);
+
+      await expect(service.approvePractitioner('prac-1', 'admin-1')).rejects.toThrow(
+        'Practitioner application is already',
+      );
+    });
+
+    it('should reject without reason when calling rejectPractitioner', async () => {
+      await expect(service.rejectPractitioner('prac-1', 'admin-1', '   ')).rejects.toThrow(
+        'Rejection reason is required',
+      );
+    });
+
+    it('should return backend proxy downloadUrl for practitioner credentials in getPractitionerById', async () => {
+      adminRepository.findPractitionerById.mockResolvedValue({
+        id: 'prac-1',
+        userId: 'doc-user-1',
+        verificationStatus: 'pending',
+        credentials: [
+          {
+            id: 'cred-1',
+            practitionerId: 'prac-1',
+            docType: 'pmdc_license',
+            fileKey: 'private/pmdc-1.pdf',
+            fileName: 'pmdc.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 1234,
+            status: 'pending',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ],
+      } as any);
+
+      const res = await service.getPractitionerById('prac-1');
+      expect((res as any).verified).toBeUndefined();
+      expect(res.credentials[0].downloadUrl).toBe('/v1/admin/practitioners/prac-1/credentials/cred-1');
+      expect(res.credentials[0].fileKey).toBeUndefined();
     });
   });
 });

@@ -30,7 +30,6 @@ describe('ConsentService (Unit Tests)', () => {
     roles: ['practitioner'],
     status: 'active',
     practitionerId: 'practitioner-1',
-    practitionerVerified: true,
     practitionerVerificationStatus: 'approved',
   };
 

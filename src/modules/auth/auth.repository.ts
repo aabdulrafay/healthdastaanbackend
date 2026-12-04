@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   Prisma,
   User,
+  UserRole,
   Patient,
   Practitioner,
   AdminProfile,
@@ -9,6 +10,7 @@ import {
   Organization,
   RefreshToken,
   VerificationCode,
+  PendingRegistration,
   VerificationChannel,
   VerificationPurpose,
   DevicePlatform,
@@ -142,6 +144,52 @@ export class AuthRepository {
     return client.patientIdentifier.findFirst({
       where: {
         OR: [{ lookupHash }, { value: lookupHash }],
+      },
+      include: {
+        patient: true,
+      },
+    });
+  }
+
+  /**
+   * Find existing user owning a verified/linked patient CNIC lookup hash (for CNIC login & conflict checks)
+   */
+  async findUserByCnicHash(lookupHash: string): Promise<UserWithProfiles | null> {
+    const identifier = await this.prisma.patientIdentifier.findFirst({
+      where: {
+        OR: [{ lookupHash }, { value: lookupHash }],
+        patient: {
+          userId: { not: null },
+        },
+      },
+      include: {
+        patient: {
+          select: { userId: true },
+        },
+      },
+    });
+
+    if (!identifier?.patient?.userId) {
+      return null;
+    }
+
+    return this.findUserById(identifier.patient.userId);
+  }
+
+  /**
+   * Find practitioner by registration / license number (case-insensitive)
+   */
+  async findPractitionerByRegistrationNumber(
+    registrationNumber: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Practitioner | null> {
+    const client = tx || this.prisma;
+    return client.practitioner.findFirst({
+      where: {
+        registrationNumber: {
+          equals: registrationNumber.trim(),
+          mode: 'insensitive',
+        },
       },
     });
   }
@@ -349,6 +397,19 @@ export class AuthRepository {
     });
   }
 
+  async hasActiveSessionInFamily(userId: string, familyId: string): Promise<boolean> {
+    const token = await this.prisma.refreshToken.findFirst({
+      where: {
+        userId,
+        familyId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    return Boolean(token);
+  }
+
   async createVerificationCode(
     data: {
       userId: string;
@@ -421,6 +482,183 @@ export class AuthRepository {
         consumedAt: new Date(),
       },
     });
+  }
+
+  /**
+   * Invalidate all active verification codes for a user and purpose (used on resend)
+   */
+  async invalidateActiveVerificationCodes(
+    userId: string,
+    purpose: VerificationPurpose,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.BatchPayload> {
+    const client = tx || this.prisma;
+    return client.verificationCode.updateMany({
+      where: {
+        userId,
+        purpose,
+        consumedAt: null,
+      },
+      data: {
+        consumedAt: new Date(),
+      },
+    });
+  }
+
+  // ============================================================================
+  // Pending Registrations (OTP-First Staging)
+  // ============================================================================
+
+  async cleanupExpiredPendingRegistrations(now: Date = new Date()): Promise<Prisma.BatchPayload> {
+    return this.prisma.pendingRegistration.deleteMany({
+      where: {
+        consumedAt: null,
+        expiresAt: { lte: now },
+      },
+    });
+  }
+
+  async createPendingRegistration(
+    data: {
+      registrationType: UserRole;
+      email?: string | null;
+      phone?: string | null;
+      cnicLookupHash?: string | null;
+      registrationNumber?: string | null;
+      channel: VerificationChannel;
+      codeHash: string;
+      payloadJson: Prisma.InputJsonValue;
+      expiresAt: Date;
+    },
+    tx?: Prisma.TransactionClient,
+  ): Promise<PendingRegistration> {
+    const client = tx || this.prisma;
+    return client.pendingRegistration.create({
+      data: {
+        registrationType: data.registrationType,
+        email: data.email || null,
+        phone: data.phone || null,
+        cnicLookupHash: data.cnicLookupHash || null,
+        registrationNumber: data.registrationNumber || null,
+        channel: data.channel,
+        codeHash: data.codeHash,
+        payloadJson: data.payloadJson,
+        expiresAt: data.expiresAt,
+      },
+    });
+  }
+
+  async deleteStalePendingRegistrationsForIdentity(
+    params: {
+      email?: string | null;
+      phone?: string | null;
+      cnicLookupHash?: string | null;
+      registrationNumber?: string | null;
+    },
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = tx || this.prisma;
+    const orClauses: Prisma.PendingRegistrationWhereInput[] = [];
+    if (params.email) orClauses.push({ email: params.email });
+    if (params.phone) orClauses.push({ phone: params.phone });
+    if (params.cnicLookupHash) orClauses.push({ cnicLookupHash: params.cnicLookupHash });
+    if (params.registrationNumber) {
+      orClauses.push({
+        registrationNumber: {
+          equals: params.registrationNumber,
+          mode: 'insensitive',
+        },
+      });
+    }
+    if (orClauses.length === 0) return;
+
+    await client.pendingRegistration.deleteMany({
+      where: {
+        consumedAt: null,
+        OR: orClauses,
+      },
+    });
+  }
+
+  async findPendingRegistrationById(
+    id: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<PendingRegistration | null> {
+    const client = tx || this.prisma;
+    return client.pendingRegistration.findUnique({
+      where: { id },
+    });
+  }
+
+  async findLatestPendingRegistrationByIdentifier(params: {
+    email?: string | null;
+    phone?: string | null;
+    cnicLookupHash?: string | null;
+  }): Promise<PendingRegistration | null> {
+    const orClauses: Prisma.PendingRegistrationWhereInput[] = [];
+    if (params.email) {
+      orClauses.push({ email: { equals: params.email, mode: 'insensitive' } });
+    }
+    if (params.phone) {
+      orClauses.push({ phone: params.phone });
+    }
+    if (params.cnicLookupHash) {
+      orClauses.push({ cnicLookupHash: params.cnicLookupHash });
+    }
+    if (orClauses.length === 0) return null;
+
+    return this.prisma.pendingRegistration.findFirst({
+      where: {
+        consumedAt: null,
+        expiresAt: { gt: new Date() },
+        OR: orClauses,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async incrementPendingRegistrationAttempts(id: string): Promise<PendingRegistration> {
+    return this.prisma.pendingRegistration.update({
+      where: { id },
+      data: {
+        attempts: { increment: 1 },
+      },
+    });
+  }
+
+  async rotatePendingRegistrationOtp(
+    id: string,
+    codeHash: string,
+    expiresAt: Date,
+  ): Promise<PendingRegistration> {
+    return this.prisma.pendingRegistration.update({
+      where: { id },
+      data: {
+        codeHash,
+        expiresAt,
+        attempts: 0,
+        resendCount: { increment: 1 },
+        lastSentAt: new Date(),
+      },
+    });
+  }
+
+  async claimPendingRegistration(
+    id: string,
+    now: Date,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const res = await tx.pendingRegistration.updateMany({
+      where: {
+        id,
+        consumedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: {
+        consumedAt: now,
+      },
+    });
+    return res.count === 1;
   }
 
   /**

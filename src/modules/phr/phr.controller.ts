@@ -21,14 +21,44 @@ import {
   ApiBearerAuth,
   ApiConsumes,
   ApiBody,
+  ApiParam,
+  ApiProperty,
 } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
 import { PhrService } from './phr.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { ClinicalFileUploadInterceptor } from './upload.interceptor';
 import { envelope } from 'src/common/utils/envelope.util';
+
+class PhrEnvelopeResponseDto {
+  @ApiProperty({ example: true })
+  success: boolean;
+
+  @ApiProperty({ example: {} })
+  data: Record<string, any>;
+
+  @ApiProperty({ example: '8f2c3d52-6c19-4b68-8097-3532cf2b6389' })
+  requestId: string;
+}
+
+class PhrListEnvelopeResponseDto {
+  @ApiProperty({ example: true })
+  success: boolean;
+
+  @ApiProperty({ example: [], type: 'array', items: { type: 'object' } })
+  data: Record<string, any>[];
+
+  @ApiProperty({ example: { page: 1, limit: 20, total: 1, totalPages: 1 } })
+  meta: Record<string, any>;
+
+  @ApiProperty({ example: '8f2c3d52-6c19-4b68-8097-3532cf2b6389' })
+  requestId: string;
+}
 
 import {
   UpdatePatientProfileDto,
@@ -58,7 +88,8 @@ import {
 
 @ApiTags('Personal Health Record (PHR)')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('patient')
 @Controller('phr')
 export class PhrController {
   constructor(private readonly phrService: PhrService) {}
@@ -72,13 +103,17 @@ export class PhrController {
   // ============================================================================
 
   @Get('me')
+  @Roles('patient')
   @ApiOperation({
     summary: 'Get current authenticated patient demographic profile and identifiers',
   })
   @ApiResponse({ status: HttpStatus.OK, description: 'Patient demographic profile returned' })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
     description: 'Patient profile not found for this user account',
+    type: ErrorResponseDto,
   })
   async getProfile(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     const data = await this.phrService.getProfile(user);
@@ -86,8 +121,12 @@ export class PhrController {
   }
 
   @Patch('me')
+  @Roles('patient')
   @ApiOperation({ summary: 'Update patient demographic profile (name, dob, gender, bloodType)' })
   @ApiResponse({ status: HttpStatus.OK, description: 'Demographic profile updated successfully' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async updateProfile(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdatePatientProfileDto,
@@ -98,9 +137,13 @@ export class PhrController {
   }
 
   @Post('me/identifiers')
+  @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add a new patient identifier (CNIC, MRN, Passport, etc.)' })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Identifier linked to patient record' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Identifier linked to patient record', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async addIdentifier(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateIdentifierDto,
@@ -111,8 +154,11 @@ export class PhrController {
   }
 
   @Get('me/identifiers')
+  @Roles('patient')
   @ApiOperation({ summary: 'List all identifiers registered for the current patient' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'List of patient identifiers' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'List of patient identifiers', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listIdentifiers(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     const data = await this.phrService.listIdentifiers(user);
     return this.envelope(data, req);
@@ -123,9 +169,19 @@ export class PhrController {
   // ============================================================================
 
   @Post('encounters')
+  @Roles('practitioner', 'org_staff')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Record a new clinical encounter (ambulatory, virtual, or inpatient)' })
+  @ApiOperation({
+    summary: 'Record a new clinical encounter (clinician/organization only; patients receive 403)',
+  })
   @ApiResponse({ status: HttpStatus.CREATED, description: 'Encounter record created' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Patients cannot create clinical encounters (practitioner or org_staff required)',
+    type: ErrorResponseDto,
+  })
   async createEncounter(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateEncounterDto,
@@ -136,10 +192,13 @@ export class PhrController {
   }
 
   @Get('encounters')
+  @Roles('patient')
   @ApiOperation({
     summary: 'List encounters for the authenticated patient (paginated, date & status filtered)',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of encounters' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of encounters', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listEncounters(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryEncountersDto,
@@ -150,11 +209,15 @@ export class PhrController {
   }
 
   @Get('encounters/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'Encounter UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({
     summary: 'Get single encounter dossier with linked vitals, conditions, and documents',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Encounter details returned' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Encounter not found or unauthorized' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Encounter details returned', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Encounter not found or unauthorized', type: ErrorResponseDto })
   async getEncounter(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -165,8 +228,19 @@ export class PhrController {
   }
 
   @Patch('encounters/:id')
-  @ApiOperation({ summary: 'Update clinical encounter status, period, or reason' })
+  @Roles('practitioner', 'org_staff')
+  @ApiOperation({
+    summary: 'Update clinical encounter status, period, or reason (clinician/organization only; patients receive 403)',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Encounter updated' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Patients cannot modify clinical encounters (practitioner or org_staff required)',
+    type: ErrorResponseDto,
+  })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Encounter not found', type: ErrorResponseDto })
   async updateEncounter(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -182,9 +256,13 @@ export class PhrController {
   // ============================================================================
 
   @Post('observations')
+  @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Record a vital sign, lab observation, or multi-component measurement' })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Observation recorded' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Observation recorded', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async createObservation(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateObservationDto,
@@ -195,10 +273,13 @@ export class PhrController {
   }
 
   @Get('observations')
+  @Roles('patient')
   @ApiOperation({
     summary: 'List observations (vitals/labs) with LOINC code, category, and date range filters',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of active observations' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of active observations', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listObservations(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryObservationsDto,
@@ -209,9 +290,13 @@ export class PhrController {
   }
 
   @Get('observations/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'Observation UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Get details of a specific clinical observation' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Observation details' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Observation not found or inactive' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Observation details', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Observation not found or inactive', type: ErrorResponseDto })
   async getObservation(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -222,8 +307,14 @@ export class PhrController {
   }
 
   @Patch('observations/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'Observation UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Update or soft-delete an observation (set isActive=false to archive)' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Observation updated' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Observation updated', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Observation not found', type: ErrorResponseDto })
   async updateObservation(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -239,9 +330,13 @@ export class PhrController {
   // ============================================================================
 
   @Post('conditions')
+  @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Record a clinical diagnosis or problem list item (ICD-10 / SNOMED)' })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Condition recorded' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Condition recorded', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async createCondition(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateConditionDto,
@@ -252,8 +347,11 @@ export class PhrController {
   }
 
   @Get('conditions')
+  @Roles('patient')
   @ApiOperation({ summary: 'List clinical conditions and active diagnoses for the patient' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of conditions' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of conditions', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listConditions(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryConditionsDto,
@@ -264,9 +362,13 @@ export class PhrController {
   }
 
   @Get('conditions/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'Condition UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Get details of a specific clinical condition' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Condition details' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Condition not found' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Condition details', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Condition not found', type: ErrorResponseDto })
   async getCondition(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -277,10 +379,16 @@ export class PhrController {
   }
 
   @Patch('conditions/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'Condition UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({
     summary: 'Update clinical status, abatement date, or verification of a condition',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Condition updated' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Condition updated', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Condition not found', type: ErrorResponseDto })
   async updateCondition(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -296,9 +404,20 @@ export class PhrController {
   // ============================================================================
 
   @Post('medication-requests')
+  @Roles('practitioner', 'org_staff')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create a clinician-authored prescription / medication request' })
+  @ApiOperation({
+    summary:
+      'Create a clinician-authored prescription (practitioner/org_staff only; patients must use medication-statements)',
+  })
   @ApiResponse({ status: HttpStatus.CREATED, description: 'Medication request created' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Patients cannot create medication requests (use medication-statements instead)',
+    type: ErrorResponseDto,
+  })
   async createMedicationRequest(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateMedicationRequestDto,
@@ -309,8 +428,11 @@ export class PhrController {
   }
 
   @Get('medication-requests')
+  @Roles('patient')
   @ApiOperation({ summary: 'List prescribed medication requests (active, completed, stopped)' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of medication requests' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of medication requests', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listMedicationRequests(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryMedicationRequestsDto,
@@ -321,9 +443,13 @@ export class PhrController {
   }
 
   @Get('medication-requests/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'MedicationRequest UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Get details of a specific prescription' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Medication request details' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication request not found' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Medication request details', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication request not found', type: ErrorResponseDto })
   async getMedicationRequest(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -334,8 +460,19 @@ export class PhrController {
   }
 
   @Patch('medication-requests/:id')
-  @ApiOperation({ summary: 'Update prescription status (e.g. mark completed, cancelled, stopped)' })
+  @Roles('practitioner', 'org_staff')
+  @ApiOperation({
+    summary: 'Update prescription status (clinician/organization only)',
+  })
   @ApiResponse({ status: HttpStatus.OK, description: 'Medication request updated' })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Patients cannot modify medication requests',
+    type: ErrorResponseDto,
+  })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication request not found', type: ErrorResponseDto })
   async updateMedicationRequest(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -351,9 +488,13 @@ export class PhrController {
   // ============================================================================
 
   @Post('medication-statements')
+  @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Log a patient-reported medication statement or OTC adherence record' })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Medication statement recorded' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Medication statement recorded', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async createMedicationStatement(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateMedicationStatementDto,
@@ -364,8 +505,11 @@ export class PhrController {
   }
 
   @Get('medication-statements')
+  @Roles('patient')
   @ApiOperation({ summary: 'List patient-reported medication statements' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of medication statements' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of medication statements', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listMedicationStatements(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryMedicationStatementsDto,
@@ -376,9 +520,13 @@ export class PhrController {
   }
 
   @Get('medication-statements/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'MedicationStatement UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Get details of a specific medication statement' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Medication statement details' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication statement not found' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Medication statement details', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication statement not found', type: ErrorResponseDto })
   async getMedicationStatement(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -389,8 +537,14 @@ export class PhrController {
   }
 
   @Patch('medication-statements/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'MedicationStatement UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Update patient-reported medication statement status or dosage' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Medication statement updated' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Medication statement updated', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication statement not found', type: ErrorResponseDto })
   async updateMedicationStatement(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -406,9 +560,13 @@ export class PhrController {
   // ============================================================================
 
   @Post('allergies')
+  @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Record a clinical allergy or adverse reaction intolerance' })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Allergy record created' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Allergy record created', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async createAllergy(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateAllergyDto,
@@ -419,8 +577,11 @@ export class PhrController {
   }
 
   @Get('allergies')
+  @Roles('patient')
   @ApiOperation({ summary: 'List allergy intolerances recorded for the patient' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of allergies' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of allergies', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listAllergies(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryAllergiesDto,
@@ -431,9 +592,13 @@ export class PhrController {
   }
 
   @Get('allergies/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'AllergyIntolerance UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Get details of a specific allergy intolerance' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Allergy details' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Allergy record not found' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Allergy details', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Allergy record not found', type: ErrorResponseDto })
   async getAllergy(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -444,8 +609,14 @@ export class PhrController {
   }
 
   @Patch('allergies/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'AllergyIntolerance UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({ summary: 'Update clinical status or severity of an allergy intolerance' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Allergy record updated' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Allergy record updated', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Allergy record not found', type: ErrorResponseDto })
   async updateAllergy(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -461,6 +632,7 @@ export class PhrController {
   // ============================================================================
 
   @Post('documents')
+  @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(FileInterceptor('file'), ClinicalFileUploadInterceptor)
   @ApiConsumes('multipart/form-data')
@@ -492,11 +664,15 @@ export class PhrController {
   @ApiResponse({
     status: HttpStatus.CREATED,
     description: 'Document uploaded and reference created',
+    type: PhrEnvelopeResponseDto,
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
     description: 'Invalid file signature or MIME type',
+    type: ErrorResponseDto,
   })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async uploadDocument(
     @CurrentUser() user: AuthenticatedUser,
     @UploadedFile() file: Express.Multer.File,
@@ -508,10 +684,13 @@ export class PhrController {
   }
 
   @Get('documents')
+  @Roles('patient')
   @ApiOperation({
     summary: 'List clinical document references (lab reports, prescriptions, imaging)',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of document references' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Paginated list of document references', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listDocuments(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryDocumentsDto,
@@ -522,11 +701,15 @@ export class PhrController {
   }
 
   @Get('documents/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'DocumentReference UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({
     summary: 'Get metadata and download information for a specific document reference',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Document reference dossier' })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Document reference not found' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Document reference dossier', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Document reference not found', type: ErrorResponseDto })
   async getDocument(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -537,10 +720,16 @@ export class PhrController {
   }
 
   @Patch('documents/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'DocumentReference UUID', example: 'a0000000-0000-4000-8000-000000000001' })
   @ApiOperation({
     summary: 'Update document description or lifecycle status (e.g. mark superseded)',
   })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Document reference updated' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Document reference updated', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Document reference not found', type: ErrorResponseDto })
   async updateDocument(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
