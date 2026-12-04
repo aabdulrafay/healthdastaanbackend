@@ -27,9 +27,7 @@ import {
   WithdrawConsentDto,
   QueryConsentsDto,
   QueryReceivedConsentsDto,
-  QueryAccessLogDto,
   ConsentResponseDto,
-  AccessLogEntryDto,
 } from './dto';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 
@@ -193,34 +191,6 @@ export class ConsentController {
     @Req() req: Request,
   ) {
     const data = await this.consentService.listReceivedConsents(user, filters);
-    return envelope(data, req);
-  }
-
-  // ============================================================================
-  // 5. PATIENT ACCESS LOG (Sub-route alias under consents - Deprecated)
-  // ============================================================================
-
-  @Get('access-log/me')
-  @Roles('patient')
-  @ApiOperation({
-    summary: 'View patient access audit log (alias)',
-    description:
-      'Retrieves paginated audit log of all access events concerning the authenticated patient. Deprecated: use GET /v1/access-log/me instead.',
-    deprecated: true,
-  })
-  @ApiResponse({
-    status: HttpStatus.OK,
-    description: 'Patient access audit logs returned',
-    type: [AccessLogEntryDto],
-  })
-  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
-  async getAccessLogsUnderConsents(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query() filters: QueryAccessLogDto,
-    @Req() req: Request,
-  ) {
-    const data = await this.consentService.getPatientAccessLogs(user, filters);
     return envelope(data, req);
   }
 }

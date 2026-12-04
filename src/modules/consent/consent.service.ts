@@ -33,12 +33,31 @@ import {
 @Injectable()
 export class ConsentService {
   private readonly logger = new Logger(ConsentService.name);
+  private readonly authorizationCache = new Map<
+    string,
+    { granted: boolean; consentId: string | null; expiresAt: number }
+  >();
+  private static readonly CACHE_TTL_MS = 30_000;
 
   constructor(
     private readonly consentRepository: ConsentRepository,
     private readonly auditService: AuditService,
     @Optional() private readonly mailService?: MailService,
   ) {}
+
+  invalidateAuthorizationCache(
+    patientId: string,
+    granteeType?: ConsentGranteeType,
+    granteeId?: string,
+  ): void {
+    const prefix =
+      granteeType && granteeId ? `${patientId}:${granteeType}:${granteeId}:` : `${patientId}:`;
+    for (const key of this.authorizationCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.authorizationCache.delete(key);
+      }
+    }
+  }
 
   // ============================================================================
   // CONTEXT & IDENTITY RESOLUTION (Zero Client Trust)
@@ -185,6 +204,8 @@ export class ConsentService {
       return consent;
     });
 
+    this.invalidateAuthorizationCache(patientId, dto.granteeType, dto.granteeId);
+
     if (user.email) {
       void this.mailService?.sendConsentNotification(user.email, user.fullName || 'Valued Patient', {
         event: 'granted',
@@ -254,7 +275,7 @@ export class ConsentService {
         actorType: ActorType.user,
         actorUserId: user.id,
         patientId,
-        actionCode: 'consent.withdraw',
+        actionCode: 'CONSENT_WITHDRAWN',
         resourceType: 'Consent',
         resourceId: updatedRecord.id,
         outcome: AuditOutcome.success,
@@ -269,6 +290,12 @@ export class ConsentService {
 
       return updatedRecord;
     });
+
+    this.invalidateAuthorizationCache(
+      patientId,
+      consent.granteeType,
+      consent.granteeId,
+    );
 
     // Deletion hook: Purge vector embeddings tied to this withdrawn consent
     const deletedEmbeddingsCount = await this.consentRepository.deletePatientEmbeddingsByConsentId(
@@ -476,18 +503,36 @@ export class ConsentService {
     accessType?: ConsentAccessType;
     actorUserId?: string;
     audit?: boolean;
+    bypassCache?: boolean;
   }): Promise<boolean> {
     const accessType = params.accessType ?? ConsentAccessType.read;
-    const match = await this.consentRepository.findActiveConsentMatch({
-      patientId: params.patientId,
-      granteeType: params.granteeType,
-      granteeId: params.granteeId,
-      dataType: params.dataType,
-      purpose: params.purpose,
-      accessType,
-    });
+    const cacheKey = `${params.patientId}:${params.granteeType}:${params.granteeId}:${params.dataType}:${params.purpose}:${accessType}`;
+    const nowMs = Date.now();
+    const cached = !params.bypassCache ? this.authorizationCache.get(cacheKey) : undefined;
 
-    const isGranted = !!match;
+    let isGranted: boolean;
+    let matchedConsentId: string | null = null;
+
+    if (cached && cached.expiresAt > nowMs) {
+      isGranted = cached.granted;
+      matchedConsentId = cached.consentId;
+    } else {
+      const match = await this.consentRepository.findActiveConsentMatch({
+        patientId: params.patientId,
+        granteeType: params.granteeType,
+        granteeId: params.granteeId,
+        dataType: params.dataType,
+        purpose: params.purpose,
+        accessType,
+      });
+      isGranted = !!match;
+      matchedConsentId = match?.id || null;
+      this.authorizationCache.set(cacheKey, {
+        granted: isGranted,
+        consentId: matchedConsentId,
+        expiresAt: nowMs + ConsentService.CACHE_TTL_MS,
+      });
+    }
 
     // Optional audit log recording (defaults to true)
     if (params.audit !== false) {
@@ -497,7 +542,7 @@ export class ConsentService {
         patientId: params.patientId,
         actionCode: 'consent.check',
         resourceType: 'Consent',
-        resourceId: match?.id || null,
+        resourceId: matchedConsentId,
         outcome: isGranted ? AuditOutcome.granted : AuditOutcome.denied,
         metadata: {
           granteeType: params.granteeType,
@@ -505,12 +550,19 @@ export class ConsentService {
           requestedDataType: params.dataType,
           purpose: params.purpose,
           accessType,
-          matchedConsentId: match?.id || null,
+          matchedConsentId,
         },
       });
     }
 
     return isGranted;
+  }
+
+  async getActiveConsentsForGrantees(
+    grantees: Array<{ granteeType: ConsentGranteeType; granteeId: string }>,
+    patientId?: string,
+  ) {
+    return this.consentRepository.findActiveConsentsForGrantees(grantees, patientId);
   }
 
   /**

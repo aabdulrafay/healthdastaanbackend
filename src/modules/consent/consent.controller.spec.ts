@@ -164,28 +164,6 @@ describe('ConsentController & AccessLogController (Unit Tests)', () => {
         requestId: 'req-test-123',
       });
     });
-
-    it('GET /v1/consents/access-log/me -> should return patient access logs via sub-route alias', async () => {
-      const logsResult = {
-        items: [{ id: 'log-1', actionCode: 'consent.grant' }],
-        meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
-      };
-
-      consentService.getPatientAccessLogs.mockResolvedValue(logsResult as any);
-
-      const response = await consentController.getAccessLogsUnderConsents(
-        mockUser,
-        { page: 1, limit: 20 },
-        mockRequest,
-      );
-
-      expect(response).toEqual({
-        success: true,
-        data: logsResult.items,
-        meta: logsResult.meta,
-        requestId: 'req-test-123',
-      });
-    });
   });
 
   describe('AccessLogController', () => {

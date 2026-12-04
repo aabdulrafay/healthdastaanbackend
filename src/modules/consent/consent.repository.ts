@@ -607,4 +607,53 @@ export class ConsentRepository {
       };
     });
   }
+
+  async findActiveConsentsForGrantees(
+    grantees: Array<{ granteeType: ConsentGranteeType; granteeId: string }>,
+    patientId?: string,
+  ) {
+    if (grantees.length === 0) return [];
+    const now = new Date();
+
+    const consents = await this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.consent.findMany({
+        where: {
+          status: ConsentStatus.active,
+          periodStart: { lte: now },
+          periodEnd: { gt: now },
+          ...(patientId ? { patientId } : {}),
+          OR: grantees.map((g) => ({
+            granteeType: g.granteeType,
+            granteeId: g.granteeId,
+          })),
+        },
+        orderBy: { periodEnd: 'asc' },
+      }),
+    );
+
+    const patientIds = Array.from(new Set(consents.map((c) => c.patientId)));
+    const patients =
+      patientIds.length > 0
+        ? await this.prisma.withContext(
+            { authorizedPatientIds: patientIds, systemContext: true },
+            (tx) =>
+              tx.patient.findMany({
+                where: { id: { in: patientIds } },
+                select: {
+                  id: true,
+                  givenName: true,
+                  familyName: true,
+                  dob: true,
+                  gender: true,
+                },
+              }),
+          )
+        : [];
+    const patientMap = new Map(patients.map((p) => [p.id, p]));
+
+    return consents.map((c) => ({
+      ...c,
+      patient: patientMap.get(c.patientId) ?? null,
+    }));
+  }
 }

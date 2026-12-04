@@ -1,10 +1,17 @@
-# HealthDastaan Full-Stack Mismatch Report (P3 Updated)
+# HealthDastaan Full-Stack Mismatch Report (P4 Updated)
 
-- **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`) | **P3 DB Hardening Update:** 2026-12-04 (`fix/p3-db-hardening`)
-- **Repositories & Commits:** `healthdastaanbackend@fix/p3-db-hardening` | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
+- **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`) | **P3 DB Hardening Update:** 2026-12-04 (`fix/p3-db-hardening`) | **P4 API Flows Update:** 2026-12-04 (`fix/p4-api-flows`)
+- **Repositories & Commits:** `healthdastaanbackend@fix/p4-api-flows` | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
 
 > **CRITICAL SECURITY & ACCEPTANCE BLOCKER (`UC-M1-19`, `FR-097`, `UC-02` Step 5):**
 > Administrator login (`POST /v1/auth/login`) **still does NOT enforce Multi-Factor Authentication (MFA)**. `users.mfa_enabled` and `users.mfa_secret_encrypted` remain unused across `AuthService` and `AdminService`. Confirmed missing on `fix/p2-auth-rbac` and intentionally NOT faked — **blocks admin production acceptance until `FR-097` MFA enrollment & verification endpoints and Admin UI challenge are implemented.**
+
+> **P4 Backend API Flows Summary (`fix/p4-api-flows`):**
+> - Removed duplicate `GET /v1/consents/access-log/me` (`GET /v1/access-log/me` remains canonical) and removed public `POST /v1/fhir/patients/:id/sync`, replacing it with transactional `fhir_sync_outbox` (`20261204120000_fhir_sync_outbox` + `20261204130000_fhir_sync_outbox_rls_update`) and retry/dedup background worker (`processOutboxBatch`).
+> - Restricted `GET /v1/fhir/health` to `@Roles('admin')`, added `GET /v1/fhir/me/$everything` (incl. `Patient.contact`, `AllergyIntolerance`, `MedicationStatement`, `MedicationRequest`), restricted `GET /v1/fhir/patients/:id/$everything` to `@Roles('practitioner', 'org_staff')` with active `read` consent & per-dataType filtering + pre-disclosure recheck, and restricted `GET /v1/fhir/:resourceType/:id` to the 8 supported resource types with `read` consent.
+> - Added `SharedModule` (`/v1/shared/patients`, `/summary`, `/{observations,conditions,allergies,medications,documents}`, `POST /observations`, `POST /conditions` with verified org/membership enforcement, forged `organizationId` ignore, write-only `{ id, status }`, `RECORD_CREATED_BY_ORG` audit, and pre-disclosure consent withdrawal recheck).
+> - Added `PractitionersModule` (`GET/PATCH /v1/practitioners/me` with `ValidationPipe` rejection on credential-locked fields, `GET /v1/directory/practitioners`, `GET /v1/directory/practitioners/:id` returning approved active practitioners only), `GET/POST/PATCH/DELETE /v1/phr/me/contacts` (`UC-12`), OAuth2 `client_credentials` support in `JwtStrategy`, and exported `docs/contracts/openapi.json` (`npm run openapi:export` + CI drift check).
+> - **Remaining Client / Out-of-Scope Gaps:** Client repos (`healthdastaanweb`, `healthdastaanmobileapp`, `healthdastaanadmin`) still require updates to consume the new/fixed contracts (`/v1/shared/*`, `/v1/fhir/me/$everything`, `/v1/directory/practitioners`, `/v1/phr/me/contacts`, `/v1/` prefix fix in mobile). Inbound `POST /v1/fhir` ingestion (`UC-M5-01..09`) remains unbuilt.
 
 > **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
 > - Replaced fail-open `ELSE true` / `WITH CHECK (true)` RLS policies on `consents` and `audit_log` with fail-closed policies + `app_is_admin()` and `app_is_system()`; enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.

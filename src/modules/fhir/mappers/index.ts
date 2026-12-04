@@ -3,4 +3,7 @@ export * from './observation.mapper';
 export * from './encounter.mapper';
 export * from './condition.mapper';
 export * from './document.mapper';
+export * from './allergy.mapper';
+export * from './medication-statement.mapper';
+export * from './medication-request.mapper';
 export * from './bundle.mapper';

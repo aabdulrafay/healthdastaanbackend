@@ -504,14 +504,11 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
       expect(grantAction.resourceType).toBe('Consent');
     });
 
-    it('GET /v1/consents/access-log/me -> should return the same logs via sub-route alias', async () => {
-      const res = await request(app.getHttpServer())
+    it('GET /v1/consents/access-log/me -> should return 404 after duplicate alias removal', async () => {
+      await request(app.getHttpServer())
         .get('/v1/consents/access-log/me')
         .set('Authorization', `Bearer ${tokenA}`)
-        .expect(200);
-
-      expect(res.body.success).toBe(true);
-      expect(Array.isArray(res.body.data)).toBe(true);
+        .expect(404);
     });
   });
 

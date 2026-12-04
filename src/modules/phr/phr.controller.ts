@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -77,6 +78,8 @@ import {
   UpdateAllergyDto,
   CreateDocumentDto,
   UpdateDocumentDto,
+  CreateContactDto,
+  UpdateContactDto,
   QueryEncountersDto,
   QueryObservationsDto,
   QueryConditionsDto,
@@ -737,6 +740,66 @@ export class PhrController {
     @Req() req: Request,
   ) {
     const data = await this.phrService.updateDocument(user, id, dto);
+    return this.envelope(data, req);
+  }
+
+  // ============================================================================
+  // 9. EMERGENCY CONTACTS (UC-12)
+  // ============================================================================
+
+  @Get('me/contacts')
+  @Roles('patient')
+  @ApiOperation({ summary: 'List emergency contacts for authenticated patient' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Emergency contacts returned', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  async listContacts(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const data = await this.phrService.listContacts(user);
+    return this.envelope(data, req);
+  }
+
+  @Post('me/contacts')
+  @Roles('patient')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add an emergency contact for authenticated patient' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Emergency contact created', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error (e.g. invalid phone)', type: ErrorResponseDto })
+  async createContact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateContactDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.createContact(user, dto);
+    return this.envelope(data, req);
+  }
+
+  @Patch('me/contacts/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'Contact UUID' })
+  @ApiOperation({ summary: 'Update an emergency contact owned by authenticated patient' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Emergency contact updated', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Contact not found', type: ErrorResponseDto })
+  async updateContact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateContactDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.updateContact(user, id, dto);
+    return this.envelope(data, req);
+  }
+
+  @Delete('me/contacts/:id')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'Contact UUID' })
+  @ApiOperation({ summary: 'Delete an emergency contact owned by authenticated patient' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Emergency contact deleted', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Contact not found', type: ErrorResponseDto })
+  async deleteContact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.deleteContact(user, id);
     return this.envelope(data, req);
   }
 }

@@ -20,13 +20,19 @@ describe('FhirService', () => {
     mockPhrRepo = {
       findPatientByUserId: jest.fn(),
       findPatientById: jest.fn(),
-      findEncounters: jest.fn(),
-      findObservations: jest.fn(),
-      findConditions: jest.fn(),
-      findDocumentReferences: jest.fn(),
+      findEncounters: jest.fn().mockResolvedValue({ items: [] }),
+      findObservations: jest.fn().mockResolvedValue({ items: [] }),
+      findConditions: jest.fn().mockResolvedValue({ items: [] }),
+      findAllergies: jest.fn().mockResolvedValue({ items: [] }),
+      findMedicationStatements: jest.fn().mockResolvedValue({ items: [] }),
+      findMedicationRequests: jest.fn().mockResolvedValue({ items: [] }),
+      findDocumentReferences: jest.fn().mockResolvedValue({ items: [] }),
       findEncounterById: jest.fn(),
       findObservationById: jest.fn(),
       findConditionById: jest.fn(),
+      findAllergyById: jest.fn(),
+      findMedicationStatementById: jest.fn(),
+      findMedicationRequestById: jest.fn(),
       findDocumentReferenceById: jest.fn(),
     };
 
@@ -46,10 +52,7 @@ describe('FhirService', () => {
     };
 
     mockConsentRepo = {
-      findPractitionerByUserId: jest.fn().mockResolvedValue({
-        id: 'doc-1',
-        verificationStatus: 'approved',
-      }),
+      findPractitionerByUserId: jest.fn().mockResolvedValue(null),
       findUserOrganizationMemberships: jest.fn().mockResolvedValue([]),
     };
 
@@ -79,6 +82,10 @@ describe('FhirService', () => {
     });
 
     it('should throw ForbiddenException if practitioner has NO active consent for patient', async () => {
+      mockConsentRepo.findPractitionerByUserId.mockResolvedValue({
+        id: 'doc-1',
+        verificationStatus: 'approved',
+      });
       const doctorUser = {
         id: 'doctor-user-1',
         practitionerId: 'doc-1',
@@ -149,6 +156,7 @@ describe('FhirService', () => {
         ],
       });
 
+      mockPhrRepo.findPatientByUserId.mockResolvedValue({ id: 'p-1' });
       mockPhrRepo.findConditions.mockResolvedValue({ items: [] });
       mockPhrRepo.findDocumentReferences.mockResolvedValue({ items: [] });
 
@@ -164,6 +172,7 @@ describe('FhirService', () => {
 
     it('should throw NotFoundException if patient does not exist', async () => {
       const patientUser = { id: 'u-1', patientId: 'p-nonexistent', roles: ['patient'] } as any;
+      mockPhrRepo.findPatientByUserId.mockResolvedValue({ id: 'p-nonexistent' });
       mockPhrRepo.findPatientById.mockResolvedValue(null);
 
       await expect(service.exportPatientFhirBundle(patientUser, 'p-nonexistent')).rejects.toThrow(
@@ -175,6 +184,7 @@ describe('FhirService', () => {
   describe('syncPatientToHapiFhir', () => {
     it('should send each resource to HAPI FHIR and record local audit', async () => {
       const patientUser = { id: 'u-1', patientId: 'p-1', roles: ['patient'] } as any;
+      mockPhrRepo.findPatientByUserId.mockResolvedValue({ id: 'p-1' });
 
       mockPhrRepo.findPatientById.mockResolvedValue({
         id: 'p-1',
@@ -184,6 +194,7 @@ describe('FhirService', () => {
       });
       mockPhrRepo.findEncounters.mockResolvedValue({ items: [] });
       mockPhrRepo.findObservations.mockResolvedValue({ items: [] });
+      mockPhrRepo.findPatientByUserId.mockResolvedValue({ id: 'p-1' });
       mockPhrRepo.findConditions.mockResolvedValue({ items: [] });
       mockPhrRepo.findDocumentReferences.mockResolvedValue({ items: [] });
 

@@ -924,4 +924,38 @@ Reconciled and verified all backend controller endpoints against documentation a
 
 ---
 
+## 24. P4 API Flows, Transactional Outbox, OpenAPI & Verification Results (December 4, 2026 — `fix/p4-api-flows`)
+
+### 24.1 Implemented Changes
+1. **Endpoint Cleanup & FHIR Hardening (`UC-10`, `UC-11`)**:
+   - Removed duplicate `GET /v1/consents/access-log/me` after verifying zero web/admin/mobile callers; `GET /v1/access-log/me` remains canonical.
+   - Removed public `POST /v1/fhir/patients/:id/sync`; restricted `GET /v1/fhir/health` to `@Roles('admin')`.
+   - Added `GET /v1/fhir/me/$everything` (`@Roles('patient')`) including `Patient.contact`, `AllergyIntolerance`, `MedicationStatement`, and `MedicationRequest` mappers.
+   - Restricted `GET /v1/fhir/patients/:id/$everything` to `@Roles('practitioner', 'org_staff')` with active `read` consent for `purpose = treatment`, per-`ConsentDataType` resource filtering, pre-disclosure recheck, and granted/denied `audit_log`.
+   - Restricted `GET /v1/fhir/:resourceType/:id` to 8 supported types (`Patient`, `Observation`, `Condition`, `AllergyIntolerance`, `MedicationStatement`, `MedicationRequest`, `Encounter`, `DocumentReference`) with per-resource `read` consent verification.
+2. **Transactional Outbox (`fhir_sync_outbox`)**:
+   - Migrations `20261204120000_fhir_sync_outbox` and `20261204130000_fhir_sync_outbox_rls_update` added `fhir_sync_outbox` with partial unique index `fhir_sync_outbox_pending_uidx` on `(resource_type, resource_id) WHERE status IN ('pending', 'processing')`, fail-closed RLS (`patient_id = app_patient_id()`, `organization_id = app_org_id()`, `app_is_system()`, `app_is_admin()`, `app_identity_correction()`), and `healthdastaan_app` grants.
+   - All PHR/Shared clinical writes and emergency contact mutations enqueue outbox rows inside the same DB transaction (`queueFhirSyncInTx`); `FhirService.processOutboxBatch` claims rows via `FOR UPDATE SKIP LOCKED`, retries failures with exponential backoff, and never pushes an already-synced row twice.
+3. **Consent Invalidation, Pre-Disclosure Recheck & OAuth2 `client_credentials`**:
+   - `ConsentService` maintains a 30s `authorizationCache` invalidated on `grantConsent` / `withdrawConsent` (`CONSENT_WITHDRAWN` audit action), plus `bypassCache` pre-disclosure recheck in `SharedService` and `FhirService`.
+   - `JwtStrategy` validates `payload.type === 'client_credentials'` against live `ApiClient.status === 'active'` and `Organization.status === 'verified'`, assigning role `'api_client'`.
+4. **Shared Patient Read/Write (`UC-08`, `UC-09`), Practitioner Profile/Directory (`UC-03`, `UC-04`, `UC-06`), & Emergency Contacts (`UC-12`)**:
+   - `SharedModule`: `GET /v1/shared/patients`, `GET /v1/shared/patients/:patientId/summary`, `GET /v1/shared/patients/:patientId/{observations,conditions,allergies,medications,documents}`, `POST /v1/shared/patients/:patientId/{observations,conditions}` (live active `OrganizationMember` + verified org + `write` consent + forged `organizationId` ignored + write-only `{ id, status }` + `RECORD_CREATED_BY_ORG` audit).
+   - `PractitionersModule`: `GET/PATCH /v1/practitioners/me` (approved only for PATCH; rejects credential-locked fields) and `GET /v1/directory/practitioners` (+ `/:id`) returning approved active practitioners only.
+   - `PhrController`: `GET/POST/PATCH/DELETE /v1/phr/me/contacts` (`@Roles('patient')`, phone validation, FHIR Patient outbox sync).
+5. **OpenAPI Export & CI Enforcement**:
+   - Added `src/swagger.config.ts`, `scripts/export-openapi.ts`, `"openapi:export"` script, generated `docs/contracts/openapi.json`, and added CI drift check in `.github/workflows/backend-ci.yml`.
+
+### 24.2 Verification Results (`fix/p4-api-flows`)
+- `npm run lint`, `npx tsc --noEmit`, `npm run build`, `npm run openapi:export`: **0 errors** (Exit code 0).
+- Unit tests (`$env:NODE_ENV='test'; npm test -- --runInBand`): **27 / 27 suites, 250 / 250 tests passed**.
+- New P4 E2E suite (`test/uc07-uc12.e2e-spec.ts`): **1 / 1 suite, 17 / 17 tests passed**.
+- Baseline E2E regression suites run on `fix/p4-api-flows`:
+  - `test/consent.e2e-spec.ts`, `test/fhir.e2e-spec.ts`, `test/identity.e2e-spec.ts`, `test/database/database-rls.e2e-spec.ts`: **4 / 4 suites, 87 / 87 tests passed**.
+  - `test/uc01-uc05.e2e-spec.ts`, `test/admin.e2e-spec.ts`, `test/approval-bypass.e2e-spec.ts`, `test/app.e2e-spec.ts`: **4 / 4 suites, 35 / 35 tests passed**.
+  - `test/phr.e2e-spec.ts`: **PASS**.
+  - `test/organizations.e2e-spec.ts`: **1 pre-existing P2 failure** in test #6 (`Independent Doctor Registration` queries `prisma.user.findUnique` right after `POST /v1/auth/register/practitioner` before OTP verification).
+
+---
+
 *This document is maintained under ADR-020 and must be updated synchronously with every significant module or configuration change.*

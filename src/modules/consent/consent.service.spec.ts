@@ -260,7 +260,7 @@ describe('ConsentService (Unit Tests)', () => {
       expect(auditService.logInTransaction).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          actionCode: 'consent.withdraw',
+          actionCode: 'CONSENT_WITHDRAWN',
           outcome: AuditOutcome.success,
         }),
       );

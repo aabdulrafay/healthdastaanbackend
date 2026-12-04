@@ -6,9 +6,12 @@ import { AuthRepository } from '../auth.repository';
 
 export interface JwtPayload {
   sub: string;
+  type?: string;
   roles: string[];
   role?: string;
   activeRole?: string;
+  organizationId?: string;
+  scopes?: string[];
   fid?: string;
   email?: string | null;
   phone?: string | null;
@@ -40,6 +43,27 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validate(payload: JwtPayload) {
     if (!payload?.sub) {
       throw new UnauthorizedException('Invalid token payload');
+    }
+
+    if (payload.type === 'client_credentials') {
+      const apiClient = await this.authRepository.findApiClientById(payload.sub);
+      if (!apiClient || apiClient.status !== 'active') {
+        throw new UnauthorizedException('API client is missing or revoked');
+      }
+      if (!apiClient.organization || apiClient.organization.status !== 'verified') {
+        throw new UnauthorizedException('API client organization is not verified');
+      }
+      return {
+        id: apiClient.id,
+        roles: ['api_client'],
+        activeRole: 'api_client',
+        status: 'active',
+        patientId: null,
+        practitionerId: null,
+        organizationIds: [apiClient.organizationId],
+        scopes: apiClient.scopes || [],
+        isApiClient: true,
+      };
     }
 
     const user = await this.authRepository.findUserById(payload.sub);

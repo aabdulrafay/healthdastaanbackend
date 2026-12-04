@@ -1,13 +1,10 @@
 import {
   Controller,
   Get,
-  Post,
   Param,
   UseGuards,
   HttpStatus,
-  HttpCode,
   ParseUUIDPipe,
-  Query,
   Res,
 } from '@nestjs/common';
 import {
@@ -16,47 +13,70 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
-  ApiQuery,
 } from '@nestjs/swagger';
 import { Response } from 'express';
 import { FhirService } from './fhir.service';
-import { SyncPatientQueryDto } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
-import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
+import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 
 @ApiTags('FHIR Interoperability (HL7 FHIR R4)')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('fhir')
 export class FhirController {
   constructor(private readonly fhirService: FhirService) {}
 
   @Get('health')
+  @Roles('admin')
   @ApiOperation({
-    summary: 'Check HAPI FHIR Server Health',
+    summary: 'Check HAPI FHIR Server Health (Admin only)',
     description:
-      'Probes connectivity and latency against the live HAPI FHIR server at https://fhir.healthdastaan.com/metadata',
+      'Probes connectivity and latency against the live HAPI FHIR server. Restricted to admin roles.',
   })
   @ApiResponse({ status: 200, description: 'HAPI FHIR connection status and latency' })
+  @ApiResponse({ status: 403, description: 'Admin role required', type: ErrorResponseDto })
   async checkHealth() {
     return this.fhirService.checkHapiFhirHealth();
   }
 
-  @Get('patients/:id/\\$everything')
+  @Get('me/\\$everything')
+  @Roles('patient')
   @ApiOperation({
-    summary: 'Export Patient Record ($everything)',
+    summary: 'Export authenticated patient own FHIR R4 Bundle ($everything)',
     description:
-      'Generates a standard HL7 FHIR R4 collection Bundle containing all consented clinical records for the patient.',
+      'Generates a complete HL7 FHIR R4 Bundle for the authenticated patient (including Patient.contact from patient_contacts).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'FHIR R4 Bundle containing Patient and all own clinical resources',
+  })
+  @ApiResponse({ status: 403, description: 'Patient role required', type: ErrorResponseDto })
+  async exportMyBundle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const bundle = await this.fhirService.exportMyFhirBundle(user);
+    res.setHeader('Content-Type', 'application/fhir+json');
+    return res.status(HttpStatus.OK).json(bundle);
+  }
+
+  @Get('patients/:id/\\$everything')
+  @Roles('practitioner', 'org_staff')
+  @ApiOperation({
+    summary: 'Export Consented Patient Record ($everything)',
+    description:
+      'Generates a standard HL7 FHIR R4 collection Bundle containing only consented clinical records (purpose=treatment, accessType=read) for the specified patient.',
   })
   @ApiParam({ name: 'id', description: 'Patient UUID' })
   @ApiResponse({
     status: 200,
-    description:
-      'FHIR R4 Bundle containing Patient, Encounters, Observations, Conditions, Documents',
+    description: 'FHIR R4 Bundle containing Patient and consented clinical resources',
   })
-  @ApiResponse({ status: 403, description: 'Forbidden - No active consent granted' })
-  @ApiResponse({ status: 404, description: 'Patient not found' })
+  @ApiResponse({ status: 403, description: 'Forbidden - No active read consent granted', type: ErrorResponseDto })
+  @ApiResponse({ status: 404, description: 'Patient not found', type: ErrorResponseDto })
   async exportPatientBundle(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) patientId: string,
@@ -68,16 +88,17 @@ export class FhirController {
   }
 
   @Get(':resourceType/:id')
+  @Roles('patient', 'practitioner', 'org_staff')
   @ApiOperation({
     summary: 'Get Single FHIR Resource',
     description:
-      'Exports a single consented clinical record as standard FHIR R4 JSON (Patient, Encounter, Observation, Condition, DocumentReference).',
+      'Exports a single consented clinical record as standard FHIR R4 JSON (Patient, Observation, Condition, AllergyIntolerance, MedicationStatement, MedicationRequest, Encounter, DocumentReference).',
   })
   @ApiParam({ name: 'resourceType', description: 'FHIR Resource Type', example: 'Observation' })
   @ApiParam({ name: 'id', description: 'Resource UUID' })
   @ApiResponse({ status: 200, description: 'Standard FHIR R4 JSON Resource' })
-  @ApiResponse({ status: 403, description: 'Forbidden - No active consent' })
-  @ApiResponse({ status: 404, description: 'Resource not found' })
+  @ApiResponse({ status: 403, description: 'Forbidden - No active read consent', type: ErrorResponseDto })
+  @ApiResponse({ status: 404, description: 'Resource not found or unsupported type', type: ErrorResponseDto })
   async getSingleResource(
     @CurrentUser() user: AuthenticatedUser,
     @Param('resourceType') resourceType: string,
@@ -87,29 +108,5 @@ export class FhirController {
     const resource = await this.fhirService.exportSingleFhirResource(user, resourceType, id);
     res.setHeader('Content-Type', 'application/fhir+json');
     return res.status(HttpStatus.OK).json(resource);
-  }
-
-  @Post('patients/:id/sync')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Synchronize Consented Patient to HAPI FHIR',
-    description:
-      'Exports consented patient records and publishes them to the remote HAPI FHIR server, auditing the sync in fhir_resources.',
-  })
-  @ApiParam({ name: 'id', description: 'Patient UUID' })
-  @ApiQuery({
-    name: 'organizationId',
-    required: false,
-    description: 'Originating Organization UUID',
-  })
-  @ApiResponse({ status: 200, description: 'Sync summary with count of published resources' })
-  @ApiResponse({ status: 403, description: 'Forbidden - No active consent' })
-  async syncPatientToHapi(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) patientId: string,
-    @Query() query: SyncPatientQueryDto,
-  ) {
-    const orgId = query.organizationId || SYSTEM_ORGANIZATION_ID;
-    return this.fhirService.syncPatientToHapiFhir(user, patientId, orgId);
   }
 }

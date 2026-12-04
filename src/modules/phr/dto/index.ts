@@ -1,5 +1,6 @@
 export * from './update-patient-profile.dto';
 export * from './create-identifier.dto';
+export * from './contact.dto';
 export * from './create-encounter.dto';
 export * from './update-encounter.dto';
 export * from './create-observation.dto';

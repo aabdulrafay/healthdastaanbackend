@@ -2,11 +2,12 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { SwaggerModule } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
 import { join } from 'path';
 import { AppModule } from './app.module';
+import { buildOpenApiDocument } from './swagger.config';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -104,16 +105,7 @@ async function bootstrap() {
   const enableSwagger = configService.get<boolean>('app.enableSwagger', false);
 
   if (enableSwagger) {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('HealthDastaan API')
-      .setDescription(
-        'HealthDastaan Backend - Modular Monolith for Personal Health Records (FHIR R4), Mental Health & AI Recommender',
-      )
-      .setVersion('1.0.0')
-      .addBearerAuth()
-      .build();
-
-    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    const document = buildOpenApiDocument(app);
     SwaggerModule.setup('v1/docs', app, document);
     pinoLogger.log(`Swagger OpenAPI documentation available at http://localhost:${port}/v1/docs`);
   } else {

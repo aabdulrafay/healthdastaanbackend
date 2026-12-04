@@ -15,6 +15,7 @@ export const VALID_SYSTEM_ROLES: ReadonlySet<string> = new Set<string>([
   ...Object.values(UserRole),
   ...Object.values(AdminRole),
   ...Object.values(OrgStaffRole).map((role) => `org_${role}`),
+  'api_client',
 ]);
 
 @Injectable()

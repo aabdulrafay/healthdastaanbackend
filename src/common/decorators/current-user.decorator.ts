@@ -14,6 +14,8 @@ export interface AuthenticatedUser {
   practitionerId?: string | null;
   practitionerVerificationStatus?: string | null;
   organizationIds?: string[];
+  scopes?: string[];
+  isApiClient?: boolean;
 }
 
 export const CurrentUser = createParamDecorator(
