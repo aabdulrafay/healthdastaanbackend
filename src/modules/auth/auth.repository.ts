@@ -109,6 +109,15 @@ export class AuthRepository {
     );
   }
 
+  async findApiClientById(id: string) {
+    return this.prisma.apiClient.findUnique({
+      where: { id },
+      include: {
+        organization: true,
+      },
+    });
+  }
+
   /**
    * Create a new user record
    */

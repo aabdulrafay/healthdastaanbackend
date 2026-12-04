@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 import { DbContext } from 'src/database/db-context';
+import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
+import { queueFhirSyncInTx } from '../fhir/outbox.util';
 import { Prisma } from '@prisma/client';
 import {
   QueryEncountersDto,
@@ -68,16 +70,24 @@ export class PhrRepository {
   }
 
   async updatePatient(patientId: string, data: Prisma.PatientUpdateInput, ctx?: DbContext) {
-    const op = (tx: Prisma.TransactionClient | PrismaService) =>
-      tx.patient.update({
+    const op = async (tx: Prisma.TransactionClient) => {
+      const updated = await tx.patient.update({
         where: { id: patientId },
         data,
         include: {
           identifiers: true,
         },
       });
+      await queueFhirSyncInTx(tx, {
+        patientId: updated.id,
+        organizationId: updated.createdByOrganizationId || SYSTEM_ORGANIZATION_ID,
+        resourceType: 'Patient',
+        resourceId: updated.id,
+      });
+      return updated;
+    };
 
-    return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : op(this.prisma);
+    return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : this.prisma.$transaction(op);
   }
 
   async createPatientIdentifier(
@@ -268,15 +278,22 @@ export class PhrRepository {
   // ============================================================================
 
   async createObservation(data: Prisma.ObservationUncheckedCreateInput, ctx: DbContext) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.observation.create({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const created = await tx.observation.create({
         data,
         include: {
           organization: { select: { id: true, name: true } },
           encounter: { select: { id: true, status: true, periodStart: true } },
         },
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: created.patientId,
+        organizationId: created.organizationId,
+        resourceType: 'Observation',
+        resourceId: created.id,
+      });
+      return created;
+    });
   }
 
   async findObservations(patientId: string, query: QueryObservationsDto, ctx: DbContext) {
@@ -344,12 +361,19 @@ export class PhrRepository {
   }
 
   async updateObservation(id: string, data: Prisma.ObservationUpdateInput, ctx: DbContext) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.observation.update({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const updated = await tx.observation.update({
         where: { id },
         data,
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: updated.patientId,
+        organizationId: updated.organizationId,
+        resourceType: 'Observation',
+        resourceId: updated.id,
+      });
+      return updated;
+    });
   }
 
   // ============================================================================
@@ -357,15 +381,22 @@ export class PhrRepository {
   // ============================================================================
 
   async createCondition(data: Prisma.ConditionUncheckedCreateInput, ctx: DbContext) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.condition.create({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const created = await tx.condition.create({
         data,
         include: {
           organization: { select: { id: true, name: true } },
           encounter: { select: { id: true, status: true } },
         },
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: created.patientId,
+        organizationId: created.organizationId,
+        resourceType: 'Condition',
+        resourceId: created.id,
+      });
+      return created;
+    });
   }
 
   async findConditions(patientId: string, query: QueryConditionsDto, ctx: DbContext) {
@@ -422,12 +453,19 @@ export class PhrRepository {
   }
 
   async updateCondition(id: string, data: Prisma.ConditionUpdateInput, ctx: DbContext) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.condition.update({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const updated = await tx.condition.update({
         where: { id },
         data,
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: updated.patientId,
+        organizationId: updated.organizationId,
+        resourceType: 'Condition',
+        resourceId: updated.id,
+      });
+      return updated;
+    });
   }
 
   // ============================================================================
@@ -536,14 +574,21 @@ export class PhrRepository {
     data: Prisma.MedicationStatementUncheckedCreateInput,
     ctx: DbContext,
   ) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.medicationStatement.create({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const created = await tx.medicationStatement.create({
         data,
         include: {
           organization: { select: { id: true, name: true } },
         },
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: created.patientId,
+        organizationId: created.organizationId,
+        resourceType: 'MedicationStatement',
+        resourceId: created.id,
+      });
+      return created;
+    });
   }
 
   async findMedicationStatements(
@@ -605,12 +650,19 @@ export class PhrRepository {
     data: Prisma.MedicationStatementUpdateInput,
     ctx: DbContext,
   ) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.medicationStatement.update({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const updated = await tx.medicationStatement.update({
         where: { id },
         data,
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: updated.patientId,
+        organizationId: updated.organizationId,
+        resourceType: 'MedicationStatement',
+        resourceId: updated.id,
+      });
+      return updated;
+    });
   }
 
   // ============================================================================
@@ -618,14 +670,21 @@ export class PhrRepository {
   // ============================================================================
 
   async createAllergy(data: Prisma.AllergyIntoleranceUncheckedCreateInput, ctx: DbContext) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.allergyIntolerance.create({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const created = await tx.allergyIntolerance.create({
         data,
         include: {
           organization: { select: { id: true, name: true } },
         },
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: created.patientId,
+        organizationId: created.organizationId,
+        resourceType: 'AllergyIntolerance',
+        resourceId: created.id,
+      });
+      return created;
+    });
   }
 
   async findAllergies(patientId: string, query: QueryAllergiesDto, ctx: DbContext) {
@@ -679,12 +738,19 @@ export class PhrRepository {
   }
 
   async updateAllergy(id: string, data: Prisma.AllergyIntoleranceUpdateInput, ctx: DbContext) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.allergyIntolerance.update({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const updated = await tx.allergyIntolerance.update({
         where: { id },
         data,
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: updated.patientId,
+        organizationId: updated.organizationId,
+        resourceType: 'AllergyIntolerance',
+        resourceId: updated.id,
+      });
+      return updated;
+    });
   }
 
   // ============================================================================
@@ -695,15 +761,22 @@ export class PhrRepository {
     data: Prisma.DocumentReferenceUncheckedCreateInput,
     ctx: DbContext,
   ) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.documentReference.create({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const created = await tx.documentReference.create({
         data,
         include: {
           organization: { select: { id: true, name: true } },
           encounter: { select: { id: true, status: true } },
         },
-      }),
-    );
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: created.patientId,
+        organizationId: created.organizationId,
+        resourceType: 'DocumentReference',
+        resourceId: created.id,
+      });
+      return created;
+    });
   }
 
   async findDocumentReferences(patientId: string, query: QueryDocumentsDto, ctx: DbContext) {
@@ -772,11 +845,83 @@ export class PhrRepository {
     data: Prisma.DocumentReferenceUpdateInput,
     ctx: DbContext,
   ) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.documentReference.update({
+    return this.prisma.withContext(ctx, async (tx) => {
+      const updated = await tx.documentReference.update({
         where: { id },
         data,
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: updated.patientId,
+        organizationId: updated.organizationId,
+        resourceType: 'DocumentReference',
+        resourceId: updated.id,
+      });
+      return updated;
+    });
+  }
+
+  // ============================================================================
+  // 9. EMERGENCY CONTACTS (patient_contacts — UC-12)
+  // ============================================================================
+
+  async findContacts(patientId: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.patientContact.findMany({
+        where: { patientId },
+        orderBy: [{ isEmergency: 'desc' }, { createdAt: 'asc' }],
       }),
     );
+  }
+
+  async findContactById(id: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.patientContact.findFirst({
+        where: { id },
+      }),
+    );
+  }
+
+  async createContact(data: Prisma.PatientContactUncheckedCreateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, async (tx) => {
+      const created = await tx.patientContact.create({ data });
+      await queueFhirSyncInTx(tx, {
+        patientId: created.patientId,
+        organizationId: SYSTEM_ORGANIZATION_ID,
+        resourceType: 'Patient',
+        resourceId: created.patientId,
+      });
+      return created;
+    });
+  }
+
+  async updateContact(id: string, data: Prisma.PatientContactUpdateInput, ctx: DbContext) {
+    return this.prisma.withContext(ctx, async (tx) => {
+      const updated = await tx.patientContact.update({
+        where: { id },
+        data,
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId: updated.patientId,
+        organizationId: SYSTEM_ORGANIZATION_ID,
+        resourceType: 'Patient',
+        resourceId: updated.patientId,
+      });
+      return updated;
+    });
+  }
+
+  async deleteContact(id: string, patientId: string, ctx: DbContext) {
+    return this.prisma.withContext(ctx, async (tx) => {
+      const deleted = await tx.patientContact.delete({
+        where: { id },
+      });
+      await queueFhirSyncInTx(tx, {
+        patientId,
+        organizationId: SYSTEM_ORGANIZATION_ID,
+        resourceType: 'Patient',
+        resourceId: patientId,
+      });
+      return deleted;
+    });
   }
 }

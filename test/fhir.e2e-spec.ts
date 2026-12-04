@@ -249,15 +249,12 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
   // 1. Live HAPI FHIR Server Probe
   // ============================================================================
   describe('1. GET /v1/fhir/health', () => {
-    it('should probe HAPI FHIR server and return status', async () => {
+    it('should reject non-admin patient request with 403', async () => {
       const res = await request(app.getHttpServer())
         .get('/v1/fhir/health')
         .set('Authorization', `Bearer ${tokenA}`);
 
-      expect(res.status).toBe(200);
-      expect(res.body).toHaveProperty('status');
-      expect(['up', 'down']).toContain(res.body.status);
-      expect(res.body).toHaveProperty('latencyMs');
+      expect(res.status).toBe(403);
     });
 
     it('should reject unauthenticated request with 401', async () => {
@@ -268,10 +265,15 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
   // ============================================================================
   // 2. Patient Bundle Export ($everything)
   // ============================================================================
-  describe('2. GET /v1/fhir/patients/:id/$everything', () => {
-    it('should allow Patient A to export own complete FHIR R4 Bundle', async () => {
-      const res = await request(app.getHttpServer())
+  describe('2. GET /v1/fhir/me/$everything & /patients/:id/$everything', () => {
+    it('should block Patient A from /v1/fhir/patients/:id/$everything (403) and allow GET /v1/fhir/me/$everything', async () => {
+      await request(app.getHttpServer())
         .get(`/v1/fhir/patients/${patientAId}/$everything`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(403);
+
+      const res = await request(app.getHttpServer())
+        .get('/v1/fhir/me/$everything')
         .set('Authorization', `Bearer ${tokenA}`);
 
       expect(res.status).toBe(200);

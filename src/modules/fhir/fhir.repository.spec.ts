@@ -15,6 +15,7 @@ describe('FhirRepository', () => {
         create: jest.fn(),
         updateMany: jest.fn(),
       },
+      withContext: jest.fn((_ctx: any, fn: (tx: any) => any) => fn(mockPrisma)),
     };
 
     const module: TestingModule = await Test.createTestingModule({

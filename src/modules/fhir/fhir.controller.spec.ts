@@ -85,15 +85,26 @@ describe('FhirController', () => {
     });
   });
 
-  describe('POST /v1/fhir/patients/:id/sync', () => {
-    it('should trigger sync to HAPI FHIR server', async () => {
-      mockFhirService.syncPatientToHapiFhir.mockResolvedValue({ syncedCount: 3, errors: [] });
+  describe('GET /v1/fhir/me/$everything', () => {
+    it('should export authenticated patient own FHIR bundle', async () => {
+      const mockBundle = { resourceType: 'Bundle', type: 'collection', entry: [] };
+      const mockServiceWithMe = {
+        ...mockFhirService,
+        exportMyFhirBundle: jest.fn().mockResolvedValue(mockBundle),
+      };
+      const ctrl = new FhirController(mockServiceWithMe as any);
+      const mockRes: any = {
+        setHeader: jest.fn(),
+        status: jest.fn().mockReturnThis(),
+        json: jest.fn().mockImplementation((data) => data),
+      };
 
-      const user = { id: 'u-1' } as any;
-      const result = await controller.syncPatientToHapi(user, 'p-1', { organizationId: 'org-1' });
+      const user = { id: 'u-1', patientId: 'p-1' } as any;
+      const result = await ctrl.exportMyBundle(user, mockRes);
 
-      expect(mockFhirService.syncPatientToHapiFhir).toHaveBeenCalledWith(user, 'p-1', 'org-1');
-      expect(result).toEqual({ syncedCount: 3, errors: [] });
+      expect(mockRes.setHeader).toHaveBeenCalledWith('Content-Type', 'application/fhir+json');
+      expect(mockServiceWithMe.exportMyFhirBundle).toHaveBeenCalledWith(user);
+      expect(result).toEqual(mockBundle);
     });
   });
 });

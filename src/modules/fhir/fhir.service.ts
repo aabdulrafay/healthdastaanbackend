@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  Logger,
+  OnModuleInit,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { PhrRepository } from '../phr/phr.repository';
 import { FhirRepository } from './fhir.repository';
 import { HapiFhirClient } from './hapi-fhir.client';
@@ -7,20 +14,41 @@ import { ConsentRepository } from '../consent/consent.repository';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { DbContext } from 'src/database/db-context';
-import { ConsentDataType, ConsentGranteeType, ConsentPurpose } from '@prisma/client';
+import {
+  ConsentAccessType,
+  ConsentDataType,
+  ConsentGranteeType,
+  ConsentPurpose,
+} from '@prisma/client';
 import {
   PatientMapper,
   ObservationMapper,
   EncounterMapper,
   ConditionMapper,
   DocumentReferenceMapper,
+  AllergyIntoleranceMapper,
+  MedicationStatementMapper,
+  MedicationRequestMapper,
   BundleMapper,
 } from './mappers';
 import { FhirBundle, FhirResourceBase } from './types/fhir-r4.types';
 
+const ALLOWED_SINGLE_RESOURCE_TYPES = new Set([
+  'patient',
+  'observation',
+  'condition',
+  'allergyintolerance',
+  'medicationstatement',
+  'medicationrequest',
+  'encounter',
+  'documentreference',
+]);
+
 @Injectable()
-export class FhirService {
+export class FhirService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FhirService.name);
+  private outboxTimer: NodeJS.Timeout | null = null;
+  private isProcessingOutbox = false;
 
   constructor(
     private readonly phrRepository: PhrRepository,
@@ -29,6 +57,24 @@ export class FhirService {
     private readonly consentService: ConsentService,
     private readonly consentRepository: ConsentRepository,
   ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV !== 'test') {
+      this.outboxTimer = setInterval(() => {
+        void this.processOutboxBatch().catch((err) => {
+          this.logger.warn(`Outbox worker tick failed: ${err?.message || err}`);
+        });
+      }, 15_000);
+      this.outboxTimer.unref();
+    }
+  }
+
+  onModuleDestroy() {
+    if (this.outboxTimer) {
+      clearInterval(this.outboxTimer);
+      this.outboxTimer = null;
+    }
+  }
 
   /**
    * Builds an isolated DbContext for RLS multi-tenant execution.
@@ -74,23 +120,9 @@ export class FhirService {
    * Verifies that the caller has active consent to access the patient's records.
    * If caller is the patient themselves, access is automatically granted.
    */
-  async verifyClinicalAccess(
+  private async resolveGranteeCandidates(
     user: AuthenticatedUser,
-    targetPatientId: string,
-    dataType: ConsentDataType = ConsentDataType.all,
-    purpose: ConsentPurpose = ConsentPurpose.treatment,
-  ): Promise<void> {
-    // 1. Patient accessing their own record
-    if (user.patientId && user.patientId === targetPatientId) {
-      return;
-    }
-
-    const ownPatient = await this.phrRepository.findPatientByUserId(user.id);
-    if (ownPatient && ownPatient.id === targetPatientId) {
-      return;
-    }
-
-    // 2. Resolve approved Practitioner or verified Organization grantees
+  ): Promise<Array<{ granteeType: ConsentGranteeType; granteeId: string }>> {
     const candidateGrantees: Array<{ granteeType: ConsentGranteeType; granteeId: string }> = [];
 
     const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
@@ -99,7 +131,11 @@ export class FhirService {
         granteeType: ConsentGranteeType.practitioner,
         granteeId: practitioner.id,
       });
-    } else if (!practitioner && user.practitionerId && user.practitionerVerificationStatus === 'approved') {
+    } else if (
+      !practitioner &&
+      user.practitionerId &&
+      user.practitionerVerificationStatus === 'approved'
+    ) {
       candidateGrantees.push({
         granteeType: ConsentGranteeType.practitioner,
         granteeId: user.practitionerId,
@@ -117,13 +153,40 @@ export class FhirService {
       });
     }
 
+    return candidateGrantees;
+  }
+
+  /**
+   * Verifies that the caller has active READ consent to access the patient's records.
+   * If caller is the patient themselves, access is automatically granted.
+   */
+  async verifyClinicalAccess(
+    user: AuthenticatedUser,
+    targetPatientId: string,
+    dataType: ConsentDataType = ConsentDataType.all,
+    purpose: ConsentPurpose = ConsentPurpose.treatment,
+    options?: { audit?: boolean; bypassCache?: boolean },
+  ): Promise<void> {
+    // 1. Patient accessing their own record
+    if (user.patientId && user.patientId === targetPatientId) {
+      return;
+    }
+
+    const ownPatient = await this.phrRepository.findPatientByUserId(user.id);
+    if (ownPatient && ownPatient.id === targetPatientId) {
+      return;
+    }
+
+    // 2. Resolve approved Practitioner or verified Organization grantees
+    const candidateGrantees = await this.resolveGranteeCandidates(user);
+
     if (candidateGrantees.length === 0) {
       throw new ForbiddenException(
         'User is neither the patient nor an administrator-approved practitioner or verified organization staff member',
       );
     }
 
-    // 3. Verify Active Consent across all verified grantee identities
+    // 3. Verify Active READ Consent across all verified grantee identities
     for (const candidate of candidateGrantees) {
       const hasConsent = await this.consentService.hasActiveConsent({
         patientId: targetPatientId,
@@ -131,7 +194,10 @@ export class FhirService {
         granteeId: candidate.granteeId,
         dataType,
         purpose,
+        accessType: ConsentAccessType.read,
         actorUserId: user.id,
+        audit: options?.audit,
+        bypassCache: options?.bypassCache ?? true,
       });
       if (hasConsent) {
         return;
@@ -143,18 +209,149 @@ export class FhirService {
       `[SECURITY] Access denied to patient ${targetPatientId} for grantee ${primaryGrantee} (${dataType})`,
     );
     throw new ForbiddenException(
-      'Access denied: Active, unexpired patient consent is required for clinical data access.',
+      'Access denied: Active, unexpired patient read consent is required for clinical data access.',
     );
   }
 
+  private async hasReadConsentForType(
+    candidates: Array<{ granteeType: ConsentGranteeType; granteeId: string }>,
+    userId: string,
+    patientId: string,
+    dataType: ConsentDataType,
+    purpose: ConsentPurpose,
+  ): Promise<boolean> {
+    for (const candidate of candidates) {
+      const ok = await this.consentService.hasActiveConsent({
+        patientId,
+        granteeType: candidate.granteeType,
+        granteeId: candidate.granteeId,
+        dataType,
+        purpose,
+        accessType: ConsentAccessType.read,
+        actorUserId: userId,
+        audit: false,
+        bypassCache: true,
+      });
+      if (ok) return true;
+    }
+    return false;
+  }
+
   /**
-   * Exports all consented clinical data for a patient as a standard FHIR R4 Bundle.
+   * Patient self-export: GET /v1/fhir/me/$everything (UC-11).
+   */
+  async exportMyFhirBundle(callingUser: AuthenticatedUser): Promise<FhirBundle> {
+    let patientId = callingUser.patientId || undefined;
+    if (!patientId) {
+      const ownPatient = await this.phrRepository.findPatientByUserId(callingUser.id);
+      if (!ownPatient) {
+        throw new NotFoundException('Patient profile not found for this user account');
+      }
+      patientId = ownPatient.id;
+    }
+
+    const ctx: DbContext = { userId: callingUser.id, patientId };
+    const patient = await this.phrRepository.findPatientById(patientId, ctx);
+    if (!patient) {
+      throw new NotFoundException(`Patient with ID ${patientId} not found`);
+    }
+
+    const resources: FhirResourceBase[] = [PatientMapper.toFhir(patient)];
+
+    const [encounters, observations, conditions, allergies, medStatements, medRequests, documents] =
+      await Promise.all([
+        this.phrRepository.findEncounters(patientId, { page: 1, limit: 100 }, ctx),
+        this.phrRepository.findObservations(patientId, { page: 1, limit: 100 }, ctx),
+        this.phrRepository.findConditions(patientId, { page: 1, limit: 100 }, ctx),
+        this.phrRepository.findAllergies(patientId, { page: 1, limit: 100 }, ctx),
+        this.phrRepository.findMedicationStatements(patientId, { page: 1, limit: 100 }, ctx),
+        this.phrRepository.findMedicationRequests(patientId, { page: 1, limit: 100 }, ctx),
+        this.phrRepository.findDocumentReferences(patientId, { page: 1, limit: 100 }, ctx),
+      ]);
+
+    for (const enc of encounters.items) resources.push(EncounterMapper.toFhir(enc));
+    for (const obs of observations.items) resources.push(ObservationMapper.toFhir(obs));
+    for (const cond of conditions.items) resources.push(ConditionMapper.toFhir(cond));
+    for (const allergy of allergies.items) resources.push(AllergyIntoleranceMapper.toFhir(allergy));
+    for (const ms of medStatements.items) resources.push(MedicationStatementMapper.toFhir(ms));
+    for (const mr of medRequests.items) resources.push(MedicationRequestMapper.toFhir(mr));
+    for (const doc of documents.items) resources.push(DocumentReferenceMapper.toFhir(doc));
+
+    return BundleMapper.createBundle(resources, 'collection', patientId);
+  }
+
+  /**
+   * Exports consented clinical data for a patient as a standard FHIR R4 Bundle.
+   * For practitioner/org_staff, requires active READ consent for purpose=treatment and
+   * includes only consented data types.
    */
   async exportPatientFhirBundle(
     callingUser: AuthenticatedUser,
     patientId: string,
   ): Promise<FhirBundle> {
-    await this.verifyClinicalAccess(callingUser, patientId, ConsentDataType.all);
+    const candidates = await this.resolveGranteeCandidates(callingUser);
+    if (candidates.length === 0) {
+      const ownPatient = await this.phrRepository.findPatientByUserId(callingUser.id);
+      if (ownPatient && ownPatient.id === patientId) {
+        return this.exportMyFhirBundle(callingUser);
+      }
+      throw new ForbiddenException(
+        'Access denied: Approved practitioner or verified organization staff membership is required.',
+      );
+    }
+
+    const purpose = ConsentPurpose.treatment;
+    const typesToCheck: ConsentDataType[] = [
+      ConsentDataType.demographics,
+      ConsentDataType.encounters,
+      ConsentDataType.vitals,
+      ConsentDataType.labs,
+      ConsentDataType.conditions,
+      ConsentDataType.allergies,
+      ConsentDataType.medications,
+      ConsentDataType.documents,
+    ];
+
+    const grantedTypes = new Set<ConsentDataType>();
+    for (const dt of typesToCheck) {
+      const ok = await this.hasReadConsentForType(
+        candidates,
+        callingUser.id,
+        patientId,
+        dt,
+        purpose,
+      );
+      if (ok) grantedTypes.add(dt);
+    }
+
+    if (grantedTypes.size === 0) {
+      await this.consentService.hasActiveConsent({
+        patientId,
+        granteeType: candidates[0].granteeType,
+        granteeId: candidates[0].granteeId,
+        dataType: ConsentDataType.all,
+        purpose,
+        accessType: ConsentAccessType.read,
+        actorUserId: callingUser.id,
+        audit: true,
+        bypassCache: true,
+      });
+      throw new ForbiddenException(
+        'Access denied: Active, unexpired patient read consent for treatment is required.',
+      );
+    }
+
+    await this.consentService.hasActiveConsent({
+      patientId,
+      granteeType: candidates[0].granteeType,
+      granteeId: candidates[0].granteeId,
+      dataType: Array.from(grantedTypes)[0],
+      purpose,
+      accessType: ConsentAccessType.read,
+      actorUserId: callingUser.id,
+      audit: true,
+      bypassCache: true,
+    });
 
     const ctx = this.createDbContext(callingUser, patientId);
     const patient = await this.phrRepository.findPatientById(patientId, ctx);
@@ -162,56 +359,97 @@ export class FhirService {
       throw new NotFoundException(`Patient with ID ${patientId} not found`);
     }
 
-    const resources: FhirResourceBase[] = [];
+    const resources: FhirResourceBase[] = [PatientMapper.toFhir(patient)];
 
-    // 1. Patient Resource
-    resources.push(PatientMapper.toFhir(patient));
-
-    // 2. Encounters
-    const encounters = await this.phrRepository.findEncounters(
-      patientId,
-      { page: 1, limit: 100 },
-      ctx,
-    );
-    for (const enc of encounters.items) {
-      resources.push(EncounterMapper.toFhir(enc));
+    if (grantedTypes.has(ConsentDataType.encounters)) {
+      const encounters = await this.phrRepository.findEncounters(
+        patientId,
+        { page: 1, limit: 100 },
+        ctx,
+      );
+      for (const enc of encounters.items) resources.push(EncounterMapper.toFhir(enc));
     }
 
-    // 3. Observations (Vitals / Lab Results)
-    const observations = await this.phrRepository.findObservations(
-      patientId,
-      { page: 1, limit: 100 },
-      ctx,
-    );
-    for (const obs of observations.items) {
-      resources.push(ObservationMapper.toFhir(obs));
+    if (grantedTypes.has(ConsentDataType.vitals) || grantedTypes.has(ConsentDataType.labs)) {
+      const observations = await this.phrRepository.findObservations(
+        patientId,
+        { page: 1, limit: 100 },
+        ctx,
+      );
+      for (const obs of observations.items) {
+        const isLab = obs.category === 'laboratory';
+        if (
+          (isLab && grantedTypes.has(ConsentDataType.labs)) ||
+          (!isLab && grantedTypes.has(ConsentDataType.vitals))
+        ) {
+          resources.push(ObservationMapper.toFhir(obs));
+        }
+      }
     }
 
-    // 4. Conditions (Diagnoses)
-    const conditions = await this.phrRepository.findConditions(
-      patientId,
-      { page: 1, limit: 100 },
-      ctx,
-    );
-    for (const cond of conditions.items) {
-      resources.push(ConditionMapper.toFhir(cond));
+    if (grantedTypes.has(ConsentDataType.conditions)) {
+      const conditions = await this.phrRepository.findConditions(
+        patientId,
+        { page: 1, limit: 100 },
+        ctx,
+      );
+      for (const cond of conditions.items) resources.push(ConditionMapper.toFhir(cond));
     }
 
-    // 5. Document References (Reports / Summaries)
-    const documents = await this.phrRepository.findDocumentReferences(
-      patientId,
-      { page: 1, limit: 100 },
-      ctx,
-    );
-    for (const doc of documents.items) {
-      resources.push(DocumentReferenceMapper.toFhir(doc));
+    if (grantedTypes.has(ConsentDataType.allergies)) {
+      const allergies = await this.phrRepository.findAllergies(
+        patientId,
+        { page: 1, limit: 100 },
+        ctx,
+      );
+      for (const allergy of allergies.items) {
+        resources.push(AllergyIntoleranceMapper.toFhir(allergy));
+      }
+    }
+
+    if (grantedTypes.has(ConsentDataType.medications)) {
+      const [medStatements, medRequests] = await Promise.all([
+        this.phrRepository.findMedicationStatements(patientId, { page: 1, limit: 100 }, ctx),
+        this.phrRepository.findMedicationRequests(patientId, { page: 1, limit: 100 }, ctx),
+      ]);
+      for (const ms of medStatements.items) {
+        resources.push(MedicationStatementMapper.toFhir(ms));
+      }
+      for (const mr of medRequests.items) {
+        resources.push(MedicationRequestMapper.toFhir(mr));
+      }
+    }
+
+    if (grantedTypes.has(ConsentDataType.documents)) {
+      const documents = await this.phrRepository.findDocumentReferences(
+        patientId,
+        { page: 1, limit: 100 },
+        ctx,
+      );
+      for (const doc of documents.items) resources.push(DocumentReferenceMapper.toFhir(doc));
+    }
+
+    // Pre-disclosure recheck: ensure consent was not withdrawn while queries were in progress
+    let stillAuthorized = false;
+    for (const dt of grantedTypes) {
+      if (await this.hasReadConsentForType(candidates, callingUser.id, patientId, dt, purpose)) {
+        stillAuthorized = true;
+        break;
+      }
+    }
+    if (!stillAuthorized) {
+      throw new ForbiddenException(
+        'Access denied: Consent was withdrawn or expired before clinical disclosure.',
+      );
     }
 
     return BundleMapper.createBundle(resources, 'collection', patientId);
   }
 
   /**
-   * Exports a single FHIR resource by type and ID after verifying consent.
+   * Exports a single FHIR resource by type and ID after verifying READ consent.
+   * Allows only: Patient, Observation, Condition, AllergyIntolerance,
+   * MedicationStatement, MedicationRequest, Encounter, DocumentReference.
    */
   async exportSingleFhirResource(
     callingUser: AuthenticatedUser,
@@ -219,17 +457,21 @@ export class FhirService {
     id: string,
   ): Promise<FhirResourceBase> {
     const normType = resourceType.toLowerCase();
+    if (!ALLOWED_SINGLE_RESOURCE_TYPES.has(normType)) {
+      throw new NotFoundException(`FHIR resource type ${resourceType} is not supported`);
+    }
 
     if (normType === 'patient') {
       await this.verifyClinicalAccess(callingUser, id, ConsentDataType.demographics);
-      const ctx = this.createDbContext(callingUser, id);
+      const ctx = await this.resolveDbContext(callingUser, id);
       const patient = await this.phrRepository.findPatientById(id, ctx);
       if (!patient) throw new NotFoundException(`Patient with ID ${id} not found`);
       return PatientMapper.toFhir(patient);
     }
 
+    const ctx = await this.resolveDbContext(callingUser);
+
     if (normType === 'encounter') {
-      const ctx = await this.resolveDbContext(callingUser);
       const encounter = await this.phrRepository.findEncounterById(id, ctx);
       if (!encounter) throw new NotFoundException(`Encounter with ID ${id} not found`);
       await this.verifyClinicalAccess(callingUser, encounter.patientId, ConsentDataType.encounters);
@@ -237,31 +479,157 @@ export class FhirService {
     }
 
     if (normType === 'observation') {
-      const ctx = await this.resolveDbContext(callingUser);
       const observation = await this.phrRepository.findObservationById(id, ctx);
       if (!observation || !observation.isActive)
         throw new NotFoundException(`Observation with ID ${id} not found`);
-      await this.verifyClinicalAccess(callingUser, observation.patientId, ConsentDataType.vitals);
+      const dt =
+        observation.category === 'laboratory' ? ConsentDataType.labs : ConsentDataType.vitals;
+      await this.verifyClinicalAccess(callingUser, observation.patientId, dt);
       return ObservationMapper.toFhir(observation);
     }
 
     if (normType === 'condition') {
-      const ctx = await this.resolveDbContext(callingUser);
       const condition = await this.phrRepository.findConditionById(id, ctx);
       if (!condition) throw new NotFoundException(`Condition with ID ${id} not found`);
       await this.verifyClinicalAccess(callingUser, condition.patientId, ConsentDataType.conditions);
       return ConditionMapper.toFhir(condition);
     }
 
-    if (normType === 'documentreference') {
-      const ctx = await this.resolveDbContext(callingUser);
-      const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
-      if (!doc) throw new NotFoundException(`DocumentReference with ID ${id} not found`);
-      await this.verifyClinicalAccess(callingUser, doc.patientId, ConsentDataType.documents);
-      return DocumentReferenceMapper.toFhir(doc);
+    if (normType === 'allergyintolerance') {
+      const allergy = await this.phrRepository.findAllergyById(id, ctx);
+      if (!allergy) throw new NotFoundException(`AllergyIntolerance with ID ${id} not found`);
+      await this.verifyClinicalAccess(callingUser, allergy.patientId, ConsentDataType.allergies);
+      return AllergyIntoleranceMapper.toFhir(allergy);
     }
 
-    throw new NotFoundException(`FHIR resource type ${resourceType} is not supported`);
+    if (normType === 'medicationstatement') {
+      const stmt = await this.phrRepository.findMedicationStatementById(id, ctx);
+      if (!stmt) throw new NotFoundException(`MedicationStatement with ID ${id} not found`);
+      await this.verifyClinicalAccess(callingUser, stmt.patientId, ConsentDataType.medications);
+      return MedicationStatementMapper.toFhir(stmt);
+    }
+
+    if (normType === 'medicationrequest') {
+      const reqRecord = await this.phrRepository.findMedicationRequestById(id, ctx);
+      if (!reqRecord) throw new NotFoundException(`MedicationRequest with ID ${id} not found`);
+      await this.verifyClinicalAccess(callingUser, reqRecord.patientId, ConsentDataType.medications);
+      return MedicationRequestMapper.toFhir(reqRecord);
+    }
+
+    const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
+    if (!doc) throw new NotFoundException(`DocumentReference with ID ${id} not found`);
+    await this.verifyClinicalAccess(callingUser, doc.patientId, ConsentDataType.documents);
+    return DocumentReferenceMapper.toFhir(doc);
+  }
+
+  /**
+   * Processes pending entries from the `fhir_sync_outbox` table with atomic claiming
+   * and exponential backoff retries. Ensures a record is never pushed twice.
+   */
+  async processOutboxBatch(
+    limit = 20,
+  ): Promise<{ processed: number; synced: number; failed: number }> {
+    if (this.isProcessingOutbox) {
+      return { processed: 0, synced: 0, failed: 0 };
+    }
+
+    this.isProcessingOutbox = true;
+    let processed = 0;
+    let synced = 0;
+    let failed = 0;
+
+    try {
+      const batch = await this.fhirRepository.claimPendingOutboxBatch(limit);
+      for (const row of batch) {
+        processed++;
+        try {
+          const resource = await this.buildFhirResourceForOutbox(
+            row.resourceType,
+            row.resourceId,
+            row.patientId,
+            row.organizationId,
+          );
+          if (!resource) {
+            await this.fhirRepository.markOutboxSynced(row.id);
+            synced++;
+            continue;
+          }
+
+          await this.hapiFhirClient.putResource(resource);
+          await this.fhirRepository.saveResource({
+            organizationId: row.organizationId,
+            resourceType: resource.resourceType,
+            resourceId: row.resourceId,
+            patientId: row.patientId,
+            json: resource as any,
+          });
+          await this.fhirRepository.markOutboxSynced(row.id);
+          synced++;
+        } catch (err: any) {
+          failed++;
+          await this.fhirRepository.markOutboxRetryOrFailed(
+            row.id,
+            row.attempts,
+            row.maxAttempts,
+            err?.message || 'Unknown HAPI FHIR sync error',
+          );
+        }
+      }
+      return { processed, synced, failed };
+    } finally {
+      this.isProcessingOutbox = false;
+    }
+  }
+
+  private async buildFhirResourceForOutbox(
+    resourceType: string,
+    resourceId: string,
+    patientId: string,
+    organizationId: string,
+  ): Promise<FhirResourceBase | null> {
+    const sysCtx: DbContext = {
+      systemContext: true,
+      isAdmin: true,
+      patientId,
+      organizationId,
+    };
+
+    switch (resourceType) {
+      case 'Patient': {
+        const p = await this.phrRepository.findPatientById(resourceId, sysCtx);
+        return p ? PatientMapper.toFhir(p) : null;
+      }
+      case 'Observation': {
+        const obs = await this.phrRepository.findObservationById(resourceId, sysCtx);
+        return obs ? ObservationMapper.toFhir(obs) : null;
+      }
+      case 'Condition': {
+        const cond = await this.phrRepository.findConditionById(resourceId, sysCtx);
+        return cond ? ConditionMapper.toFhir(cond) : null;
+      }
+      case 'AllergyIntolerance': {
+        const allergy = await this.phrRepository.findAllergyById(resourceId, sysCtx);
+        return allergy ? AllergyIntoleranceMapper.toFhir(allergy) : null;
+      }
+      case 'MedicationStatement': {
+        const ms = await this.phrRepository.findMedicationStatementById(resourceId, sysCtx);
+        return ms ? MedicationStatementMapper.toFhir(ms) : null;
+      }
+      case 'MedicationRequest': {
+        const mr = await this.phrRepository.findMedicationRequestById(resourceId, sysCtx);
+        return mr ? MedicationRequestMapper.toFhir(mr) : null;
+      }
+      case 'Encounter': {
+        const enc = await this.phrRepository.findEncounterById(resourceId, sysCtx);
+        return enc ? EncounterMapper.toFhir(enc) : null;
+      }
+      case 'DocumentReference': {
+        const doc = await this.phrRepository.findDocumentReferenceById(resourceId, sysCtx);
+        return doc ? DocumentReferenceMapper.toFhir(doc) : null;
+      }
+      default:
+        return null;
+    }
   }
 
   /**

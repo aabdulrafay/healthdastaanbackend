@@ -50,6 +50,8 @@ import {
   UpdateAllergyDto,
   CreateDocumentDto,
   UpdateDocumentDto,
+  CreateContactDto,
+  UpdateContactDto,
   QueryEncountersDto,
   QueryObservationsDto,
   QueryConditionsDto,
@@ -1091,5 +1093,54 @@ export class PhrService {
       resourceId: updated.id,
     });
     return updated;
+  }
+
+  // ============================================================================
+  // 9. EMERGENCY CONTACTS (UC-12)
+  // ============================================================================
+
+  async listContacts(user: AuthenticatedUser) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    return this.phrRepository.findContacts(patientId, ctx);
+  }
+
+  async createContact(user: AuthenticatedUser, dto: CreateContactDto) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    return this.phrRepository.createContact(
+      {
+        patientId,
+        name: dto.name.trim(),
+        relationship: dto.relationship.trim(),
+        phone: dto.phone.trim(),
+        isEmergency: dto.isEmergency ?? true,
+      },
+      ctx,
+    );
+  }
+
+  async updateContact(user: AuthenticatedUser, id: string, dto: UpdateContactDto) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const existing = await this.phrRepository.findContactById(id, ctx);
+    if (!existing || existing.patientId !== patientId) {
+      throw new NotFoundException(`Emergency contact with ID '${id}' not found`);
+    }
+
+    const updateData: any = {};
+    if (dto.name !== undefined) updateData.name = dto.name.trim();
+    if (dto.relationship !== undefined) updateData.relationship = dto.relationship.trim();
+    if (dto.phone !== undefined) updateData.phone = dto.phone.trim();
+    if (dto.isEmergency !== undefined) updateData.isEmergency = dto.isEmergency;
+
+    return this.phrRepository.updateContact(id, updateData, ctx);
+  }
+
+  async deleteContact(user: AuthenticatedUser, id: string) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const existing = await this.phrRepository.findContactById(id, ctx);
+    if (!existing || existing.patientId !== patientId) {
+      throw new NotFoundException(`Emergency contact with ID '${id}' not found`);
+    }
+    await this.phrRepository.deleteContact(id, patientId, ctx);
+    return { id, deleted: true };
   }
 }

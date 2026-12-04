@@ -22,6 +22,8 @@ import { AdminModule } from './modules/admin/admin.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { MailModule } from './modules/mail/mail.module';
+import { SharedModule } from './modules/shared/shared.module';
+import { PractitionersModule } from './modules/practitioners/practitioners.module';
 
 @Module({
   imports: [
@@ -113,6 +115,8 @@ import { MailModule } from './modules/mail/mail.module';
     OrganizationsModule,
     IdentityModule,
     MailModule,
+    SharedModule,
+    PractitionersModule,
   ],
   providers: [
     {

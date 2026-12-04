@@ -1221,6 +1221,35 @@ model FhirResource {
   @@map("fhir_resources")
 }
 
+enum FhirSyncStatus {
+  pending
+  processing
+  synced
+  failed
+}
+
+model FhirSyncOutbox {
+  id             String         @id @default(uuid()) @map("id") @db.Uuid
+  patientId      String         @map("patient_id") @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  resourceType   String         @map("resource_type")
+  resourceId     String         @map("resource_id") @db.Uuid
+  action         String         @default("upsert") @map("action")
+  status         FhirSyncStatus @default(pending) @map("status")
+  attempts       Int            @default(0) @map("attempts")
+  maxAttempts    Int            @default(5) @map("max_attempts")
+  nextAttemptAt  DateTime       @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastError      String?        @map("last_error")
+  syncedAt       DateTime?      @map("synced_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, nextAttemptAt])
+  @@index([patientId])
+  @@index([resourceType, resourceId])
+  @@map("fhir_sync_outbox")
+}
+
 model IdempotencyKey {
   id           String    @id @default(uuid()) @map("id") @db.Uuid
   actorType    ActorType @map("actor_type")
