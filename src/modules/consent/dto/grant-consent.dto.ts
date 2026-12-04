@@ -8,7 +8,7 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
-import { ConsentGranteeType, ConsentDataType, ConsentPurpose } from '@prisma/client';
+import { ConsentGranteeType, ConsentDataType, ConsentPurpose, ConsentAccessType } from '@prisma/client';
 
 export class GrantConsentDto {
   @ApiProperty({
@@ -51,6 +51,18 @@ export class GrantConsentDto {
   })
   @IsNotEmpty()
   purpose: ConsentPurpose;
+
+  @ApiPropertyOptional({
+    enum: ConsentAccessType,
+    description: 'Access permission type: read (default) or write (submit records to PHR)',
+    default: ConsentAccessType.read,
+    example: ConsentAccessType.read,
+  })
+  @IsOptional()
+  @IsEnum(ConsentAccessType, {
+    message: 'accessType must be either "read" or "write"',
+  })
+  accessType?: ConsentAccessType;
 
   @ApiPropertyOptional({
     description: 'ISO-8601 start timestamp for consent validity. Defaults to current timestamp.',

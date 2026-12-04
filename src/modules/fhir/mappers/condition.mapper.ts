@@ -6,6 +6,7 @@ export interface InternalConditionInput {
   patientId: string;
   organizationId: string;
   encounterId?: string | null;
+  codeSystem?: string | null;
   code: string;
   codeDisplay?: string | null;
   clinicalStatus: ConditionClinicalStatus | string;
@@ -60,7 +61,7 @@ export class ConditionMapper {
       code: {
         coding: [
           {
-            system: ConditionMapper.ICD10_SYSTEM,
+            ...(cond.codeSystem ? { system: cond.codeSystem } : {}),
             code: cond.code,
             display: cond.codeDisplay || cond.code,
           },

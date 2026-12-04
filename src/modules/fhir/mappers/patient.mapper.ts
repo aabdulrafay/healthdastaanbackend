@@ -1,5 +1,10 @@
 import { Gender, IdentifierType } from '@prisma/client';
-import { FhirPatient, FhirIdentifier, FhirContactPoint } from '../types/fhir-r4.types';
+import {
+  FhirPatient,
+  FhirIdentifier,
+  FhirContactPoint,
+  FhirPatientContact,
+} from '../types/fhir-r4.types';
 
 export interface InternalPatientInput {
   id: string;
@@ -18,13 +23,25 @@ export interface InternalPatientInput {
     value?: string | null;
     valueHmac?: string | null;
     lookupHash?: string | null;
+    organizationId?: string | null;
+  }> | null;
+  contacts?: Array<{
+    name: string;
+    relationship: string;
+    phone: string;
+    isEmergency?: boolean;
   }> | null;
   createdByOrganizationId?: string | null;
 }
 
 export class PatientMapper {
-  static readonly CNIC_SYSTEM = 'http://healthdastaan.gov.pk/identifiers/cnic';
-  static readonly MRN_SYSTEM = 'http://healthdastaan.gov.pk/identifiers/mrn';
+  static readonly CNIC_SYSTEM = 'https://healthdastaan.com/fhir/sid/pk-cnic';
+  static readonly PASSPORT_SYSTEM = 'https://healthdastaan.com/fhir/sid/passport';
+  static readonly PHONE_SYSTEM = 'https://healthdastaan.com/fhir/sid/phone';
+  static readonly MRN_SYSTEM = 'https://healthdastaan.com/fhir/sid/mrn';
+  static mrnSystemForOrg(organizationId: string): string {
+    return `https://healthdastaan.com/fhir/sid/org/${organizationId}/mrn`;
+  }
 
   static toFhir(patient: InternalPatientInput): FhirPatient {
     const identifiers: FhirIdentifier[] = [];
@@ -64,8 +81,12 @@ export class PatientMapper {
         } else if (id.idType === IdentifierType.hospital_mrn || id.idType === 'hospital_mrn') {
           identifiers.push({
             use: 'usual',
-            system: id.system || PatientMapper.MRN_SYSTEM,
-            value: id.valueHmac || undefined,
+            system:
+              id.system ||
+              (id.organizationId
+                ? PatientMapper.mrnSystemForOrg(id.organizationId)
+                : PatientMapper.MRN_SYSTEM),
+            value: id.value || id.valueHmac || undefined,
             type: {
               coding: [
                 {
@@ -75,6 +96,27 @@ export class PatientMapper {
                 },
               ],
             },
+          });
+        } else if (id.idType === IdentifierType.passport || id.idType === 'passport') {
+          identifiers.push({
+            use: 'official',
+            system: id.system || PatientMapper.PASSPORT_SYSTEM,
+            value: id.value || undefined,
+            type: {
+              coding: [
+                {
+                  system: 'http://terminology.hl7.org/CodeSystem/v2-0203',
+                  code: 'PPN',
+                  display: 'Passport Number',
+                },
+              ],
+            },
+          });
+        } else if (id.idType === IdentifierType.phone || id.idType === 'phone') {
+          identifiers.push({
+            use: 'secondary',
+            system: id.system || PatientMapper.PHONE_SYSTEM,
+            value: id.value || undefined,
           });
         }
       }
@@ -120,6 +162,28 @@ export class PatientMapper {
 
     if (telecom.length > 0) {
       fhirResource.telecom = telecom;
+    }
+
+    if (patient.contacts && patient.contacts.length > 0) {
+      const contacts: FhirPatientContact[] = patient.contacts.map((c) => ({
+        relationship: [
+          {
+            coding: c.isEmergency !== false
+              ? [
+                  {
+                    system: 'http://terminology.hl7.org/CodeSystem/v2-0131',
+                    code: 'C',
+                    display: 'Emergency Contact',
+                  },
+                ]
+              : undefined,
+            text: c.relationship,
+          },
+        ],
+        name: { text: c.name },
+        telecom: c.phone ? [{ system: 'phone', value: c.phone, use: 'mobile' }] : undefined,
+      }));
+      fhirResource.contact = contacts;
     }
 
     if (patient.createdByOrganizationId) {

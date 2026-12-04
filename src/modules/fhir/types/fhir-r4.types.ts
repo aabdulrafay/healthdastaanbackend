@@ -107,6 +107,12 @@ export interface FhirResourceBase {
 // ----------------------------------------------------------------------------
 // 1. Patient Resource (FHIR R4)
 // ----------------------------------------------------------------------------
+export interface FhirPatientContact {
+  relationship?: FhirCodeableConcept[];
+  name?: FhirHumanName;
+  telecom?: FhirContactPoint[];
+}
+
 export interface FhirPatient extends FhirResourceBase {
   resourceType: 'Patient';
   identifier?: FhirIdentifier[];
@@ -118,6 +124,7 @@ export interface FhirPatient extends FhirResourceBase {
   deceasedBoolean?: boolean;
   deceasedDateTime?: string;
   address?: FhirAddress[];
+  contact?: FhirPatientContact[];
   managingOrganization?: FhirReference;
 }
 

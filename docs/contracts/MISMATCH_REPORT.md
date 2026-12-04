@@ -1,12 +1,18 @@
-# HealthDastaan Full-Stack Mismatch Report (P2 Updated)
+# HealthDastaan Full-Stack Mismatch Report (P3 Updated)
 
-- **Audit Date:** 2026-12-03 | **P2 Backend Stabilization Update:** 2026-12-04 (`fix/p2-auth-rbac`)
-- **Repositories & Commits:** `healthdastaanbackend@fix/p2-auth-rbac` (branched from `d7a4871`) | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
+- **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`) | **P3 DB Hardening Update:** 2026-12-04 (`fix/p3-db-hardening`)
+- **Repositories & Commits:** `healthdastaanbackend@fix/p3-db-hardening` | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
 
 > **CRITICAL SECURITY & ACCEPTANCE BLOCKER (`UC-M1-19`, `FR-097`, `UC-02` Step 5):**
 > Administrator login (`POST /v1/auth/login`) **still does NOT enforce Multi-Factor Authentication (MFA)**. `users.mfa_enabled` and `users.mfa_secret_encrypted` remain unused across `AuthService` and `AdminService`. Confirmed missing on `fix/p2-auth-rbac` and intentionally NOT faked — **blocks admin production acceptance until `FR-097` MFA enrollment & verification endpoints and Admin UI challenge are implemented.**
 
-> **P2 Backend Stabilization Summary (`fix/p2-auth-rbac`):** Resolved OTP-first registration (`pending_registrations` migration + atomic MPI verification), `POST /v1/auth/resend-otp`, CNIC login, `POST /v1/auth/switch-role`, authorized `POST /v1/auth/roles/practitioner`, `PRACTITIONER_NOT_APPROVED` (403, no tokens), `RolesGuard` validation + PHR `@Roles('patient')` + patient 403 block on `medication-requests`/`encounters`, `ConsentController` `@Roles('practitioner', 'org_staff')` cleanup, `GET /v1/admin/practitioners` `?status=`/credential proxy + atomic `POST .../approve|reject` + audit write, session family invalidation on logout/replay, and full removal of `practitioners.verified` in code. P3+ schema/client items (consent `accessType`, fail-open RLS `ELSE true`, `/shared/patients`, ICE contacts, Web/Admin BFF cookies, Admin MFA) remain open per roadmap.
+> **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
+> - Replaced fail-open `ELSE true` / `WITH CHECK (true)` RLS policies on `consents` and `audit_log` with fail-closed policies + `app_is_admin()` and `app_is_system()`; enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.
+> - Backfilled canonical `https://healthdastaan.com/fhir/sid/*` identifier `system` URIs, replaced legacy `(id_type, value)` index with `lookup_hash`-based verified CNIC unique index (`patient_identifiers_verified_national_hash_uidx`), verified passport unique index, and per-org MRN unique index.
+> - Added `ConsentAccessType` (`read`/`write`) & `consents.access_type` (`DEFAULT 'read'`) with independent active-unique indexing; added `patient_contacts` (UC-12), `code_system` on 7 clinical tables + `observations.unit_code`, `conditions.verification_status` default `'unconfirmed'`, `AllergyCategory`/`AllergyType`/`AllergyCriticality`/`AllergyVerificationStatus` on `allergy_intolerances`, `medication_dose_logs`, and `(registration_authority, registration_number)` + normalized PMDC uniqueness on `practitioners` (and dropped `practitioners.verified`).
+> - **Reported Missing Flow (Out of P3 Scope):** No organization-facing API endpoint exists for organizations to enter/intake patient identifiers and route collisions into the MPI matching/linking workflow (confirming this remains unbuilt; only patient self-service `POST /v1/phr/me/identifiers` exists and rejects duplicate active CNICs with `409 Conflict`).
+
+> **P2 Backend Stabilization Summary (`fix/p2-auth-rbac`):** Resolved OTP-first registration (`pending_registrations` migration + atomic MPI verification), `POST /v1/auth/resend-otp`, CNIC login, `POST /v1/auth/switch-role`, authorized `POST /v1/auth/roles/practitioner`, `PRACTITIONER_NOT_APPROVED` (403, no tokens), `RolesGuard` validation + PHR `@Roles('patient')` + patient 403 block on `medication-requests`/`encounters`, `ConsentController` `@Roles('practitioner', 'org_staff')` cleanup, `GET /v1/admin/practitioners` `?status=`/credential proxy + atomic `POST .../approve|reject` + audit write, session family invalidation on logout/replay, and full removal of `practitioners.verified` in code.
 
 ---
 

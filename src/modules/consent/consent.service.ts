@@ -17,6 +17,7 @@ import {
   ConsentGranteeType,
   ConsentDataType,
   ConsentPurpose,
+  ConsentAccessType,
   ActorType,
   AuditOutcome,
   OrganizationStatus,
@@ -123,6 +124,8 @@ export class ConsentService {
       granteeName = organization.name;
     }
 
+    const accessType = dto.accessType ?? ConsentAccessType.read;
+
     // Duplicate active consent prevention (Finding S-06)
     const existingActiveConsent = await this.consentRepository.findActiveConsentMatch({
       patientId,
@@ -130,7 +133,9 @@ export class ConsentService {
       granteeId: dto.granteeId,
       dataType: dto.dataType,
       purpose: dto.purpose,
+      accessType,
       now,
+      ctx,
     });
     if (existingActiveConsent) {
       throw new ConflictException(
@@ -146,6 +151,7 @@ export class ConsentService {
         granteeId: dto.granteeId,
         dataType: dto.dataType,
         purpose: dto.purpose,
+        accessType,
         status: ConsentStatus.active,
         periodStart: periodStartDate,
         periodEnd: periodEndDate,
@@ -169,6 +175,7 @@ export class ConsentService {
           granteeId: dto.granteeId,
           dataType: dto.dataType,
           purpose: dto.purpose,
+          accessType,
           periodStart: consent.periodStart,
           periodEnd: consent.periodEnd,
           notes: dto.notes || null,
@@ -466,15 +473,18 @@ export class ConsentService {
     granteeId: string;
     dataType: ConsentDataType;
     purpose: ConsentPurpose;
+    accessType?: ConsentAccessType;
     actorUserId?: string;
     audit?: boolean;
   }): Promise<boolean> {
+    const accessType = params.accessType ?? ConsentAccessType.read;
     const match = await this.consentRepository.findActiveConsentMatch({
       patientId: params.patientId,
       granteeType: params.granteeType,
       granteeId: params.granteeId,
       dataType: params.dataType,
       purpose: params.purpose,
+      accessType,
     });
 
     const isGranted = !!match;
@@ -494,6 +504,7 @@ export class ConsentService {
           granteeId: params.granteeId,
           requestedDataType: params.dataType,
           purpose: params.purpose,
+          accessType,
           matchedConsentId: match?.id || null,
         },
       });
@@ -511,12 +522,14 @@ export class ConsentService {
     granteeId: string,
     dataType?: ConsentDataType,
     purpose?: ConsentPurpose,
+    accessType?: ConsentAccessType,
   ): Promise<string[]> {
     return this.consentRepository.findAuthorizedPatientIds({
       granteeType,
       granteeId,
       dataType,
       purpose,
+      accessType: accessType ?? ConsentAccessType.read,
     });
   }
 

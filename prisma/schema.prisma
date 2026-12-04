@@ -221,6 +221,37 @@ enum AllergySeverity {
   severe
 }
 
+enum AllergyCategory {
+  food
+  medication
+  environment
+  biologic
+}
+
+enum AllergyType {
+  allergy
+  intolerance
+}
+
+enum AllergyCriticality {
+  low
+  high
+  unable_to_assess
+}
+
+enum AllergyVerificationStatus {
+  unconfirmed
+  confirmed
+  refuted
+  entered_in_error
+}
+
+enum MedicationDoseStatus {
+  taken
+  missed
+  skipped
+}
+
 enum DocumentType {
   lab_report
   prescription
@@ -265,6 +296,11 @@ enum ConsentStatus {
   active
   withdrawn
   expired
+}
+
+enum ConsentAccessType {
+  read
+  write
 }
 
 enum AuditOutcome {
@@ -534,6 +570,7 @@ model Patient {
   createdByOrganization Organization? @relation("PatientCreatedByOrg", fields: [createdByOrganizationId], references: [id], onDelete: Restrict)
 
   identifiers                PatientIdentifier[]
+  contacts                   PatientContact[]
   mergeHistoriesAsPrimary    PatientMergeHistory[] @relation("MergePrimaryPatient")
   mergeHistoriesAsOther      PatientMergeHistory[] @relation("MergeOtherPatient")
   identityReviewsAsPrimary   IdentityReviewTask[]  @relation("ReviewPrimaryPatient")
@@ -544,6 +581,7 @@ model Patient {
   conditions             Condition[]
   medicationRequests     MedicationRequest[]
   medicationStatements   MedicationStatement[]
+  medicationDoseLogs     MedicationDoseLog[]
   allergyIntolerances    AllergyIntolerance[]
   documentReferences     DocumentReference[]
   consents               Consent[]
@@ -586,11 +624,26 @@ model PatientIdentifier {
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@unique([patientId, idType, system, value])
-  @@index([idType, value])
   @@index([lookupHash])
   @@index([patientId])
   @@index([organizationId])
   @@map("patient_identifiers")
+}
+
+model PatientContact {
+  id           String   @id @default(uuid()) @map("id") @db.Uuid
+  patientId    String   @map("patient_id") @db.Uuid
+  name         String   @map("name")
+  relationship String   @map("relationship")
+  phone        String   @map("phone")
+  isEmergency  Boolean  @default(true) @map("is_emergency")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@map("patient_contacts")
 }
 
 model PatientMergeHistory {
@@ -674,6 +727,7 @@ model Organization {
   conditions             Condition[]
   medicationRequests     MedicationRequest[]
   medicationStatements   MedicationStatement[]
+  medicationDoseLogs     MedicationDoseLog[]
   allergyIntolerances    AllergyIntolerance[]
   documentReferences     DocumentReference[]
   auditLogs              AuditLog[]
@@ -750,7 +804,6 @@ model Practitioner {
   qualification         String?              @map("qualification")
   bio                   String?              @map("bio")
   registrationCountry   String?              @default("PK") @map("registration_country") @db.VarChar(2)
-  verified              Boolean              @default(false) @map("verified")
   verificationStatus    ApprovalStatus       @default(pending) @map("verification_status")
   verifiedByUserId      String?              @map("verified_by_user_id") @db.Uuid
   verifiedAt            DateTime?            @map("verified_at") @db.Timestamptz(6)
@@ -763,6 +816,7 @@ model Practitioner {
   credentials    PractitionerCredential[]
   roles          PractitionerRole[]
 
+  @@unique([registrationAuthority, registrationNumber])
   @@index([registrationNumber])
   @@index([verifiedByUserId])
   @@map("practitioners")
@@ -872,11 +926,13 @@ model Observation {
   encounterId      String?           @map("encounter_id") @db.Uuid
   status           ObservationStatus @default(final) @map("status")
   category         String            @map("category")
+  codeSystem       String?           @map("code_system")
   code             String            @map("code")
   codeDisplay      String?           @map("code_display")
   valueNumeric     Decimal?          @map("value_numeric") @db.Decimal(14, 4)
   valueString      String?           @map("value_string")
   unit             String?           @map("unit")
+  unitCode         String?           @map("unit_code")
   components       Json?             @map("components") @db.JsonB
   referenceLow     Decimal?          @map("reference_low") @db.Decimal(14, 4)
   referenceHigh    Decimal?          @map("reference_high") @db.Decimal(14, 4)
@@ -908,10 +964,11 @@ model Condition {
   fhirId             String?                     @map("fhir_id")
   sourceSystem       String?                     @map("source_system")
   encounterId        String?                     @map("encounter_id") @db.Uuid
+  codeSystem         String?                     @map("code_system")
   code               String                      @map("code")
   codeDisplay        String?                     @map("code_display")
   clinicalStatus     ConditionClinicalStatus     @map("clinical_status")
-  verificationStatus ConditionVerificationStatus @default(confirmed) @map("verification_status")
+  verificationStatus ConditionVerificationStatus @default(unconfirmed) @map("verification_status")
   onsetDate          DateTime?                   @map("onset_date") @db.Date
   abatementDate      DateTime?                   @map("abatement_date") @db.Date
   recordedByUserId   String?                     @map("recorded_by_user_id") @db.Uuid
@@ -941,6 +998,7 @@ model MedicationRequest {
   encounterId     String?                 @map("encounter_id") @db.Uuid
   requesterRoleId String?                 @map("requester_role_id") @db.Uuid
   requesterName   String?                 @map("requester_name")
+  codeSystem      String?                 @map("code_system")
   code            String                  @map("code")
   codeDisplay     String                  @map("code_display")
   dosageText      String?                 @map("dosage_text")
@@ -969,6 +1027,7 @@ model MedicationStatement {
   patientId         String                    @map("patient_id") @db.Uuid
   fhirId            String?                   @map("fhir_id")
   sourceSystem      String?                   @map("source_system")
+  codeSystem        String?                   @map("code_system")
   code              String                    @map("code")
   codeDisplay       String                    @map("code_display")
   dosageText        String?                   @map("dosage_text")
@@ -980,8 +1039,9 @@ model MedicationStatement {
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient      Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doseLogs     MedicationDoseLog[]
 
   @@index([patientId, effectiveStart(sort: Desc)])
   @@index([organizationId])
@@ -989,17 +1049,41 @@ model MedicationStatement {
   @@map("medication_statements")
 }
 
+model MedicationDoseLog {
+  id                    String               @id @default(uuid()) @map("id") @db.Uuid
+  organizationId        String               @map("organization_id") @db.Uuid
+  patientId             String               @map("patient_id") @db.Uuid
+  medicationStatementId String               @map("medication_statement_id") @db.Uuid
+  scheduledAt           DateTime             @map("scheduled_at") @db.Timestamptz(6)
+  status                MedicationDoseStatus @map("status")
+  recordedAt            DateTime             @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  organization        Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  patient             Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  medicationStatement MedicationStatement @relation(fields: [medicationStatementId], references: [id], onDelete: Restrict)
+
+  @@index([patientId, scheduledAt(sort: Desc)])
+  @@index([medicationStatementId])
+  @@index([organizationId])
+  @@map("medication_dose_logs")
+}
+
 model AllergyIntolerance {
   id               String                @id @default(uuid()) @map("id") @db.Uuid
   organizationId   String                @map("organization_id") @db.Uuid
   patientId        String                @map("patient_id") @db.Uuid
   fhirId           String?               @map("fhir_id")
-  sourceSystem     String?               @map("source_system")
-  substanceCode    String                @map("substance_code")
-  substanceDisplay String                @map("substance_display")
-  reaction         String?               @map("reaction")
-  severity         AllergySeverity?      @map("severity")
-  clinicalStatus   AllergyClinicalStatus @default(active) @map("clinical_status")
+  sourceSystem       String?                    @map("source_system")
+  codeSystem         String?                    @map("code_system")
+  substanceCode      String                     @map("substance_code")
+  substanceDisplay   String                     @map("substance_display")
+  category           AllergyCategory?           @map("category")
+  type               AllergyType?               @map("type")
+  criticality        AllergyCriticality?        @map("criticality")
+  reaction           String?                    @map("reaction")
+  severity           AllergySeverity?           @map("severity")
+  clinicalStatus     AllergyClinicalStatus      @default(active) @map("clinical_status")
+  verificationStatus AllergyVerificationStatus? @map("verification_status")
   recordedDate     DateTime              @map("recorded_date") @db.Timestamptz(6)
   createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1060,6 +1144,7 @@ model Consent {
   granteeId       String             @map("grantee_id") @db.Uuid
   dataType        ConsentDataType    @map("data_type")
   purpose         ConsentPurpose     @map("purpose")
+  accessType      ConsentAccessType  @default(read) @map("access_type")
   status          ConsentStatus      @default(active) @map("status")
   periodStart     DateTime           @default(now()) @map("period_start") @db.Timestamptz(6)
   periodEnd       DateTime           @map("period_end") @db.Timestamptz(6)
@@ -1076,7 +1161,7 @@ model Consent {
   @@index([patientId, granteeType, granteeId, status])
   @@index([status, periodEnd])
   @@index([patientId])
-  @@index([patientId, granteeType, granteeId, status, dataType, purpose, periodStart, periodEnd], name: "idx_consents_check_perf")
+  @@index([patientId, granteeType, granteeId, status, dataType, purpose, accessType, periodStart, periodEnd], name: "idx_consents_check_perf")
   @@map("consents")
 }
 
@@ -1428,6 +1513,7 @@ model Immunization {
   fhirId         String?            @map("fhir_id")
   sourceSystem   String?            @map("source_system")
   encounterId    String?            @map("encounter_id") @db.Uuid
+  codeSystem     String?            @map("code_system")
   vaccineCode    String             @map("vaccine_code")
   vaccineDisplay String             @map("vaccine_display")
   status         ImmunizationStatus @map("status")
@@ -1455,6 +1541,7 @@ model Procedure {
   fhirId         String?         @map("fhir_id")
   sourceSystem   String?         @map("source_system")
   encounterId    String?         @map("encounter_id") @db.Uuid
+  codeSystem     String?         @map("code_system")
   code           String          @map("code")
   codeDisplay    String          @map("code_display")
   status         ProcedureStatus @map("status")

@@ -243,7 +243,7 @@ export class AdminService {
 
   private sanitizePractitionerRecord(practitioner: any) {
     if (!practitioner) return practitioner;
-    const { verified: _legacyVerified, credentials, ...rest } = practitioner;
+    const { credentials, ...rest } = practitioner;
     return {
       ...rest,
       credentials: Array.isArray(credentials)

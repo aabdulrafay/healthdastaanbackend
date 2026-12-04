@@ -389,7 +389,9 @@ export class AdminRepository {
           ? 'PRACTITIONER_REJECTED'
           : 'PRACTITIONER_VERIFICATION_RESET';
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.prisma.withContext(
+      { userId: params.adminUserId, isAdmin: true },
+      async (tx) => {
       const updateResult = await tx.practitioner.updateMany({
         where: {
           id: practitionerId,

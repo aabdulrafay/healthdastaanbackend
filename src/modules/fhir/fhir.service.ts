@@ -33,6 +33,30 @@ export class FhirService {
   /**
    * Builds an isolated DbContext for RLS multi-tenant execution.
    */
+  private async resolveDbContext(
+    user: AuthenticatedUser,
+    targetPatientId?: string,
+  ): Promise<DbContext> {
+    let resolvedPatientId = user.patientId || undefined;
+    if (!resolvedPatientId && user.roles?.includes('patient')) {
+      const ownPatient = await this.phrRepository.findPatientByUserId(user.id);
+      if (ownPatient) {
+        resolvedPatientId = ownPatient.id;
+      }
+    }
+
+    const ctx: DbContext = {
+      userId: user.id,
+      patientId: resolvedPatientId,
+      practitionerId: user.practitionerId || undefined,
+      organizationId: user.organizationIds?.[0] || undefined,
+    };
+    if (targetPatientId) {
+      ctx.authorizedPatientIds = [targetPatientId];
+    }
+    return ctx;
+  }
+
   private createDbContext(user: AuthenticatedUser, targetPatientId?: string): DbContext {
     const ctx: DbContext = {
       userId: user.id,
@@ -205,7 +229,7 @@ export class FhirService {
     }
 
     if (normType === 'encounter') {
-      const ctx = this.createDbContext(callingUser);
+      const ctx = await this.resolveDbContext(callingUser);
       const encounter = await this.phrRepository.findEncounterById(id, ctx);
       if (!encounter) throw new NotFoundException(`Encounter with ID ${id} not found`);
       await this.verifyClinicalAccess(callingUser, encounter.patientId, ConsentDataType.encounters);
@@ -213,7 +237,7 @@ export class FhirService {
     }
 
     if (normType === 'observation') {
-      const ctx = this.createDbContext(callingUser);
+      const ctx = await this.resolveDbContext(callingUser);
       const observation = await this.phrRepository.findObservationById(id, ctx);
       if (!observation || !observation.isActive)
         throw new NotFoundException(`Observation with ID ${id} not found`);
@@ -222,7 +246,7 @@ export class FhirService {
     }
 
     if (normType === 'condition') {
-      const ctx = this.createDbContext(callingUser);
+      const ctx = await this.resolveDbContext(callingUser);
       const condition = await this.phrRepository.findConditionById(id, ctx);
       if (!condition) throw new NotFoundException(`Condition with ID ${id} not found`);
       await this.verifyClinicalAccess(callingUser, condition.patientId, ConsentDataType.conditions);
@@ -230,7 +254,7 @@ export class FhirService {
     }
 
     if (normType === 'documentreference') {
-      const ctx = this.createDbContext(callingUser);
+      const ctx = await this.resolveDbContext(callingUser);
       const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
       if (!doc) throw new NotFoundException(`DocumentReference with ID ${id} not found`);
       await this.verifyClinicalAccess(callingUser, doc.patientId, ConsentDataType.documents);

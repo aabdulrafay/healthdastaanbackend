@@ -21,21 +21,26 @@ export class PhrRepository {
   // ============================================================================
 
   async findPatientByUserId(userId: string) {
-    return this.prisma.patient.findUnique({
-      where: { userId },
-      include: {
-        identifiers: {
-          orderBy: { createdAt: 'desc' },
-        },
-        createdByOrganization: {
-          select: {
-            id: true,
-            name: true,
-            typeCode: true,
+    return this.prisma.withContext({ userId }, (tx) =>
+      tx.patient.findUnique({
+        where: { userId },
+        include: {
+          identifiers: {
+            orderBy: { createdAt: 'desc' },
+          },
+          contacts: {
+            orderBy: { createdAt: 'asc' },
+          },
+          createdByOrganization: {
+            select: {
+              id: true,
+              name: true,
+              typeCode: true,
+            },
           },
         },
-      },
-    });
+      }),
+    );
   }
 
   async findPatientById(id: string, ctx?: DbContext) {
@@ -45,6 +50,9 @@ export class PhrRepository {
         include: {
           identifiers: {
             orderBy: { createdAt: 'desc' },
+          },
+          contacts: {
+            orderBy: { createdAt: 'asc' },
           },
           createdByOrganization: {
             select: {
@@ -98,27 +106,31 @@ export class PhrRepository {
     return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : op(this.prisma);
   }
 
-  async findPatientIdentifiers(patientId: string) {
-    return this.prisma.patientIdentifier.findMany({
-      where: { patientId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        organization: {
-          select: {
-            id: true,
-            name: true,
+  async findPatientIdentifiers(patientId: string, ctx?: DbContext) {
+    return this.prisma.withContext(ctx ?? { patientId }, (tx) =>
+      tx.patientIdentifier.findMany({
+        where: { patientId },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          organization: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
         },
-      },
-    });
+      }),
+    );
   }
 
   async findPatientIdentifierByLookupHash(lookupHash: string) {
-    return this.prisma.patientIdentifier.findFirst({
-      where: {
-        OR: [{ lookupHash }, { value: lookupHash }],
-      },
-    });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.patientIdentifier.findFirst({
+        where: {
+          OR: [{ lookupHash }, { value: lookupHash }],
+        },
+      }),
+    );
   }
 
   // ============================================================================
