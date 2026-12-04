@@ -9,4 +9,6 @@ export interface DbContext {
   practitionerId?: string;
   authorizedPatientIds?: string[];
   identityCorrection?: boolean;
+  isAdmin?: boolean;
+  systemContext?: boolean;
 }

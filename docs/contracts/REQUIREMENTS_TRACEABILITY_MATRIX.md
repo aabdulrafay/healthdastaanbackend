@@ -1,9 +1,9 @@
-# HealthDastaan Requirements Traceability Matrix (RTM — P2 Auth & RBAC Stabilization Update)
+# HealthDastaan Requirements Traceability Matrix (RTM — P3 DB Hardening Update)
 
-- **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`, backend only)
-- **Commits:** `healthdastaanbackend@fix/p2-auth-rbac` (from `d7a4871`) | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
+- **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`) | **P3 DB Hardening Update:** 2026-12-04 (`fix/p3-db-hardening`, backend only)
+- **Commits:** `healthdastaanbackend@fix/p3-db-hardening` | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
 - **Contracts Baseline:** `UNIFIED_SRS_v6.md` (`FR-001`..`178`, `NFR-01`..`30`), `M1-M10_TEAM_REVIEW.md` (`146` UCs, `918` grouped scenarios, `U01`..`U14`), `USE_CASES.md` (`UC-01`..`UC-12`).
-- **Evidence Rule:** Implementation status reflects full-stack code inspection. Test status (`PASS` / `FAIL` / `BLOCKED` / `NOT RUN` / `NOT APPLICABLE`) reflects **actual isolated execution only**. On `fix/p2-auth-rbac` (2026-12-04, `EMAIL_API_KEY=''`), backend isolated tests passed (`27/27` unit suites = `251/251` tests; `7/7` E2E suites covering `app`, `auth`, `admin`, `consent`, `phr`, `approval-bypass`, `uc01-uc05` = `111/111` tests). Four non-P2 E2E suites (`identity`, `organizations`, `fhir`, `database-rls`) were not included in that run.
+- **Evidence Rule:** Implementation status reflects full-stack code inspection. Test status (`PASS` / `FAIL` / `BLOCKED` / `NOT RUN` / `NOT APPLICABLE`) reflects **actual isolated execution only**. On `fix/p3-db-hardening` (2026-12-04, `EMAIL_API_KEY=''`, `RUN_DB_TESTS='true'`), backend isolated tests passed across `27/27` unit suites (`251/251` tests) and E2E suites `database-rls`, `consent`, `phr`, `fhir`, `identity`, `admin`, `auth`, `approval-bypass` (plus `uc01-uc05` re-run).
 - **CRITICAL SECURITY & ACCEPTANCE BLOCKER (`UC-M1-19` / `FR-097`):** Admin login still enforces password-only authentication with zero MFA/TOTP verification. Do not ship to production until Admin MFA is designed and implemented.
 
 ---

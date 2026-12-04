@@ -1,15 +1,32 @@
+import 'dotenv/config';
 import {
   PrismaClient,
   OrganizationStatus,
   UserRole,
   UserStatus,
   AdminRole,
+  Gender,
+  IdentifierType,
+  VerifiedStatus,
+  ApprovalStatus,
+  PractitionerCategory,
+  OrgStaffRole,
+  MemberStatus,
+  ConsentGranteeType,
+  ConsentDataType,
+  ConsentPurpose,
+  ConsentStatus,
+  ConsentAccessType,
+  ConditionClinicalStatus,
+  ConditionVerificationStatus,
+  IdentityReviewStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import {
   SYSTEM_ORGANIZATION_ID,
   DEMO_HOSPITAL_X_ORGANIZATION_ID,
 } from '../src/database/constants';
+import { encryptCnic, hashCnicHmac } from '../src/common/utils/cnic-crypto.util';
 
 const prisma = new PrismaClient();
 
@@ -157,6 +174,336 @@ async function main() {
       });
       console.log(`Seeded Feature Flag: ${flag.key}`);
     }
+  }
+
+  // 5. Non-production demo & MPI flow records (idempotent)
+  if (process.env.NODE_ENV !== 'production') {
+    const demoPasswordHash = await bcrypt.hash('DemoPass@2026!', 10);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        "SELECT set_config('app.is_admin', 'true', true), set_config('app.system_context', 'true', true), set_config('app.identity_correction', 'true', true)",
+      );
+
+      // Verification Admin for UC-04
+      const verifAdminUser = await tx.user.upsert({
+        where: { email: 'verification.admin@healthdastaan.com' },
+        update: { role: UserRole.admin, status: UserStatus.active },
+        create: {
+          email: 'verification.admin@healthdastaan.com',
+          passwordHash: demoPasswordHash,
+          role: UserRole.admin,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+        },
+      });
+      await tx.adminProfile.upsert({
+        where: { userId: verifAdminUser.id },
+        update: {
+          isSuperAdmin: false,
+          roles: [AdminRole.verification_admin],
+          department: 'Practitioner & Organization Verification',
+        },
+        create: {
+          userId: verifAdminUser.id,
+          isSuperAdmin: false,
+          roles: [AdminRole.verification_admin],
+          department: 'Practitioner & Organization Verification',
+        },
+      });
+
+      // Demo Patient for UC-01, UC-05, UC-06, UC-09, UC-12
+      const demoPatientUser = await tx.user.upsert({
+        where: { email: 'patient.demo@healthdastaan.com' },
+        update: { role: UserRole.patient, status: UserStatus.active },
+        create: {
+          email: 'patient.demo@healthdastaan.com',
+          phone: '+923001112233',
+          passwordHash: demoPasswordHash,
+          role: UserRole.patient,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+        },
+      });
+
+      let demoPatient = await tx.patient.findUnique({
+        where: { userId: demoPatientUser.id },
+      });
+      if (!demoPatient) {
+        demoPatient = await tx.patient.create({
+          data: {
+            userId: demoPatientUser.id,
+            createdByOrganizationId: SYSTEM_ORGANIZATION_ID,
+            givenName: 'Ali',
+            familyName: 'Raza',
+            dob: new Date('1995-03-15'),
+            gender: Gender.male,
+            bloodType: 'O+',
+          },
+        });
+      }
+
+      const demoCnic = '6110112345671';
+      const cnicKey = process.env.CNIC_ENCRYPTION_KEY;
+      const cnicHmacSecret = process.env.CNIC_HMAC_SECRET;
+      if (cnicKey && cnicHmacSecret) {
+        const lookupHash = hashCnicHmac(demoCnic, cnicHmacSecret);
+        const existingCnic = await tx.patientIdentifier.findFirst({
+          where: { idType: IdentifierType.cnic, lookupHash },
+        });
+        if (!existingCnic) {
+          await tx.patientIdentifier.create({
+            data: {
+              patientId: demoPatient.id,
+              idType: IdentifierType.cnic,
+              system: 'https://healthdastaan.com/fhir/sid/pk-cnic',
+              value: encryptCnic(demoCnic, cnicKey),
+              lookupHash,
+              verifiedStatus: VerifiedStatus.verified,
+            },
+          });
+        }
+      }
+
+      const existingPhone = await tx.patientIdentifier.findFirst({
+        where: { patientId: demoPatient.id, idType: IdentifierType.phone },
+      });
+      if (!existingPhone) {
+        await tx.patientIdentifier.create({
+          data: {
+            patientId: demoPatient.id,
+            idType: IdentifierType.phone,
+            system: 'https://healthdastaan.com/fhir/sid/phone',
+            value: '+923001112233',
+            verifiedStatus: VerifiedStatus.verified,
+          },
+        });
+      }
+
+      // Emergency Contact (UC-12)
+      const existingContact = await tx.patientContact.findFirst({
+        where: { patientId: demoPatient.id, isEmergency: true },
+      });
+      if (!existingContact) {
+        await tx.patientContact.create({
+          data: {
+            patientId: demoPatient.id,
+            name: 'Fatima Raza',
+            relationship: 'spouse',
+            phone: '+923009998877',
+            isEmergency: true,
+          },
+        });
+      }
+
+      // Self-reported Condition & Vital Observation (UC-05, M5)
+      const existingCondition = await tx.condition.findFirst({
+        where: { patientId: demoPatient.id, code: '73211009' },
+      });
+      if (!existingCondition) {
+        await tx.condition.create({
+          data: {
+            patientId: demoPatient.id,
+            organizationId: SYSTEM_ORGANIZATION_ID,
+            code: '73211009',
+            codeSystem: 'http://snomed.info/sct',
+            codeDisplay: 'Diabetes mellitus',
+            clinicalStatus: ConditionClinicalStatus.active,
+            verificationStatus: ConditionVerificationStatus.unconfirmed,
+            onsetDate: new Date('2024-01-10'),
+          },
+        });
+      }
+
+      const existingObs = await tx.observation.findFirst({
+        where: { patientId: demoPatient.id, code: '8867-4' },
+      });
+      if (!existingObs) {
+        await tx.observation.create({
+          data: {
+            patientId: demoPatient.id,
+            organizationId: SYSTEM_ORGANIZATION_ID,
+            category: 'vital-signs',
+            code: '8867-4',
+            codeSystem: 'http://loinc.org',
+            codeDisplay: 'Heart rate',
+            valueNumeric: 74,
+            unit: 'beats/minute',
+            unitCode: '/min',
+            effectiveTime: new Date('2026-01-15T09:00:00Z'),
+          },
+        });
+      }
+
+      // Approved & Pending Practitioners (UC-03, UC-04)
+      const approvedDocUser = await tx.user.upsert({
+        where: { email: 'dr.approved@healthdastaan.com' },
+        update: { role: UserRole.practitioner, status: UserStatus.active },
+        create: {
+          email: 'dr.approved@healthdastaan.com',
+          passwordHash: demoPasswordHash,
+          role: UserRole.practitioner,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+        },
+      });
+      await tx.practitioner.upsert({
+        where: { userId: approvedDocUser.id },
+        update: {
+          verificationStatus: ApprovalStatus.approved,
+        },
+        create: {
+          userId: approvedDocUser.id,
+          givenName: 'Sara',
+          familyName: 'Khan',
+          category: PractitionerCategory.psychiatrist,
+          registrationAuthority: 'PMDC',
+          registrationNumber: 'PMDC-DEMO-1001',
+          verificationStatus: ApprovalStatus.approved,
+        },
+      });
+
+      const pendingDocUser = await tx.user.upsert({
+        where: { email: 'dr.pending@healthdastaan.com' },
+        update: { role: UserRole.practitioner, status: UserStatus.active },
+        create: {
+          email: 'dr.pending@healthdastaan.com',
+          passwordHash: demoPasswordHash,
+          role: UserRole.practitioner,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+        },
+      });
+      await tx.practitioner.upsert({
+        where: { userId: pendingDocUser.id },
+        update: {
+          verificationStatus: ApprovalStatus.pending,
+        },
+        create: {
+          userId: pendingDocUser.id,
+          givenName: 'Usman',
+          familyName: 'Tariq',
+          category: PractitionerCategory.clinical_psychologist,
+          registrationAuthority: 'PMDC',
+          registrationNumber: 'PMDC-DEMO-1002',
+          verificationStatus: ApprovalStatus.pending,
+        },
+      });
+
+      // Demo Hospital X Staff
+      const staffUser = await tx.user.upsert({
+        where: { email: 'staff.demo@healthdastaan.com' },
+        update: { role: UserRole.org_staff, status: UserStatus.active },
+        create: {
+          email: 'staff.demo@healthdastaan.com',
+          passwordHash: demoPasswordHash,
+          role: UserRole.org_staff,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+        },
+      });
+      await tx.organizationMember.upsert({
+        where: {
+          userId_organizationId: {
+            userId: staffUser.id,
+            organizationId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
+          },
+        },
+        update: { status: MemberStatus.active },
+        create: {
+          userId: staffUser.id,
+          organizationId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
+          staffRole: OrgStaffRole.staff,
+          status: MemberStatus.active,
+        },
+      });
+
+      // Independent Read & Write Consents (UC-06, UC-09)
+      for (const accessType of [ConsentAccessType.read, ConsentAccessType.write]) {
+        const existingConsent = await tx.consent.findFirst({
+          where: {
+            patientId: demoPatient.id,
+            granteeType: ConsentGranteeType.organization,
+            granteeId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
+            dataType: ConsentDataType.all,
+            purpose: ConsentPurpose.treatment,
+            accessType,
+            status: ConsentStatus.active,
+          },
+        });
+        if (!existingConsent) {
+          await tx.consent.create({
+            data: {
+              patientId: demoPatient.id,
+              granteeType: ConsentGranteeType.organization,
+              granteeId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
+              dataType: ConsentDataType.all,
+              purpose: ConsentPurpose.treatment,
+              accessType,
+              status: ConsentStatus.active,
+              periodEnd: new Date('2027-12-31T23:59:59Z'),
+            },
+          });
+        }
+      }
+
+      // MPI Duplicate Review Candidate Pair
+      const existingMpiTask = await tx.identityReviewTask.findFirst({
+        where: {
+          matchReason: { contains: 'demo_seed_mpi_pair' },
+        },
+      });
+      if (!existingMpiTask) {
+        const candA = await tx.patient.create({
+          data: {
+            createdByOrganizationId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
+            givenName: 'Ayesha',
+            familyName: 'Siddiqui',
+            dob: new Date('1992-05-14'),
+            gender: Gender.female,
+          },
+        });
+        const candB = await tx.patient.create({
+          data: {
+            createdByOrganizationId: SYSTEM_ORGANIZATION_ID,
+            givenName: 'Ayesha M.',
+            familyName: 'Siddiqui',
+            dob: new Date('1992-05-14'),
+            gender: Gender.female,
+          },
+        });
+        await tx.patientIdentifier.createMany({
+          data: [
+            {
+              patientId: candA.id,
+              idType: IdentifierType.phone,
+              system: 'https://healthdastaan.com/fhir/sid/phone',
+              value: '+923215554433',
+              verifiedStatus: VerifiedStatus.unverified,
+            },
+            {
+              patientId: candB.id,
+              idType: IdentifierType.phone,
+              system: 'https://healthdastaan.com/fhir/sid/phone',
+              value: '+923215554433',
+              verifiedStatus: VerifiedStatus.unverified,
+            },
+          ],
+        });
+        await tx.identityReviewTask.create({
+          data: {
+            patientId: candA.id,
+            candidatePatientId: candB.id,
+            organizationId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
+            matchScore: 85,
+            matchReason: 'exact_dob, exact_phone, fuzzy_name, demo_seed_mpi_pair',
+            status: IdentityReviewStatus.open,
+          },
+        });
+      }
+    }, { maxWait: 10000, timeout: 30000 });
+
+    console.log('Seeded non-production demo & MPI flow records.');
   }
 
   console.log('Database seed completed successfully.');

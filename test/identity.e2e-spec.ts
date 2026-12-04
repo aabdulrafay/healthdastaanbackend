@@ -136,30 +136,36 @@ describe('Identity Module — M3 (e2e)', () => {
     // ---- Create two test Patient records with a matching CNIC hash ----
     const sharedCnicHash = `cnic_hash_e2e_${testRunId}`;
 
-    const pA = await prisma.patient.create({
-      data: {
-        givenName: 'TestAlpha',
-        familyName: 'PatientE2E',
-        gender: Gender.male,
-        dob: new Date('1990-03-20'),
-        identifiers: {
-          create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash }],
-        },
-      },
-    });
-    patientAlpha = pA.id;
+    const { pA, pB } = await prisma.withContext(
+      { isAdmin: true, systemContext: true, identityCorrection: true },
+      async (tx) => {
+        const createdA = await tx.patient.create({
+          data: {
+            givenName: 'TestAlpha',
+            familyName: 'PatientE2E',
+            gender: Gender.male,
+            dob: new Date('1990-03-20'),
+            identifiers: {
+              create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash }],
+            },
+          },
+        });
 
-    const pB = await prisma.patient.create({
-      data: {
-        givenName: 'TestBeta',
-        familyName: 'PatientE2E',
-        gender: Gender.male,
-        dob: new Date('1990-03-20'),
-        identifiers: {
-          create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash }],
-        },
+        const createdB = await tx.patient.create({
+          data: {
+            givenName: 'TestBeta',
+            familyName: 'PatientE2E',
+            gender: Gender.male,
+            dob: new Date('1990-03-20'),
+            identifiers: {
+              create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: sharedCnicHash }],
+            },
+          },
+        });
+        return { pA: createdA, pB: createdB };
       },
-    });
+    );
+    patientAlpha = pA.id;
     patientBeta = pB.id;
 
     // ---- Login all users ----
@@ -194,12 +200,17 @@ describe('Identity Module — M3 (e2e)', () => {
           ],
         },
       });
-      await prisma.patientIdentifier.deleteMany({
-        where: { patientId: { in: [patientAlpha, patientBeta] } },
-      });
-      await prisma.patient.deleteMany({
-        where: { id: { in: [patientAlpha, patientBeta] } },
-      });
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          await tx.patientIdentifier.deleteMany({
+            where: { patientId: { in: [patientAlpha, patientBeta] } },
+          });
+          await tx.patient.deleteMany({
+            where: { id: { in: [patientAlpha, patientBeta] } },
+          });
+        },
+      );
       await prisma.refreshToken.deleteMany({ where: { userId: superAdminUserId } });
       await prisma.adminProfile.deleteMany({ where: { userId: superAdminUserId } });
       try {
@@ -448,34 +459,52 @@ describe('Identity Module — M3 (e2e)', () => {
     let mergePatientB: string;
     let mergeHistoryId: string;
 
+    let mergeContactId: string;
+
     beforeAll(async () => {
-      const pA = await prisma.patient.create({
-        data: {
-          givenName: 'MergeAlpha',
-          familyName: 'TestE2E',
-          gender: Gender.female,
-          dob: new Date('1985-07-14'),
-          identifiers: {
-            create: [{ idType: 'phone', system: 'PK-TEL', value: '+923001112233' }],
-          },
+      const { pA, pB, contact } = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          const createdA = await tx.patient.create({
+            data: {
+              givenName: 'MergeAlpha',
+              familyName: 'TestE2E',
+              gender: Gender.female,
+              dob: new Date('1985-07-14'),
+              identifiers: {
+                create: [{ idType: 'phone', system: 'PK-TEL', value: '+923001112233' }],
+              },
+            },
+          });
+          const createdB = await tx.patient.create({
+            data: {
+              givenName: 'MergeBeta',
+              familyName: 'TestE2E',
+              gender: Gender.female,
+              dob: new Date('1985-07-14'),
+              identifiers: {
+                create: [
+                  { idType: 'phone', system: 'PK-TEL', value: '+923001112233' }, // redundant duplicate
+                  { idType: 'passport', system: 'PK-PASS', value: `PASS_${testRunId}` }, // unique moved
+                ],
+              },
+            },
+          });
+          const createdContact = await tx.patientContact.create({
+            data: {
+              patientId: createdB.id,
+              name: 'Merge Emergency Contact',
+              relationship: 'spouse',
+              phone: '+923005551122',
+              isEmergency: true,
+            },
+          });
+          return { pA: createdA, pB: createdB, contact: createdContact };
         },
-      });
-      const pB = await prisma.patient.create({
-        data: {
-          givenName: 'MergeBeta',
-          familyName: 'TestE2E',
-          gender: Gender.female,
-          dob: new Date('1985-07-14'),
-          identifiers: {
-            create: [
-              { idType: 'phone', system: 'PK-TEL', value: '+923001112233' }, // redundant duplicate
-              { idType: 'passport', system: 'PK-PASS', value: `PASS_${testRunId}` }, // unique moved
-            ],
-          },
-        },
-      });
+      );
       mergePatientA = pA.id;
       mergePatientB = pB.id;
+      mergeContactId = contact.id;
     });
 
     afterAll(async () => {
@@ -483,10 +512,20 @@ describe('Identity Module — M3 (e2e)', () => {
         await prisma.identityReviewTask.deleteMany({
           where: { OR: [{ patientId: mergePatientA }, { candidatePatientId: mergePatientA }] },
         });
-        await prisma.patientIdentifier.deleteMany({
-          where: { patientId: { in: [mergePatientA, mergePatientB] } },
-        });
-        await prisma.patient.deleteMany({ where: { id: { in: [mergePatientA, mergePatientB] } } });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          async (tx) => {
+            await tx.patientContact.deleteMany({
+              where: { patientId: { in: [mergePatientA, mergePatientB] } },
+            });
+            await tx.patientIdentifier.deleteMany({
+              where: { patientId: { in: [mergePatientA, mergePatientB] } },
+            });
+            await tx.patient.deleteMany({
+              where: { id: { in: [mergePatientA, mergePatientB] } },
+            });
+          },
+        );
       } catch (err) {
         console.warn('Merge cleanup error:', err);
       }
@@ -536,6 +575,12 @@ describe('Identity Module — M3 (e2e)', () => {
       expect(res.body.data.identifiersMoved).toBe(1); // 1 moved, 1 duplicate safely handled
 
       mergeHistoryId = res.body.data.mergeHistoryId;
+
+      const movedContact = await prisma.withContext(
+        { isAdmin: true, identityCorrection: true },
+        (tx) => tx.patientContact.findUnique({ where: { id: mergeContactId } }),
+      );
+      expect(movedContact?.patientId).toBe(mergePatientA);
     });
 
     it('should have written merge history to patient_merge_history table', async () => {
@@ -550,7 +595,10 @@ describe('Identity Module — M3 (e2e)', () => {
 
     it('should have soft-deprecated the source patient (givenName marked as MERGED)', async () => {
       if (!mergePatientB) return;
-      const sourcePatient = await prisma.patient.findUnique({ where: { id: mergePatientB } });
+      const sourcePatient = await prisma.withContext(
+        { isAdmin: true, identityCorrection: true },
+        (tx) => tx.patient.findUnique({ where: { id: mergePatientB } }),
+      );
       expect(sourcePatient).toBeDefined();
       expect(sourcePatient!.givenName).toContain('[MERGED_INTO_');
     });
@@ -580,9 +628,16 @@ describe('Identity Module — M3 (e2e)', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data.message).toContain('completed successfully');
 
-      // Verify source patient givenName is restored
-      const sourcePatient = await prisma.patient.findUnique({ where: { id: mergePatientB } });
+      // Verify source patient givenName and emergency contact are restored
+      const { sourcePatient, restoredContact } = await prisma.withContext(
+        { isAdmin: true, identityCorrection: true },
+        async (tx) => ({
+          sourcePatient: await tx.patient.findUnique({ where: { id: mergePatientB } }),
+          restoredContact: await tx.patientContact.findUnique({ where: { id: mergeContactId } }),
+        }),
+      );
       expect(sourcePatient?.givenName).toBe('MergeBeta');
+      expect(restoredContact?.patientId).toBe(mergePatientB);
 
       // Verify undo record exists
       const undoRecord = await prisma.patientMergeHistory.findFirst({
@@ -612,12 +667,17 @@ describe('Identity Module — M3 (e2e)', () => {
     let testObservationId: string;
 
     beforeAll(async () => {
-      const p1 = await prisma.patient.create({
-        data: { givenName: 'OriginPat', familyName: 'MoveTest', gender: Gender.male },
-      });
-      const p2 = await prisma.patient.create({
-        data: { givenName: 'DestPat', familyName: 'MoveTest', gender: Gender.female },
-      });
+      const { p1, p2 } = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => ({
+          p1: await tx.patient.create({
+            data: { givenName: 'OriginPat', familyName: 'MoveTest', gender: Gender.male },
+          }),
+          p2: await tx.patient.create({
+            data: { givenName: 'DestPat', familyName: 'MoveTest', gender: Gender.female },
+          }),
+        }),
+      );
       pOrigin = p1.id;
       pDestination = p2.id;
 
@@ -656,7 +716,10 @@ describe('Identity Module — M3 (e2e)', () => {
         await prisma.patientMergeHistory.deleteMany({
           where: { OR: [{ patientId: pDestination }, { otherPatientId: pOrigin }] },
         });
-        await prisma.patient.deleteMany({ where: { id: { in: [pOrigin, pDestination] } } });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          (tx) => tx.patient.deleteMany({ where: { id: { in: [pOrigin, pDestination] } } }),
+        );
       } catch (err) {
         console.warn('move-record cleanup error:', err);
       }
@@ -742,29 +805,37 @@ describe('Identity Module — M3 (e2e)', () => {
       user1Id = u1.id;
       user2Id = u2.id;
 
-      const pat1 = await prisma.patient.create({
-        data: {
-          givenName: 'PatUser1',
-          familyName: 'DualTest',
-          gender: Gender.male,
-          userId: user1Id,
-        },
-      });
-      const pat2 = await prisma.patient.create({
-        data: {
-          givenName: 'PatUser2',
-          familyName: 'DualTest',
-          gender: Gender.male,
-          userId: user2Id,
-        },
-      });
+      const { pat1, pat2 } = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => ({
+          pat1: await tx.patient.create({
+            data: {
+              givenName: 'PatUser1',
+              familyName: 'DualTest',
+              gender: Gender.male,
+              userId: user1Id,
+            },
+          }),
+          pat2: await tx.patient.create({
+            data: {
+              givenName: 'PatUser2',
+              familyName: 'DualTest',
+              gender: Gender.male,
+              userId: user2Id,
+            },
+          }),
+        }),
+      );
       pUser1 = pat1.id;
       pUser2 = pat2.id;
     });
 
     afterAll(async () => {
       try {
-        await prisma.patient.deleteMany({ where: { id: { in: [pUser1, pUser2] } } });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          (tx) => tx.patient.deleteMany({ where: { id: { in: [pUser1, pUser2] } } }),
+        );
         await prisma.refreshToken.deleteMany({ where: { userId: { in: [user1Id, user2Id] } } });
         await prisma.user.deleteMany({ where: { id: { in: [user1Id, user2Id] } } });
       } catch (err) {
@@ -830,15 +901,20 @@ describe('Identity Module — M3 (e2e)', () => {
     let concTaskId: string;
 
     beforeAll(async () => {
-      const p1 = await prisma.patient.create({
-        data: { givenName: 'ConcA', familyName: 'ConcTest', gender: Gender.male },
-      });
-      const p2 = await prisma.patient.create({
-        data: { givenName: 'ConcB', familyName: 'ConcTest', gender: Gender.female },
-      });
-      const p3 = await prisma.patient.create({
-        data: { givenName: 'ConcC', familyName: 'ConcTest', gender: Gender.male },
-      });
+      const { p1, p2, p3 } = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => ({
+          p1: await tx.patient.create({
+            data: { givenName: 'ConcA', familyName: 'ConcTest', gender: Gender.male },
+          }),
+          p2: await tx.patient.create({
+            data: { givenName: 'ConcB', familyName: 'ConcTest', gender: Gender.female },
+          }),
+          p3: await tx.patient.create({
+            data: { givenName: 'ConcC', familyName: 'ConcTest', gender: Gender.male },
+          }),
+        }),
+      );
       pConcA = p1.id;
       pConcB = p2.id;
       pConcC = p3.id;
@@ -863,7 +939,10 @@ describe('Identity Module — M3 (e2e)', () => {
         await prisma.patientMergeHistory.deleteMany({
           where: { OR: [{ patientId: pConcA }, { patientId: pConcC }, { otherPatientId: pConcB }] },
         });
-        await prisma.patient.deleteMany({ where: { id: { in: [pConcA, pConcB, pConcC] } } });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          (tx) => tx.patient.deleteMany({ where: { id: { in: [pConcA, pConcB, pConcC] } } }),
+        );
       } catch (err) {
         console.warn('concurrency cleanup error:', err);
       }
@@ -919,12 +998,17 @@ describe('Identity Module — M3 (e2e)', () => {
     let pDummyB: string;
 
     beforeAll(async () => {
-      const p1 = await prisma.patient.create({
-        data: { givenName: 'TrigA', familyName: 'TrigTest', gender: Gender.female },
-      });
-      const p2 = await prisma.patient.create({
-        data: { givenName: 'TrigB', familyName: 'TrigTest', gender: Gender.male },
-      });
+      const { p1, p2 } = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => ({
+          p1: await tx.patient.create({
+            data: { givenName: 'TrigA', familyName: 'TrigTest', gender: Gender.female },
+          }),
+          p2: await tx.patient.create({
+            data: { givenName: 'TrigB', familyName: 'TrigTest', gender: Gender.male },
+          }),
+        }),
+      );
       pDummyA = p1.id;
       pDummyB = p2.id;
 
@@ -944,7 +1028,10 @@ describe('Identity Module — M3 (e2e)', () => {
 
     afterAll(async () => {
       try {
-        await prisma.patient.deleteMany({ where: { id: { in: [pDummyA, pDummyB] } } });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          (tx) => tx.patient.deleteMany({ where: { id: { in: [pDummyA, pDummyB] } } }),
+        );
       } catch (err) {
         console.warn('trigger test cleanup error:', err);
       }
@@ -976,27 +1063,31 @@ describe('Identity Module — M3 (e2e)', () => {
     const testDoctorId = '00000000-0000-4000-8000-000000000088';
 
     beforeAll(async () => {
-      const p1 = await prisma.patient.create({
-        data: { givenName: 'ConsentPatA', familyName: 'PrivacyTest', gender: Gender.female },
-      });
-      const p2 = await prisma.patient.create({
-        data: { givenName: 'ConsentPatB', familyName: 'PrivacyTest', gender: Gender.female },
-      });
+      const { p1, p2, cons } = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          const created1 = await tx.patient.create({
+            data: { givenName: 'ConsentPatA', familyName: 'PrivacyTest', gender: Gender.female },
+          });
+          const created2 = await tx.patient.create({
+            data: { givenName: 'ConsentPatB', familyName: 'PrivacyTest', gender: Gender.female },
+          });
+          const createdCons = await tx.consent.create({
+            data: {
+              patientId: created1.id,
+              granteeType: 'practitioner',
+              granteeId: testDoctorId,
+              dataType: 'all',
+              purpose: 'treatment',
+              status: 'active',
+              periodEnd: new Date(Date.now() + 86400000 * 30),
+            },
+          });
+          return { p1: created1, p2: created2, cons: createdCons };
+        },
+      );
       pConsentA = p1.id;
       pConsentB = p2.id;
-
-      // Create active consent on Patient A
-      const cons = await prisma.consent.create({
-        data: {
-          patientId: pConsentA,
-          granteeType: 'practitioner',
-          granteeId: testDoctorId,
-          dataType: 'all',
-          purpose: 'treatment',
-          status: 'active',
-          periodEnd: new Date(Date.now() + 86400000 * 30),
-        },
-      });
       createdConsentId = cons.id;
 
       // Create observation on Patient A (with RLS context)
@@ -1031,11 +1122,16 @@ describe('Identity Module — M3 (e2e)', () => {
           },
           (tx) => tx.observation.deleteMany({ where: { id: consentObsId } }),
         );
-        await prisma.consent.deleteMany({ where: { id: createdConsentId } });
         await prisma.patientMergeHistory.deleteMany({
           where: { OR: [{ patientId: pConsentB }, { otherPatientId: pConsentA }] },
         });
-        await prisma.patient.deleteMany({ where: { id: { in: [pConsentA, pConsentB] } } });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          async (tx) => {
+            await tx.consent.deleteMany({ where: { id: createdConsentId } });
+            await tx.patient.deleteMany({ where: { id: { in: [pConsentA, pConsentB] } } });
+          },
+        );
       } catch (err) {
         console.warn('consent test cleanup error:', err);
       }
@@ -1062,7 +1158,9 @@ describe('Identity Module — M3 (e2e)', () => {
       expect(obs?.patientId).toBe(pConsentB);
 
       // Verify consent transferred to patient B
-      const cons = await prisma.consent.findUnique({ where: { id: createdConsentId } });
+      const cons = await prisma.withContext({ isAdmin: true, identityCorrection: true }, (tx) =>
+        tx.consent.findUnique({ where: { id: createdConsentId } }),
+      );
       expect(cons?.patientId).toBe(pConsentB);
     });
 
@@ -1084,7 +1182,9 @@ describe('Identity Module — M3 (e2e)', () => {
       expect(obs?.patientId).toBe(pConsentA);
 
       // Verify consent returned to patient A
-      const cons = await prisma.consent.findUnique({ where: { id: createdConsentId } });
+      const cons = await prisma.withContext({ isAdmin: true, identityCorrection: true }, (tx) =>
+        tx.consent.findUnique({ where: { id: createdConsentId } }),
+      );
       expect(cons?.patientId).toBe(pConsentA);
     });
   });
@@ -1100,29 +1200,36 @@ describe('Identity Module — M3 (e2e)', () => {
     const uniqueCnic = `cnic_mat_${testRunId}`;
 
     beforeAll(async () => {
-      const p1 = await prisma.patient.create({
-        data: {
-          givenName: 'Tariq',
-          familyName: 'Aziz',
-          gender: Gender.male,
-          dob: new Date('1980-05-10'),
-          identifiers: {
-            create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: uniqueCnic }],
-          },
-        },
-      });
-      const p2 = await prisma.patient.create({
-        data: {
-          givenName: 'Tariq',
-          familyName: 'Aziz',
-          gender: Gender.male,
-          dob: new Date('1980-05-10'),
-          // Initially no matching CNIC
-          identifiers: {
-            create: [{ idType: 'passport', system: 'PK-PASS', value: `PASS_DIFF_${testRunId}` }],
-          },
-        },
-      });
+      const { p1, p2 } = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => ({
+          p1: await tx.patient.create({
+            data: {
+              givenName: 'Tariq',
+              familyName: 'Aziz',
+              gender: Gender.male,
+              dob: new Date('1980-05-10'),
+              identifiers: {
+                create: [{ idType: 'cnic_hash', system: 'PK-CNIC', value: uniqueCnic }],
+              },
+            },
+          }),
+          p2: await tx.patient.create({
+            data: {
+              givenName: 'Tariq',
+              familyName: 'Aziz',
+              gender: Gender.male,
+              dob: new Date('1980-05-10'),
+              // Initially no matching CNIC
+              identifiers: {
+                create: [
+                  { idType: 'passport', system: 'PK-PASS', value: `PASS_DIFF_${testRunId}` },
+                ],
+              },
+            },
+          }),
+        }),
+      );
       pMatA = p1.id;
       pMatB = p2.id;
 
@@ -1149,8 +1256,13 @@ describe('Identity Module — M3 (e2e)', () => {
         await prisma.identityReviewTask.deleteMany({
           where: { OR: [{ patientId: pMatA }, { candidatePatientId: pMatA }] },
         });
-        await prisma.patientIdentifier.deleteMany({ where: { patientId: { in: [pMatA, pMatB] } } });
-        await prisma.patient.deleteMany({ where: { id: { in: [pMatA, pMatB] } } });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          async (tx) => {
+            await tx.patientIdentifier.deleteMany({ where: { patientId: { in: [pMatA, pMatB] } } });
+            await tx.patient.deleteMany({ where: { id: { in: [pMatA, pMatB] } } });
+          },
+        );
       } catch (err) {
         console.warn('material change cleanup error:', err);
       }
@@ -1169,18 +1281,23 @@ describe('Identity Module — M3 (e2e)', () => {
 
     it('should create new review task when material identity evidence is added (new matching CNIC)', async () => {
       // Add matching CNIC to patient B and touch updatedAt
-      await prisma.patientIdentifier.create({
-        data: {
-          patientId: pMatB,
-          idType: 'cnic_hash',
-          system: 'PK-CNIC',
-          value: uniqueCnic,
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          await tx.patientIdentifier.create({
+            data: {
+              patientId: pMatB,
+              idType: 'cnic_hash',
+              system: 'PK-CNIC',
+              value: uniqueCnic,
+            },
+          });
+          await tx.patient.update({
+            where: { id: pMatB },
+            data: { updatedAt: new Date() },
+          });
         },
-      });
-      await prisma.patient.update({
-        where: { id: pMatB },
-        data: { updatedAt: new Date() },
-      });
+      );
 
       // Now run detection again
       const res = await request(app.getHttpServer())
