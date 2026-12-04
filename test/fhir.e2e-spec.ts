@@ -72,48 +72,54 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // 1. Create Patient A
-    const userA = await prisma.user.create({
-      data: {
-        email: patientEmailA,
-        phone: patientPhoneA,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        patient: {
-          create: {
-            givenName: 'Zubair',
-            familyName: 'Ahmed',
-            gender: Gender.male,
-            dob: new Date('1992-06-20'),
+    // 1. Create Patient A & Patient B under system/admin RLS context
+    const { userA, userB } = await prisma.withContext(
+      { isAdmin: true, systemContext: true },
+      async (tx) => {
+        const createdA = await tx.user.create({
+          data: {
+            email: patientEmailA,
+            phone: patientPhoneA,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Zubair',
+                familyName: 'Ahmed',
+                gender: Gender.male,
+                dob: new Date('1992-06-20'),
+              },
+            },
           },
-        },
+          include: { patient: true },
+        });
+
+        const createdB = await tx.user.create({
+          data: {
+            email: patientEmailB,
+            phone: patientPhoneB,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Bilal',
+                familyName: 'Saeed',
+                gender: Gender.male,
+              },
+            },
+          },
+          include: { patient: true },
+        });
+
+        return { userA: createdA, userB: createdB };
       },
-      include: { patient: true },
-    });
+    );
     userAId = userA.id;
     patientAId = userA.patient!.id;
-
-    // 2. Create Patient B
-    const userB = await prisma.user.create({
-      data: {
-        email: patientEmailB,
-        phone: patientPhoneB,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        patient: {
-          create: {
-            givenName: 'Bilal',
-            familyName: 'Saeed',
-            gender: Gender.male,
-          },
-        },
-      },
-      include: { patient: true },
-    });
     userBId = userB.id;
     patientBId = userB.patient!.id;
 
@@ -133,7 +139,6 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
             registrationNumber: `PMC-FHIR-${testRunId}`,
             category: PractitionerCategory.general_physician,
             verificationStatus: ApprovalStatus.approved,
-            verified: true,
           },
         },
       },
@@ -161,17 +166,21 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
       .expect(200);
     tokenDoctor = loginDoc.body.accessToken;
 
-    // 5. Create clinical records for Patient A through the authorized PHR API
-    const encRes = await request(app.getHttpServer())
-      .post('/v1/phr/encounters')
-      .set('Authorization', `Bearer ${tokenA}`)
-      .send({
-        encounterClass: EncounterClass.ambulatory,
-        status: EncounterStatus.in_progress,
-        periodStart: '2026-03-10T09:00:00Z',
-      })
-      .expect(201);
-    encounterAId = encRes.body.data.id;
+    // 5. Seed clinical encounter & create observation/condition for Patient A
+    const seededEncounter = await prisma.withContext(
+      { patientId: patientAId, organizationId: SYSTEM_ORGANIZATION_ID, isAdmin: true },
+      (tx) =>
+        tx.encounter.create({
+          data: {
+            patientId: patientAId,
+            organizationId: SYSTEM_ORGANIZATION_ID,
+            encounterClass: EncounterClass.ambulatory,
+            status: EncounterStatus.in_progress,
+            periodStart: new Date('2026-03-10T09:00:00Z'),
+          },
+        }),
+    );
+    encounterAId = seededEncounter.id;
 
     const obsRes = await request(app.getHttpServer())
       .post('/v1/phr/observations')
@@ -209,12 +218,14 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
       const userIds = [userAId, userBId, doctorUserId].filter(Boolean);
 
       if (patientIds.length > 0) {
-        await prisma.fhirResource.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.condition.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.observation.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.encounter.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.patient.deleteMany({ where: { id: { in: patientIds } } });
+        await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+          await tx.fhirResource.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.condition.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.observation.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.encounter.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
+        });
       }
 
       if (practitionerId) {

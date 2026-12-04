@@ -7,6 +7,7 @@ import {
   ConsentGranteeType,
   ConsentDataType,
   ConsentPurpose,
+  ConsentAccessType,
   AuditOutcome,
 } from '@prisma/client';
 import { QueryConsentsDto, QueryReceivedConsentsDto, QueryAccessLogDto } from './dto';
@@ -95,13 +96,15 @@ export class ConsentRepository {
   }
 
   async findConsentByIdUnscoped(id: string) {
-    return this.prisma.consent.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        patientId: true,
-      },
-    });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.consent.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          patientId: true,
+        },
+      }),
+    );
   }
 
   async updateConsentInTransaction(
@@ -179,6 +182,7 @@ export class ConsentRepository {
     if (filters.granteeId) where.granteeId = filters.granteeId;
     if (filters.dataType) where.dataType = filters.dataType;
     if (filters.purpose) where.purpose = filters.purpose;
+    if (filters.accessType) where.accessType = filters.accessType;
 
     return this.prisma.withContext(ctx, async (tx) => {
       const [total, items] = await Promise.all([
@@ -218,6 +222,7 @@ export class ConsentRepository {
     granteeType: ConsentGranteeType,
     granteeIds: string[],
     filters: QueryReceivedConsentsDto,
+    ctx?: DbContext,
   ) {
     const page = Math.max(1, filters.page || 1);
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, filters.limit || DEFAULT_PAGE_SIZE));
@@ -237,26 +242,49 @@ export class ConsentRepository {
     if (filters.dataType) where.dataType = filters.dataType;
     if (filters.purpose) where.purpose = filters.purpose;
 
-    const [total, items] = await Promise.all([
-      this.prisma.consent.count({ where }),
-      this.prisma.consent.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip,
-        take: limit,
-        include: {
-          patient: {
-            select: {
-              id: true,
-              givenName: true,
-              familyName: true,
-              gender: true,
-              dob: true,
-            },
-          },
-        },
-      }),
-    ]);
+    const effectiveCtx: DbContext =
+      ctx ??
+      (granteeType === ConsentGranteeType.practitioner
+        ? { practitionerId: granteeIds[0] }
+        : granteeIds.length === 1
+          ? { organizationId: granteeIds[0] }
+          : { systemContext: true });
+
+    const [total, consents] = await this.prisma.withContext(effectiveCtx, (tx) =>
+      Promise.all([
+        tx.consent.count({ where }),
+        tx.consent.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: limit,
+        }),
+      ]),
+    );
+
+    const patientIds = Array.from(new Set(consents.map((c) => c.patientId)));
+    const patients =
+      patientIds.length > 0
+        ? await this.prisma.withContext(
+            { ...effectiveCtx, authorizedPatientIds: patientIds },
+            (tx) =>
+              tx.patient.findMany({
+                where: { id: { in: patientIds } },
+                select: {
+                  id: true,
+                  givenName: true,
+                  familyName: true,
+                  gender: true,
+                  dob: true,
+                },
+              }),
+          )
+        : [];
+    const patientMap = new Map(patients.map((p) => [p.id, p]));
+    const items = consents.map((c) => ({
+      ...c,
+      patient: patientMap.get(c.patientId) ?? null,
+    }));
 
     const totalPages = Math.ceil(total / limit);
 
@@ -272,25 +300,29 @@ export class ConsentRepository {
   }
 
   async findStaleActiveConsents(now: Date, limit: number = MAX_PAGE_SIZE) {
-    return this.prisma.consent.findMany({
-      where: {
-        status: ConsentStatus.active,
-        periodEnd: { lt: now },
-      },
-      take: limit,
-      select: {
-        id: true,
-        patientId: true,
-        periodEnd: true,
-      },
-    });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.consent.findMany({
+        where: {
+          status: ConsentStatus.active,
+          periodEnd: { lt: now },
+        },
+        take: limit,
+        select: {
+          id: true,
+          patientId: true,
+          periodEnd: true,
+        },
+      }),
+    );
   }
 
   async updateConsentStatus(id: string, status: ConsentStatus) {
-    return this.prisma.consent.update({
-      where: { id },
-      data: { status },
-    });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.consent.update({
+        where: { id },
+        data: { status },
+      }),
+    );
   }
 
   // ============================================================================
@@ -307,7 +339,9 @@ export class ConsentRepository {
     granteeId: string;
     dataType: ConsentDataType;
     purpose: ConsentPurpose;
+    accessType?: ConsentAccessType;
     now?: Date;
+    ctx?: DbContext;
   }) {
     const now = params.now || new Date();
 
@@ -316,18 +350,29 @@ export class ConsentRepository {
       allowedDataTypes.push(ConsentDataType.all);
     }
 
-    return this.prisma.consent.findFirst({
-      where: {
+    const effectiveCtx: DbContext =
+      params.ctx ?? {
         patientId: params.patientId,
-        granteeType: params.granteeType,
-        granteeId: params.granteeId,
-        status: ConsentStatus.active,
-        purpose: params.purpose,
-        dataType: { in: allowedDataTypes },
-        periodStart: { lte: now },
-        periodEnd: { gte: now },
-      },
-    });
+        ...(params.granteeType === ConsentGranteeType.practitioner
+          ? { practitionerId: params.granteeId }
+          : { organizationId: params.granteeId }),
+      };
+
+    return this.prisma.withContext(effectiveCtx, (tx) =>
+      tx.consent.findFirst({
+        where: {
+          patientId: params.patientId,
+          granteeType: params.granteeType,
+          granteeId: params.granteeId,
+          status: ConsentStatus.active,
+          purpose: params.purpose,
+          ...(params.accessType ? { accessType: params.accessType } : {}),
+          dataType: { in: allowedDataTypes },
+          periodStart: { lte: now },
+          periodEnd: { gte: now },
+        },
+      }),
+    );
   }
 
   /**
@@ -338,6 +383,7 @@ export class ConsentRepository {
     granteeId: string;
     dataType?: ConsentDataType;
     purpose?: ConsentPurpose;
+    accessType?: ConsentAccessType;
     now?: Date;
   }): Promise<string[]> {
     const now = params.now || new Date();
@@ -362,11 +408,22 @@ export class ConsentRepository {
       where.purpose = params.purpose;
     }
 
-    const records = await this.prisma.consent.findMany({
-      where,
-      select: { patientId: true },
-      distinct: ['patientId'],
-    });
+    if (params.accessType) {
+      where.accessType = params.accessType;
+    }
+
+    const effectiveCtx: DbContext =
+      params.granteeType === ConsentGranteeType.practitioner
+        ? { practitionerId: params.granteeId }
+        : { organizationId: params.granteeId };
+
+    const records = await this.prisma.withContext(effectiveCtx, (tx) =>
+      tx.consent.findMany({
+        where,
+        select: { patientId: true },
+        distinct: ['patientId'],
+      }),
+    );
 
     return records.map((r) => r.patientId);
   }
@@ -376,10 +433,12 @@ export class ConsentRepository {
   // ============================================================================
 
   async findPatientByUserId(userId: string) {
-    return this.prisma.patient.findUnique({
-      where: { userId },
-      select: { id: true, userId: true, givenName: true, familyName: true },
-    });
+    return this.prisma.withContext({ userId }, (tx) =>
+      tx.patient.findUnique({
+        where: { userId },
+        select: { id: true, userId: true, givenName: true, familyName: true },
+      }),
+    );
   }
 
   async findPractitionerByUserId(userId: string) {
@@ -391,7 +450,6 @@ export class ConsentRepository {
         givenName: true,
         familyName: true,
         registrationNumber: true,
-        verified: true,
         verificationStatus: true,
       },
     });
@@ -406,7 +464,6 @@ export class ConsentRepository {
         familyName: true,
         category: true,
         registrationNumber: true,
-        verified: true,
         verificationStatus: true,
       },
     });
@@ -422,7 +479,6 @@ export class ConsentRepository {
         familyName: true,
         category: true,
         registrationNumber: true,
-        verified: true,
         verificationStatus: true,
       },
     });

@@ -12,11 +12,13 @@ export interface InternalObservationInput {
   organizationId?: string | null;
   status: ObservationStatus | string;
   category: string;
+  codeSystem?: string | null;
   code: string;
   codeDisplay?: string | null;
   valueNumeric?: number | any | null;
   valueString?: string | null;
   unit?: string | null;
+  unitCode?: string | null;
   components?: any | null;
   referenceLow?: number | any | null;
   referenceHigh?: number | any | null;
@@ -54,7 +56,7 @@ export class ObservationMapper {
     const code: FhirCodeableConcept = {
       coding: [
         {
-          system: ObservationMapper.LOINC_SYSTEM,
+          system: obs.codeSystem || ObservationMapper.LOINC_SYSTEM,
           code: obs.code,
           display: obs.codeDisplay || obs.code,
         },
@@ -106,7 +108,7 @@ export class ObservationMapper {
           value: numValue,
           unit: obs.unit || undefined,
           system: 'http://unitsofmeasure.org',
-          code: obs.unit || undefined,
+          code: obs.unitCode || obs.unit || undefined,
         };
       }
     } else if (obs.valueString) {

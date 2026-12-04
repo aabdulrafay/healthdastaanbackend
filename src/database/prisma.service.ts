@@ -102,6 +102,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         const flag = 'true';
         await tx.$executeRaw`SELECT set_config('app.identity_correction', ${flag}, true)`;
       }
+      if (ctx.isAdmin) {
+        const flag = 'true';
+        await tx.$executeRaw`SELECT set_config('app.is_admin', ${flag}, true)`;
+      }
+      if (ctx.systemContext) {
+        const flag = 'true';
+        await tx.$executeRaw`SELECT set_config('app.system_context', ${flag}, true)`;
+      }
 
       return await fn(tx);
     }, txOptions);

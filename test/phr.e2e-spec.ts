@@ -94,49 +94,55 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // 1. Seed Patient A
-    const userA = await prisma.user.create({
-      data: {
-        email: patientEmailA,
-        phone: patientPhoneA,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        patient: {
-          create: {
-            givenName: 'Ayesha',
-            familyName: 'Khan',
-            gender: Gender.female,
-            dob: new Date('1996-04-12'),
+    // 1. Seed Patient A & Patient B under system/admin RLS context
+    const { userA, userB } = await prisma.withContext(
+      { isAdmin: true, systemContext: true },
+      async (tx) => {
+        const createdA = await tx.user.create({
+          data: {
+            email: patientEmailA,
+            phone: patientPhoneA,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Ayesha',
+                familyName: 'Khan',
+                gender: Gender.female,
+                dob: new Date('1996-04-12'),
+              },
+            },
           },
-        },
+          include: { patient: true },
+        });
+
+        const createdB = await tx.user.create({
+          data: {
+            email: patientEmailB,
+            phone: patientPhoneB,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Bilal',
+                familyName: 'Ahmed',
+                gender: Gender.male,
+                dob: new Date('1992-09-20'),
+              },
+            },
+          },
+          include: { patient: true },
+        });
+
+        return { userA: createdA, userB: createdB };
       },
-      include: { patient: true },
-    });
+    );
     userAId = userA.id;
     patientAId = userA.patient!.id;
-
-    // 2. Seed Patient B
-    const userB = await prisma.user.create({
-      data: {
-        email: patientEmailB,
-        phone: patientPhoneB,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        patient: {
-          create: {
-            givenName: 'Bilal',
-            familyName: 'Ahmed',
-            gender: Gender.male,
-            dob: new Date('1992-09-20'),
-          },
-        },
-      },
-      include: { patient: true },
-    });
     userBId = userB.id;
     patientBId = userB.patient!.id;
 
@@ -183,8 +189,10 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         });
       }
       if (patientIds.length > 0) {
-        await prisma.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.patient.deleteMany({ where: { id: { in: patientIds } } });
+        await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+          await tx.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
+        });
       }
 
       if (userIds.length > 0) {

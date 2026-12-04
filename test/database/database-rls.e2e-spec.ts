@@ -1,12 +1,20 @@
+import { randomUUID } from 'crypto';
 import {
   PrismaClient,
   UserRole,
   UserStatus,
   Gender,
   IdentifierType,
+  VerifiedStatus,
   AppointmentStatus,
   AppointmentType,
   ObservationStatus,
+  ConsentGranteeType,
+  ConsentDataType,
+  ConsentPurpose,
+  ConsentStatus,
+  ConsentAccessType,
+  PractitionerCategory,
 } from '@prisma/client';
 import { PrismaService } from '../../src/database/prisma.service';
 
@@ -20,15 +28,24 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
   let adminPrisma: PrismaClient;
   let appPrisma: PrismaService;
 
-  const testOrgAId = '10000000-0000-4000-8000-000000000001';
-  const testOrgBId = '20000000-0000-4000-8000-000000000002';
-  const testPatAId = 'a0000000-0000-4000-8000-000000000001';
-  const testPatBId = 'b0000000-0000-4000-8000-000000000002';
+  const testOrgAId = randomUUID();
+  const testOrgBId = randomUUID();
+  const testPatAId = randomUUID();
+  const testPatBId = randomUUID();
 
-  const testUserId = 'c0000000-0000-4000-8000-000000000001';
-  const testPractitionerId = 'd0000000-0000-4000-8000-000000000001';
-  const testPractitionerRoleId = 'e0000000-0000-4000-8000-000000000001';
-  const testSlotId = 'f0000000-0000-4000-8000-000000000001';
+  const testUserId = randomUUID();
+  const testPractitionerId = randomUUID();
+  const testPractitionerRoleId = randomUUID();
+  const testSlotId = randomUUID();
+  const docUser2 = randomUUID();
+  const docUser3 = randomUUID();
+  const runTag = Date.now().toString().slice(-6);
+  const docEmail = `doc.test.${runTag}@example.com`;
+  const docRegNum = `PMC-TEST-${runTag}`;
+  const obsAId = randomUUID();
+  const obsBId = randomUUID();
+  const apptAId = randomUUID();
+  const apptBId = randomUUID();
 
   const cleanupSql = `
     DO $$ BEGIN
@@ -38,10 +55,12 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
       DELETE FROM practitioners WHERE id = '${testPractitionerId}';
       DELETE FROM observations WHERE patient_id IN ('${testPatAId}', '${testPatBId}');
       DELETE FROM encounters WHERE patient_id IN ('${testPatAId}', '${testPatBId}');
+      DELETE FROM patient_contacts WHERE patient_id IN ('${testPatAId}', '${testPatBId}');
+      DELETE FROM consents WHERE patient_id IN ('${testPatAId}', '${testPatBId}');
       DELETE FROM patient_identifiers WHERE patient_id IN ('${testPatAId}', '${testPatBId}');
       DELETE FROM patients WHERE id IN ('${testPatAId}', '${testPatBId}');
       DELETE FROM organizations WHERE id IN ('${testOrgAId}', '${testOrgBId}');
-      DELETE FROM users WHERE id = '${testUserId}';
+      DELETE FROM users WHERE id IN ('${testUserId}', '${docUser2}', '${docUser3}');
     END $$;
   `;
 
@@ -80,7 +99,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
     await adminPrisma.user.create({
       data: {
         id: testUserId,
-        email: 'doc.test@example.com',
+        email: docEmail,
         passwordHash: 'dummy_hash_for_test',
         role: UserRole.practitioner,
         status: UserStatus.active,
@@ -93,7 +112,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
         userId: testUserId,
         givenName: 'Zahid',
         familyName: 'Doctor',
-        registrationNumber: 'PMC-TEST-999',
+        registrationNumber: docRegNum,
         category: 'general_physician',
       },
     });
@@ -122,7 +141,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
     // Setup observations in Org A and Org B
     await adminPrisma.observation.create({
       data: {
-        id: '11111111-1111-4000-8000-000000000001',
+        id: obsAId,
         organizationId: testOrgAId,
         patientId: testPatAId,
         category: 'vital-signs',
@@ -137,7 +156,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
 
     await adminPrisma.observation.create({
       data: {
-        id: '22222222-2222-4000-8000-000000000002',
+        id: obsBId,
         organizationId: testOrgBId,
         patientId: testPatBId,
         category: 'vital-signs',
@@ -267,7 +286,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
     // 1st booking
     await adminPrisma.appointment.create({
       data: {
-        id: '12345678-0000-4000-8000-000000000001',
+        id: apptAId,
         organizationId: testOrgAId,
         patientId: testPatAId,
         practitionerRoleId: testPractitionerRoleId,
@@ -283,7 +302,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
     await expect(
       adminPrisma.appointment.create({
         data: {
-          id: '12345678-0000-4000-8000-000000000002',
+          id: apptBId,
           organizationId: testOrgAId,
           patientId: testPatBId,
           practitionerRoleId: testPractitionerRoleId,
@@ -311,7 +330,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
       data: {
         patientId: testPatAId,
         idType: IdentifierType.passport,
-        system: 'urn:gov:pk:passport',
+        system: 'https://healthdastaan.com/fhir/sid/passport',
         value: 'PAK-12345678',
       },
     });
@@ -321,10 +340,264 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
         data: {
           patientId: testPatAId,
           idType: IdentifierType.passport,
-          system: 'urn:gov:pk:passport',
+          system: 'https://healthdastaan.com/fhir/sid/passport',
           value: 'PAK-12345678',
         },
       }),
     ).rejects.toThrow();
+  });
+
+  // =========================================================================
+  // P3 Database Hardening & Fail-Closed RLS Tests
+  // =========================================================================
+
+  it('P3-1: fail-closed RLS returns zero rows and rejects uncontextualized writes when no context is set', async () => {
+    await adminPrisma.consent.create({
+      data: {
+        patientId: testPatAId,
+        granteeType: ConsentGranteeType.organization,
+        granteeId: testOrgAId,
+        dataType: ConsentDataType.all,
+        purpose: ConsentPurpose.treatment,
+        status: ConsentStatus.active,
+        periodEnd: new Date('2027-12-31T23:59:59Z'),
+      },
+    });
+    const rlsActionCode = `rls_test_action_${Date.now()}`;
+    await adminPrisma.auditLog.create({
+      data: {
+        actionCode: rlsActionCode,
+        outcome: 'granted',
+      },
+    });
+    await adminPrisma.patientContact.create({
+      data: {
+        patientId: testPatAId,
+        name: 'Emergency Kin',
+        relationship: 'parent',
+        phone: '+923001234567',
+        isEmergency: true,
+      },
+    });
+
+    const [consents, audits, patients, identifiers, contacts, doseLogs] = await Promise.all([
+      appPrisma.consent.findMany({ where: { patientId: testPatAId } }),
+      appPrisma.auditLog.findMany({ where: { actionCode: rlsActionCode } }),
+      appPrisma.patient.findMany({ where: { id: testPatAId } }),
+      appPrisma.patientIdentifier.findMany({ where: { patientId: testPatAId } }),
+      appPrisma.patientContact.findMany({ where: { patientId: testPatAId } }),
+      appPrisma.medicationDoseLog.findMany({ where: { patientId: testPatAId } }),
+    ]);
+
+    expect(consents).toHaveLength(0);
+    expect(audits).toHaveLength(0);
+    expect(patients).toHaveLength(0);
+    expect(identifiers).toHaveLength(0);
+    expect(contacts).toHaveLength(0);
+    expect(doseLogs).toHaveLength(0);
+
+    await expect(
+      appPrisma.consent.create({
+        data: {
+          patientId: testPatAId,
+          granteeType: ConsentGranteeType.organization,
+          granteeId: testOrgBId,
+          dataType: ConsentDataType.vitals,
+          purpose: ConsentPurpose.treatment,
+          status: ConsentStatus.active,
+          periodEnd: new Date('2027-12-31T23:59:59Z'),
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('P3-2: RLS context from one request never leaks to the next query on the same pooled connection', async () => {
+    const inside = await appPrisma.withContext({ patientId: testPatAId }, async (tx) => {
+      return tx.patient.findMany({ where: { id: testPatAId } });
+    });
+    expect(inside).toHaveLength(1);
+
+    const immediatelyAfter = await appPrisma.patient.findMany({ where: { id: testPatAId } });
+    expect(immediatelyAfter).toHaveLength(0);
+  });
+
+  it('P3-3: one patient cannot read another patient identifiers or emergency contacts', async () => {
+    await adminPrisma.patientIdentifier.create({
+      data: {
+        patientId: testPatBId,
+        idType: IdentifierType.phone,
+        system: 'https://healthdastaan.com/fhir/sid/phone',
+        value: '+923009990001',
+        verifiedStatus: VerifiedStatus.verified,
+      },
+    });
+    await adminPrisma.patientContact.create({
+      data: {
+        patientId: testPatBId,
+        name: 'Patient B Kin',
+        relationship: 'sibling',
+        phone: '+923009990002',
+        isEmergency: true,
+      },
+    });
+
+    const patAReadsPatBIds = await appPrisma.withContext({ patientId: testPatAId }, (tx) =>
+      tx.patientIdentifier.findMany({ where: { patientId: testPatBId } }),
+    );
+    const patAReadsPatBContacts = await appPrisma.withContext({ patientId: testPatAId }, (tx) =>
+      tx.patientContact.findMany({ where: { patientId: testPatBId } }),
+    );
+
+    expect(patAReadsPatBIds).toHaveLength(0);
+    expect(patAReadsPatBContacts).toHaveLength(0);
+  });
+
+  it('P3-4 & P3-5: duplicate verified CNIC is rejected, while shared phone and same MRN in two orgs are allowed', async () => {
+    const sharedHash = `p3_test_cnic_lookup_hash_${runTag}`;
+
+    await adminPrisma.patientIdentifier.create({
+      data: {
+        patientId: testPatAId,
+        idType: IdentifierType.cnic,
+        system: 'https://healthdastaan.com/fhir/sid/pk-cnic',
+        value: 'v1:encrypted-cnic-a',
+        lookupHash: sharedHash,
+        verifiedStatus: VerifiedStatus.verified,
+      },
+    });
+
+    // Duplicate verified CNIC across patients must be rejected
+    await expect(
+      adminPrisma.patientIdentifier.create({
+        data: {
+          patientId: testPatBId,
+          idType: IdentifierType.cnic,
+          system: 'https://healthdastaan.com/fhir/sid/pk-cnic',
+          value: 'v1:encrypted-cnic-b',
+          lookupHash: sharedHash,
+          verifiedStatus: VerifiedStatus.verified,
+        },
+      }),
+    ).rejects.toThrow();
+
+    // Shared phone number across two patients is allowed
+    const phoneA = await adminPrisma.patientIdentifier.create({
+      data: {
+        patientId: testPatAId,
+        idType: IdentifierType.phone,
+        system: 'https://healthdastaan.com/fhir/sid/phone',
+        value: '+923007776655',
+        verifiedStatus: VerifiedStatus.verified,
+      },
+    });
+    const phoneB = await adminPrisma.patientIdentifier.create({
+      data: {
+        patientId: testPatBId,
+        idType: IdentifierType.phone,
+        system: 'https://healthdastaan.com/fhir/sid/phone',
+        value: '+923007776655',
+        verifiedStatus: VerifiedStatus.verified,
+      },
+    });
+    expect(phoneA.id).not.toBe(phoneB.id);
+
+    // Same MRN value in two different organizations is allowed
+    const mrnA = await adminPrisma.patientIdentifier.create({
+      data: {
+        patientId: testPatAId,
+        organizationId: testOrgAId,
+        idType: IdentifierType.hospital_mrn,
+        system: `https://healthdastaan.com/fhir/sid/org/${testOrgAId}/mrn`,
+        value: 'MRN-SHARED-100',
+        verifiedStatus: VerifiedStatus.verified,
+      },
+    });
+    const mrnB = await adminPrisma.patientIdentifier.create({
+      data: {
+        patientId: testPatBId,
+        organizationId: testOrgBId,
+        idType: IdentifierType.hospital_mrn,
+        system: `https://healthdastaan.com/fhir/sid/org/${testOrgBId}/mrn`,
+        value: 'MRN-SHARED-100',
+        verifiedStatus: VerifiedStatus.verified,
+      },
+    });
+    expect(mrnA.id).not.toBe(mrnB.id);
+  });
+
+  it('P3-6: duplicate PMDC registration (case-insensitive) is rejected', async () => {
+    const suffix = Date.now().toString().slice(-6);
+    await adminPrisma.user.createMany({
+      data: [
+        {
+          id: docUser2,
+          email: `pmdc.dup1.${suffix}@example.com`,
+          passwordHash: 'hash',
+          role: UserRole.practitioner,
+          status: UserStatus.active,
+        },
+        {
+          id: docUser3,
+          email: `pmdc.dup2.${suffix}@example.com`,
+          passwordHash: 'hash',
+          role: UserRole.practitioner,
+          status: UserStatus.active,
+        },
+      ],
+    });
+
+    await adminPrisma.practitioner.create({
+      data: {
+        userId: docUser2,
+        givenName: 'First',
+        familyName: 'Doctor',
+        registrationAuthority: 'PMDC',
+        registrationNumber: `PMDC-UNIQUE-${suffix}`,
+        category: PractitionerCategory.psychiatrist,
+      },
+    });
+
+    await expect(
+      adminPrisma.practitioner.create({
+        data: {
+          userId: docUser3,
+          givenName: 'Second',
+          familyName: 'Doctor',
+          registrationAuthority: 'pmdc',
+          registrationNumber: ` pmdc-unique-${suffix} `,
+          category: PractitionerCategory.psychiatrist,
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('P3-7: consents default to read and allow independent active read and write grants', async () => {
+    const readGrant = await adminPrisma.consent.create({
+      data: {
+        patientId: testPatBId,
+        granteeType: ConsentGranteeType.organization,
+        granteeId: testOrgBId,
+        dataType: ConsentDataType.vitals,
+        purpose: ConsentPurpose.treatment,
+        status: ConsentStatus.active,
+        periodEnd: new Date('2027-12-31T23:59:59Z'),
+      },
+    });
+    expect(readGrant.accessType).toBe(ConsentAccessType.read);
+
+    const writeGrant = await adminPrisma.consent.create({
+      data: {
+        patientId: testPatBId,
+        granteeType: ConsentGranteeType.organization,
+        granteeId: testOrgBId,
+        dataType: ConsentDataType.vitals,
+        purpose: ConsentPurpose.treatment,
+        accessType: ConsentAccessType.write,
+        status: ConsentStatus.active,
+        periodEnd: new Date('2027-12-31T23:59:59Z'),
+      },
+    });
+    expect(writeGrant.accessType).toBe(ConsentAccessType.write);
+    expect(writeGrant.id).not.toBe(readGrant.id);
   });
 });

@@ -43,64 +43,70 @@ export class AuthRepository {
    * Find user by lowercase email address with profiles
    */
   async findUserByEmail(email: string): Promise<UserWithProfiles | null> {
-    return this.prisma.user.findFirst({
-      where: {
-        email: {
-          equals: email.trim().toLowerCase(),
-          mode: 'insensitive',
-        },
-      },
-      include: {
-        patient: true,
-        practitioner: true,
-        adminProfile: true,
-        organizationMembers: {
-          include: {
-            organization: true,
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.user.findFirst({
+        where: {
+          email: {
+            equals: email.trim().toLowerCase(),
+            mode: 'insensitive',
           },
         },
-      },
-    });
+        include: {
+          patient: true,
+          practitioner: true,
+          adminProfile: true,
+          organizationMembers: {
+            include: {
+              organization: true,
+            },
+          },
+        },
+      }),
+    );
   }
 
   /**
    * Find user by phone number (E.164) with profiles
    */
   async findUserByPhone(phone: string): Promise<UserWithProfiles | null> {
-    return this.prisma.user.findFirst({
-      where: {
-        phone: phone.trim(),
-      },
-      include: {
-        patient: true,
-        practitioner: true,
-        adminProfile: true,
-        organizationMembers: {
-          include: {
-            organization: true,
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.user.findFirst({
+        where: {
+          phone: phone.trim(),
+        },
+        include: {
+          patient: true,
+          practitioner: true,
+          adminProfile: true,
+          organizationMembers: {
+            include: {
+              organization: true,
+            },
           },
         },
-      },
-    });
+      }),
+    );
   }
 
   /**
    * Find user by UUID with profiles
    */
   async findUserById(id: string): Promise<UserWithProfiles | null> {
-    return this.prisma.user.findUnique({
-      where: { id },
-      include: {
-        patient: true,
-        practitioner: true,
-        adminProfile: true,
-        organizationMembers: {
-          include: {
-            organization: true,
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.user.findUnique({
+        where: { id },
+        include: {
+          patient: true,
+          practitioner: true,
+          adminProfile: true,
+          organizationMembers: {
+            include: {
+              organization: true,
+            },
           },
         },
-      },
-    });
+      }),
+    );
   }
 
   /**
@@ -129,8 +135,12 @@ export class AuthRepository {
     data: Prisma.PatientIdentifierUncheckedCreateInput,
     tx?: Prisma.TransactionClient,
   ) {
-    const client = tx || this.prisma;
-    return client.patientIdentifier.create({ data });
+    if (tx) {
+      return tx.patientIdentifier.create({ data });
+    }
+    return this.prisma.withContext({ systemContext: true }, (t) =>
+      t.patientIdentifier.create({ data }),
+    );
   }
 
   /**
@@ -140,34 +150,37 @@ export class AuthRepository {
     lookupHash: string,
     tx?: Prisma.TransactionClient,
   ) {
-    const client = tx || this.prisma;
-    return client.patientIdentifier.findFirst({
-      where: {
-        OR: [{ lookupHash }, { value: lookupHash }],
-      },
-      include: {
-        patient: true,
-      },
-    });
+    const query = (client: Prisma.TransactionClient) =>
+      client.patientIdentifier.findFirst({
+        where: {
+          OR: [{ lookupHash }, { value: lookupHash }],
+        },
+        include: {
+          patient: true,
+        },
+      });
+    return tx ? query(tx) : this.prisma.withContext({ systemContext: true }, query);
   }
 
   /**
    * Find existing user owning a verified/linked patient CNIC lookup hash (for CNIC login & conflict checks)
    */
   async findUserByCnicHash(lookupHash: string): Promise<UserWithProfiles | null> {
-    const identifier = await this.prisma.patientIdentifier.findFirst({
-      where: {
-        OR: [{ lookupHash }, { value: lookupHash }],
-        patient: {
-          userId: { not: null },
+    const identifier = await this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.patientIdentifier.findFirst({
+        where: {
+          OR: [{ lookupHash }, { value: lookupHash }],
+          patient: {
+            userId: { not: null },
+          },
         },
-      },
-      include: {
-        patient: {
-          select: { userId: true },
+        include: {
+          patient: {
+            select: { userId: true },
+          },
         },
-      },
-    });
+      }),
+    );
 
     if (!identifier?.patient?.userId) {
       return null;
@@ -198,17 +211,19 @@ export class AuthRepository {
    * Find patient's primary CNIC identifier
    */
   async findPatientCnicIdentifier(patientId: string, tx?: Prisma.TransactionClient) {
-    const client = tx || this.prisma;
-    return client.patientIdentifier.findFirst({
-      where: {
-        patientId,
-        OR: [
-          { idType: 'cnic' },
-          { idType: 'cnic_hash' },
-          { system: 'PK-CNIC' },
-        ],
-      },
-    });
+    const query = (client: Prisma.TransactionClient) =>
+      client.patientIdentifier.findFirst({
+        where: {
+          patientId,
+          OR: [
+            { idType: 'cnic' },
+            { idType: 'cnic_hash' },
+            { system: 'https://healthdastaan.com/fhir/sid/pk-cnic' },
+            { system: 'PK-CNIC' },
+          ],
+        },
+      });
+    return tx ? query(tx) : this.prisma.withContext({ systemContext: true }, query);
   }
 
   /**

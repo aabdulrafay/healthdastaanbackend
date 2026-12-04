@@ -1,7 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ConsentStatus, ConsentGranteeType, ConsentDataType, ConsentPurpose } from '@prisma/client';
+import {
+  ConsentStatus,
+  ConsentGranteeType,
+  ConsentDataType,
+  ConsentPurpose,
+  ConsentAccessType,
+} from '@prisma/client';
 
 export class QueryConsentsDto {
   @ApiPropertyOptional({
@@ -47,6 +53,15 @@ export class QueryConsentsDto {
   @IsOptional()
   @IsEnum(ConsentPurpose)
   purpose?: ConsentPurpose;
+
+  @ApiPropertyOptional({
+    enum: ConsentAccessType,
+    description: 'Filter consents by access type (read or write)',
+    example: ConsentAccessType.read,
+  })
+  @IsOptional()
+  @IsEnum(ConsentAccessType)
+  accessType?: ConsentAccessType;
 
   @ApiPropertyOptional({
     description: 'Pagination page number (1-based)',

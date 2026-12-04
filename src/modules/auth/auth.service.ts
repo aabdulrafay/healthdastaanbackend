@@ -746,6 +746,7 @@ export class AuthService {
     const result = await this.authRepository.transaction(async (tx) => {
       // Advisory transaction locks serialize parallel verification for the same identity
       if (typeof (tx as any).$executeRaw === 'function') {
+        await (tx as any).$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
         const lockKeys = [
           challenge.email ? `email:${challenge.email}` : null,
           challenge.phone ? `phone:${challenge.phone}` : null,
@@ -969,7 +970,9 @@ export class AuthService {
               patientId: patient.id,
               organizationId: systemOrgId,
               idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
-              system: isPk ? 'PK-CNIC' : 'PASSPORT',
+              system: isPk
+                ? 'https://healthdastaan.com/fhir/sid/pk-cnic'
+                : 'https://healthdastaan.com/fhir/sid/passport',
               value: payload.nationalId,
               lookupHash: isPk ? challenge.cnicLookupHash : null,
               verifiedStatus: 'verified',
@@ -999,7 +1002,7 @@ export class AuthService {
               patientId,
               organizationId: systemOrgId,
               idType: IdentifierType.phone,
-              system: 'PHONE',
+              system: 'https://healthdastaan.com/fhir/sid/phone',
               value: challenge.phone,
               verifiedStatus: challenge.channel === 'phone' ? 'verified' : 'unverified',
               verifiedAt: challenge.channel === 'phone' ? now : null,

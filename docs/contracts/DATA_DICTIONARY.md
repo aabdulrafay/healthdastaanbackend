@@ -1,8 +1,15 @@
-# HealthDastaan Database Data Dictionary (Audit Baseline)
+# HealthDastaan Database Data Dictionary (`47` Tables — P3 Hardened)
 
-- **Last Updated:** 2026-12-04 (`fix/p2-auth-rbac`)
-- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`45` tables, `47` enums), `prisma/migrations/*` (`10` migrations), `prisma/sql/create_app_role.sql`
-- **Backend Commit:** `d7a4871`
+- **Last Updated:** 2026-12-04 (`fix/p3-db-hardening`)
+- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`47` tables, `52` enums), `prisma/migrations/*` (`16` migrations), `prisma/sql/create_app_role.sql`
+- **Backend Branch:** `fix/p3-db-hardening`
+
+> **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
+> - **Fail-Closed RLS (`consents`, `audit_log`) & Forced Patient RLS (`patients`, `patient_identifiers`):** Replaced `ELSE true` / `WITH CHECK (true)` fallbacks with `app_is_admin()` (`app.is_admin`) and `app_is_system()` (`app.system_context`); enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.
+> - **Identifier Canonicalization & Uniqueness (`patient_identifiers`):** Backfilled canonical `https://healthdastaan.com/fhir/sid/*` URIs; added `lookup_hash`-based verified CNIC unique index (`patient_identifiers_verified_national_hash_uidx`), verified passport unique index, and per-org MRN unique index; validated and dropped legacy `patient_identifiers_id_type_value_idx`.
+> - **Read/Write Consent Split (`consents`):** Added `ConsentAccessType` (`read`, `write`), `consents.access_type` (`DEFAULT 'read'`), and updated `consents_active_unique_idx` & `idx_consents_check_perf` to keep read and write grants independent.
+> - **Clinical Terminology, Contacts, Allergies & Dose Logs:** Added `patient_contacts` (RLS), `code_system` across 7 clinical tables + `observations.unit_code`, `conditions.verification_status` default `'unconfirmed'`, `AllergyCategory`/`AllergyType`/`AllergyCriticality`/`AllergyVerificationStatus` on `allergy_intolerances`, and `medication_dose_logs` (`MedicationDoseStatus`, RLS).
+> - **Practitioner License Uniqueness & Cleanup (`practitioners`):** Added `(registration_authority, registration_number)` unique constraint + normalized case-insensitive functional index `practitioners_normalized_authority_number_uidx`; dropped duplicate `practitioners.verified` column.
 
 ---
 
@@ -15,22 +22,23 @@
 
 ---
 
-## 2. Row-Level Security (RLS) Classification (`44` Tables)
+## 2. Row-Level Security (RLS) Classification (`47` Tables)
 
-All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdastaan_app`). Policies use session variables set via `set_config(..., true)` per transaction (`DbContext` / `PrismaService.withDbContext`).
+All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdastaan_app`). Policies use session variables set via `set_config(..., true)` per transaction (`DbContext` / `PrismaService.withContext`).
 
-### A. Tables WITH RLS Enabled & Forced (`25` Tables)
-- **Strict Tenant/Patient Isolation (No `ELSE true` fallback) — `23` Tables** (`migration 20261027113037`):
-  - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `allergy_intolerances`, `document_references`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`: Policies check `organization_id = app_org_id() OR patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_identity_correction()`. **Note gap:** `INSERT`/`UPDATE`/`DELETE` policies also allow `organization_id = app_org_id()` OR `patient_id = app_patient_id()` — they do NOT verify whether `patient_id` granted `write` consent to `organization_id` at the SQL layer or block patients from updating clinic-authored records (`organization_id = SYSTEM_ORG` vs clinic org)!
+### A. Tables WITH RLS Enabled & Forced (`29` Tables)
+- **Strict Tenant/Patient Isolation (No `ELSE true` fallback) — `25` Tables** (`20261027113037` + `20261204104000`):
+  - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `allergy_intolerances`, `document_references`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`, `medication_dose_logs`: Policies check `organization_id = app_org_id() OR patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_identity_correction()`.
+  - `patient_contacts`: Scoped to `patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_is_identity_correction() OR app_is_admin() OR app_is_system()`.
   - `fhir_resources`: Same logic guarding nullable `patient_id` (`organization_id = app_org_id() OR (patient_id IS NOT NULL AND ...) OR app_identity_correction()`).
   - `goals`: Scoped via `EXISTS (SELECT 1 FROM care_plans cp WHERE cp.id = goals.care_plan_id AND ...)`.
-- **Fail-OPEN RLS (`CASE WHEN app_is_context_set() ... ELSE true END`) — `2` Tables** (`migration 20261116183000`):
-  - **`consents` (`consents_select_policy`, `consents_insert_policy`, `consents_update_policy`):** Whenever ALL four session GUCs (`app.current_patient_id`, `app.user_id`, `app.current_practitioner_id`, `app.current_org_id`) are unset (`app_is_context_set() = false`), **`ELSE true` allows unrestricted `SELECT`, `INSERT`, and `UPDATE` across ALL patient consents!** (Furthermore `DELETE` has NO policy — denied by default — and `consents_update_policy` lacks a check preventing patient from reassigning `patient_id`? `WITH CHECK` uses `patient_id = app_patient_id()`, OK if context set, bypassed when unset!).
-  - **`audit_log` (`audit_log_select_policy`, `audit_log_insert_policy`):** `audit_log_select_policy` uses `CASE WHEN app_is_context_set() ... ELSE true END`, allowing unrestricted read of ALL audit logs whenever session GUCs are unset! `audit_log_insert_policy` uses `WITH CHECK (true)` unconditionally (append-only protection is instead via trigger `audit_log_prevent_mutation` `BEFORE UPDATE OR DELETE`).
+- **Fail-Closed Consent, Audit & Core Identity RLS — `4` Tables** (`20261204100000`):
+  - **`consents`**: Fail-closed (`ELSE true` removed). Permits owner (`patient_id = app_patient_id()`), grantee (`app_practitioner_id()` / `app_org_id()`), `app_is_identity_correction()`, `app_is_admin()`, or `app_is_system()`; returns 0 rows when unset.
+  - **`audit_log`**: Fail-closed (`ELSE true` and `WITH CHECK (true)` removed). Read requires `app_is_admin()`, `app_is_system()`, `patient_id = app_patient_id()`, `organization_id = app_org_id()`, or `actor_user_id = app_user_id()`; insert requires `app_is_context_set() OR app_is_admin() OR app_is_system()`. Append-only trigger `audit_log_prevent_mutation` blocks all `UPDATE`/`DELETE`.
+  - **`patients` & `patient_identifiers`**: RLS enabled & `FORCE`d. Permits `app_patient_id()`, creating/owning `app_org_id()`, `app_authorized_patient_ids()`, `app_is_identity_correction()`, `app_is_admin()`, or `app_is_system()`.
 
-### B. Tables WITHOUT RLS (`20` Tables)
-`users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patients`, `patient_identifiers`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `availability_slots`, `knowledge_chunks`, `device_tokens`.
-- **Risk Note:** `patients` and `patient_identifiers` store sensitive demographics and encrypted CNICs / external MRNs with **NO RLS**; multi-tenant/patient isolation for these tables depends 100% on NestJS service/repository `where` clauses.
+### B. Tables WITHOUT RLS (`18` Tables)
+`users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `availability_slots`, `knowledge_chunks`, `device_tokens`.
 
 ---
 

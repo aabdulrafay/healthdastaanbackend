@@ -93,12 +93,14 @@ export class IdentityRepository {
   // -------------------------------------------------------------------------
 
   async findPatientById(id: string) {
-    return this.prisma.patient.findUnique({
-      where: { id },
-      include: {
-        identifiers: true,
-      },
-    });
+    return this.prisma.withContext({ isAdmin: true, identityCorrection: true }, (tx) =>
+      tx.patient.findUnique({
+        where: { id },
+        include: {
+          identifiers: true,
+        },
+      }),
+    );
   }
 
   /**
@@ -143,28 +145,30 @@ export class IdentityRepository {
       where.id = { notIn: Array.from(mergedPatientIds) };
     }
 
-    return this.prisma.patient.findMany({
-      where,
-      select: {
-        id: true,
-        givenName: true,
-        familyName: true,
-        dob: true,
-        gender: true,
-        updatedAt: true,
-        identifiers: {
-          select: {
-            id: true,
-            idType: true,
-            system: true,
-            value: true,
-            lookupHash: true,
-            organizationId: true,
+    return this.prisma.withContext({ isAdmin: true, identityCorrection: true }, (tx) =>
+      tx.patient.findMany({
+        where,
+        select: {
+          id: true,
+          givenName: true,
+          familyName: true,
+          dob: true,
+          gender: true,
+          updatedAt: true,
+          identifiers: {
+            select: {
+              id: true,
+              idType: true,
+              system: true,
+              value: true,
+              lookupHash: true,
+              organizationId: true,
+            },
           },
         },
-      },
-      orderBy: { createdAt: 'asc' },
-    });
+        orderBy: { createdAt: 'asc' },
+      }),
+    );
   }
 
   /**
@@ -209,16 +213,20 @@ export class IdentityRepository {
       where.OR = [{ patientId: query.patientId }, { candidatePatientId: query.patientId }];
     }
 
-    const [total, items] = await Promise.all([
-      this.prisma.identityReviewTask.count({ where }),
-      this.prisma.identityReviewTask.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip,
-        take: limit,
-        select: REVIEW_TASK_SELECT,
-      }),
-    ]);
+    const [total, items] = await this.prisma.withContext(
+      { isAdmin: true, identityCorrection: true },
+      (tx) =>
+        Promise.all([
+          tx.identityReviewTask.count({ where }),
+          tx.identityReviewTask.findMany({
+            where,
+            orderBy: { createdAt: 'desc' },
+            skip,
+            take: limit,
+            select: REVIEW_TASK_SELECT,
+          }),
+        ]),
+    );
 
     return {
       items,
@@ -232,10 +240,12 @@ export class IdentityRepository {
   }
 
   async findReviewTaskById(id: string) {
-    return this.prisma.identityReviewTask.findUnique({
-      where: { id },
-      select: REVIEW_TASK_SELECT,
-    });
+    return this.prisma.withContext({ isAdmin: true, identityCorrection: true }, (tx) =>
+      tx.identityReviewTask.findUnique({
+        where: { id },
+        select: REVIEW_TASK_SELECT,
+      }),
+    );
   }
 
   /**
@@ -299,18 +309,24 @@ export class IdentityRepository {
     },
     tx?: Prisma.TransactionClient,
   ): Promise<IdentityReviewTask | null> {
-    const client = tx ?? this.prisma;
-    const result = await client.identityReviewTask.updateMany({
-      where: { id, status: expectedStatus },
-      data: updateData,
-    });
-    if (result.count === 0) {
-      return null;
+    const run = async (client: Prisma.TransactionClient) => {
+      const result = await client.identityReviewTask.updateMany({
+        where: { id, status: expectedStatus },
+        data: updateData,
+      });
+      if (result.count === 0) {
+        return null;
+      }
+      return client.identityReviewTask.findUnique({
+        where: { id },
+        select: REVIEW_TASK_SELECT,
+      }) as any;
+    };
+
+    if (tx) {
+      return run(tx);
     }
-    return client.identityReviewTask.findUnique({
-      where: { id },
-      select: REVIEW_TASK_SELECT,
-    }) as any;
+    return this.prisma.withContext({ isAdmin: true, identityCorrection: true }, run);
   }
 
   /**
@@ -348,16 +364,20 @@ export class IdentityRepository {
       OR: [{ patientId }, { otherPatientId: patientId }],
     };
 
-    const [total, items] = await Promise.all([
-      this.prisma.patientMergeHistory.count({ where }),
-      this.prisma.patientMergeHistory.findMany({
-        where,
-        orderBy: { doneAt: 'desc' },
-        skip,
-        take: safeLimit,
-        select: MERGE_HISTORY_SELECT,
-      }),
-    ]);
+    const [total, items] = await this.prisma.withContext(
+      { isAdmin: true, identityCorrection: true },
+      (tx) =>
+        Promise.all([
+          tx.patientMergeHistory.count({ where }),
+          tx.patientMergeHistory.findMany({
+            where,
+            orderBy: { doneAt: 'desc' },
+            skip,
+            take: safeLimit,
+            select: MERGE_HISTORY_SELECT,
+          }),
+        ]),
+    );
 
     return {
       items,
@@ -371,10 +391,12 @@ export class IdentityRepository {
   }
 
   async findMergeHistoryById(id: string) {
-    return this.prisma.patientMergeHistory.findUnique({
-      where: { id },
-      select: MERGE_HISTORY_SELECT,
-    });
+    return this.prisma.withContext({ isAdmin: true, identityCorrection: true }, (tx) =>
+      tx.patientMergeHistory.findUnique({
+        where: { id },
+        select: MERGE_HISTORY_SELECT,
+      }),
+    );
   }
 
   /**
@@ -514,6 +536,8 @@ export class IdentityRepository {
     };
 
     // Reassign core clinical entities
+    await moveModel('patientContact', 'patientContacts');
+    await moveModel('medicationDoseLog', 'medicationDoseLogs');
     await moveModel('encounter', 'encounters');
     await moveModel('observation', 'observations');
     await moveModel('condition', 'conditions');
@@ -540,13 +564,15 @@ export class IdentityRepository {
       });
 
       const activeTargetConsentKeys = new Set(
-        targetConsents.map((c) => `${c.granteeType}|${c.granteeId}|${c.dataType}|${c.purpose}`),
+        targetConsents.map(
+          (c) => `${c.granteeType}|${c.granteeId}|${c.dataType}|${c.purpose}|${c.accessType}`,
+        ),
       );
 
       const movedConsentIds: string[] = [];
       const supersededConsents: Record<string, unknown>[] = [];
       for (const sc of sourceConsents) {
-        const key = `${sc.granteeType}|${sc.granteeId}|${sc.dataType}|${sc.purpose}`;
+        const key = `${sc.granteeType}|${sc.granteeId}|${sc.dataType}|${sc.purpose}|${sc.accessType}`;
         if (sc.status === 'active' && activeTargetConsentKeys.has(key)) {
           // Supersede duplicate active grant to avoid constraint violation
           await tx.consent.update({
@@ -595,6 +621,8 @@ export class IdentityRepository {
     const reversedCounts: Record<string, number> = {};
 
     const labelToModel: Record<string, keyof Prisma.TransactionClient> = {
+      patientContacts: 'patientContact',
+      medicationDoseLogs: 'medicationDoseLog',
       encounters: 'encounter',
       observations: 'observation',
       conditions: 'condition',

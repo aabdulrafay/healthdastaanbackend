@@ -37,6 +37,7 @@ describe('PhrService', () => {
       createPatientIdentifier: jest.fn(),
       updatePatientIdentifier: jest.fn(),
       findPatientIdentifiers: jest.fn().mockResolvedValue([]),
+      findPatientIdentifierByLookupHash: jest.fn().mockResolvedValue(null),
       createEncounter: jest.fn(),
       findEncounters: jest.fn(),
       findEncounterById: jest.fn(),
@@ -87,7 +88,6 @@ describe('PhrService', () => {
     consentRepository = {
       findPractitionerByUserId: jest.fn().mockResolvedValue({
         id: 'practitioner-uuid-1',
-        verified: true,
         verificationStatus: 'approved',
       }),
       findUserOrganizationMemberships: jest.fn().mockResolvedValue([]),

@@ -189,8 +189,10 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         },
       });
       await prisma.practitioner.deleteMany({ where: { userId: { in: createdUserIds } } });
-      await prisma.patientIdentifier.deleteMany({ where: { patient: { userId: { in: createdUserIds } } } });
-      await prisma.patient.deleteMany({ where: { userId: { in: createdUserIds } } });
+      await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+        await tx.patientIdentifier.deleteMany({ where: { patient: { userId: { in: createdUserIds } } } });
+        await tx.patient.deleteMany({ where: { userId: { in: createdUserIds } } });
+      });
       await prisma.refreshToken.deleteMany({ where: { userId: { in: createdUserIds } } });
       await prisma.verificationCode.deleteMany({ where: { userId: { in: createdUserIds } } });
       await prisma.adminProfile.deleteMany({ where: { userId: { in: createdUserIds } } });
@@ -357,10 +359,12 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .expect(400);
 
       // Permanent records created atomically
-      const createdUser = await prisma.user.findUnique({
-        where: { id: patient1UserId },
-        include: { patient: { include: { identifiers: true } } },
-      });
+      const createdUser = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+        tx.user.findUnique({
+          where: { id: patient1UserId },
+          include: { patient: { include: { identifiers: true } } },
+        }),
+      );
       expect(createdUser?.status).toBe('active');
       expect(createdUser?.patient?.identifiers.some((i) => i.idType === 'cnic')).toBe(true);
 
@@ -381,24 +385,26 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
     it('keeps existing legacy pending_verification users working via verify-otp', async () => {
       const passwordHash = await bcrypt.hash(password, 10);
       const legacyCode = '333333';
-      const legacyUser = await prisma.user.create({
-        data: {
-          email: emails.patientLegacy,
-          passwordHash,
-          role: UserRole.patient,
-          status: UserStatus.pending_verification,
-          nationalityCode: 'PK',
-          patient: { create: { givenName: 'Legacy', familyName: 'User' } },
-          verificationCodes: {
-            create: {
-              channel: 'email',
-              purpose: 'verify_account',
-              codeHash: crypto.createHash('sha256').update(legacyCode).digest('hex'),
-              expiresAt: new Date(Date.now() + 600000),
+      const legacyUser = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+        tx.user.create({
+          data: {
+            email: emails.patientLegacy,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.pending_verification,
+            nationalityCode: 'PK',
+            patient: { create: { givenName: 'Legacy', familyName: 'User' } },
+            verificationCodes: {
+              create: {
+                channel: 'email',
+                purpose: 'verify_account',
+                codeHash: crypto.createHash('sha256').update(legacyCode).digest('hex'),
+                expiresAt: new Date(Date.now() + 600000),
+              },
             },
           },
-        },
-      });
+        }),
+      );
       createdUserIds.push(legacyUser.id);
 
       await request(app.getHttpServer())
@@ -461,9 +467,13 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .update(parallelCnic.replace(/\D/g, ''))
         .digest('hex');
 
-      const matchingIdentifiers = await prisma.patientIdentifier.findMany({
-        where: { lookupHash: cnicHash },
-      });
+      const matchingIdentifiers = await prisma.withContext(
+        { isAdmin: true, systemContext: true },
+        (tx) =>
+          tx.patientIdentifier.findMany({
+            where: { lookupHash: cnicHash },
+          }),
+      );
       expect(matchingIdentifiers).toHaveLength(1);
     });
   });
@@ -537,16 +547,18 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
 
       // Suspended account blocked on login, refresh, and active JWT
       const passwordHash = await bcrypt.hash(password, 10);
-      const susp = await prisma.user.create({
-        data: {
-          email: emails.suspendedPatient,
-          passwordHash,
-          role: UserRole.patient,
-          status: UserStatus.active,
-          nationalityCode: 'PK',
-          patient: { create: { givenName: 'Susp', familyName: 'User' } },
-        },
-      });
+      const susp = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+        tx.user.create({
+          data: {
+            email: emails.suspendedPatient,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: { create: { givenName: 'Susp', familyName: 'User' } },
+          },
+        }),
+      );
       createdUserIds.push(susp.id);
       const suspLogin = await request(app.getHttpServer())
         .post('/v1/auth/login')
@@ -735,12 +747,14 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       });
       expect(soloOrgMember?.organization.status).toBe('verified');
 
-      const audit = await prisma.auditLog.findFirst({
-        where: {
-          resourceId: practitioner1Id,
-          actionCode: 'PRACTITIONER_APPROVED',
-        },
-      });
+      const audit = await prisma.withContext({ isAdmin: true }, (tx) =>
+        tx.auditLog.findFirst({
+          where: {
+            resourceId: practitioner1Id,
+            actionCode: 'PRACTITIONER_APPROVED',
+          },
+        }),
+      );
       expect(audit).toBeDefined();
       expect(audit?.actorUserId).toBe(adminUserId);
 
