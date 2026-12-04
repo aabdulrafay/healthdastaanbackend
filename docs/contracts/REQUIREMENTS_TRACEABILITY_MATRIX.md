@@ -1,9 +1,9 @@
-# HealthDastaan Requirements Traceability Matrix (RTM — P3 DB Hardening Update)
+# HealthDastaan Requirements Traceability Matrix (RTM — P5 Contract Verification Update)
 
-- **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`) | **P3 DB Hardening Update:** 2026-12-04 (`fix/p3-db-hardening`, backend only)
-- **Commits:** `healthdastaanbackend@fix/p3-db-hardening` | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
+- **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`) | **P3 DB Hardening Update:** 2026-12-04 (`fix/p3-db-hardening`) | **P4 API Flows Update:** 2026-12-04 (`fix/p4-api-flows`) | **P5 Contract Verification Update:** 2026-12-04 (`test/p5-contract-verification`)
+- **Commits:** `healthdastaanbackend@test/p5-contract-verification` | `healthdastaanweb@29acb9b` | `healthdastaanadmin@5e0fafc` | `healthdastaanmobileapp@5cb205f`
 - **Contracts Baseline:** `UNIFIED_SRS_v6.md` (`FR-001`..`178`, `NFR-01`..`30`), `M1-M10_TEAM_REVIEW.md` (`146` UCs, `918` grouped scenarios, `U01`..`U14`), `USE_CASES.md` (`UC-01`..`UC-12`).
-- **Evidence Rule:** Implementation status reflects full-stack code inspection. Test status (`PASS` / `FAIL` / `BLOCKED` / `NOT RUN` / `NOT APPLICABLE`) reflects **actual isolated execution only**. On `fix/p3-db-hardening` (2026-12-04, `EMAIL_API_KEY=''`, `RUN_DB_TESTS='true'`), backend isolated tests passed across `27/27` unit suites (`251/251` tests) and E2E suites `database-rls`, `consent`, `phr`, `fhir`, `identity`, `admin`, `auth`, `approval-bypass` (plus `uc01-uc05` re-run).
+- **Evidence Rule:** Implementation status reflects full-stack code inspection. Test status (`PASS` / `FAIL` / `BLOCKED` / `NOT RUN` / `NOT APPLICABLE`) reflects **actual isolated execution only**. On `test/p5-contract-verification` (2026-12-04, `EMAIL_API_KEY=''`, `RUN_DB_TESTS='true'`), `test/zero-trust.e2e-spec.ts` passed **29/29** (covering OpenAPI/API_CATALOGUE parity for all 106 routes, 401/403/404, live account eligibility, cross-tenant/org isolation, payload tampering, and consent scope) and `test/use-cases.e2e-spec.ts` passed **14/14** (covering the full 10-step `USE_CASES.md` demo flow `UC-01..UC-12` plus M1/M3/M8/P5 readiness).
 - **CRITICAL SECURITY & ACCEPTANCE BLOCKER (`UC-M1-19` / `FR-097`):** Admin login still enforces password-only authentication with zero MFA/TOTP verification. Do not ship to production until Admin MFA is designed and implemented.
 
 ---

@@ -958,4 +958,26 @@ Reconciled and verified all backend controller endpoints against documentation a
 
 ---
 
+---
+
+## 25. P5 Contract Parity, Zero-Trust Matrix, Readiness Probe & End-to-End Demo Verification (December 4, 2026 — `test/p5-contract-verification`)
+
+### 25.1 Implemented Changes
+1. **Readiness Probe (`GET /v1/health/ready`)**:
+   - Added `GET /v1/health/ready` in `HealthController` / `HealthService` (`HealthModule` imports `FhirModule`), probing PostgreSQL (`PrismaService.isHealthy`) and HAPI FHIR (`HapiFhirClient.checkHealth`) in parallel, returning `200` (`status: 'ready'`) when both are healthy and `503 ServiceUnavailableException` (`status: 'not_ready'`) if either dependency is down.
+   - Re-exported `docs/contracts/openapi.json` (**106** total HTTP routes) and updated `docs/contracts/API_CATALOGUE.md`.
+2. **Single-Resource FHIR RLS Lookup Fix (`FhirService.exportSingleFhirResource`)**:
+   - During P5 zero-trust verification, `GET /v1/fhir/Observation/:id` returned `404` for a consented doctor because clinical tables check `app_identity_correction()` in RLS before `authorizedPatientIds` was resolved. Added `identityCorrection: true` to the initial lookup context in `exportSingleFhirResource`, followed immediately by `verifyClinicalAccess` (which enforces ownership / active `read` consent and logs granted/denied `audit_log`).
+3. **Zero-Trust Authorization & Contract Parity Suite (`test/zero-trust.e2e-spec.ts`)**:
+   - Verifies zero drift between live NestJS routes, `docs/contracts/openapi.json`, and `docs/contracts/API_CATALOGUE.md`.
+   - Tests unauthenticated `401`, live suspended account rejection (`401`), dual-role pending practitioner switch rejection (`403 PRACTITIONER_NOT_APPROVED`), public `/v1/health`, `/v1/health/ready`, `/v1/directory/practitioners`, cross-role `403`, cross-patient ownership isolation, cross-organization API client & consent isolation, malformed IDs / tampered practitioner fields, and `read` vs `write` consent scoping across `/v1/shared/*` and `/v1/fhir/*`.
+4. **Full End-to-End Demo Flow & P1 Workflows Suite (`test/use-cases.e2e-spec.ts`)**:
+   - Executes all 10 steps of `USE_CASES.md` (`UC-01` through `UC-12`) sequentially with synthetic data, plus P1 workflows for M1 logout/refresh revocation, M3 MPI duplicate detection/merge/undo, M8 organization onboarding/API client/OAuth2 `client_credentials`, and P5 readiness/liveness probes.
+
+### 25.2 Verification Results (`test/p5-contract-verification`)
+- `test/zero-trust.e2e-spec.ts`: **1 / 1 suite, 29 / 29 tests passed**.
+- `test/use-cases.e2e-spec.ts`: **1 / 1 suite, 14 / 14 tests passed**.
+
+---
+
 *This document is maintained under ADR-020 and must be updated synchronously with every significant module or configuration change.*
