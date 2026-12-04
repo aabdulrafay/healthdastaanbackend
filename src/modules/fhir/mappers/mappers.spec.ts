@@ -43,6 +43,14 @@ describe('FHIR R4 Core Mappers', () => {
             valueHmac: 'MRN-7890',
           },
         ],
+        contacts: [
+          {
+            name: 'Zainab Khan',
+            relationship: 'Spouse',
+            phone: '+923009998877',
+            isEmergency: true,
+          },
+        ],
         createdByOrganizationId: 'org-uuid-456',
       };
 
@@ -71,6 +79,12 @@ describe('FHIR R4 Core Mappers', () => {
         ]),
       );
       expect(fhir.managingOrganization?.reference).toBe('Organization/org-uuid-456');
+      expect(fhir.contact).toEqual([
+        expect.objectContaining({
+          name: { text: 'Zainab Khan' },
+          telecom: [expect.objectContaining({ system: 'phone', value: '+923009998877' })],
+        }),
+      ]);
     });
 
     it('should map FHIR Patient back to internal patient model', () => {
@@ -98,10 +112,12 @@ describe('FHIR R4 Core Mappers', () => {
         organizationId: 'org-123',
         status: ObservationStatus.final,
         category: 'vital_signs',
+        codeSystem: 'http://loinc.org',
         code: '8867-4',
         codeDisplay: 'Heart rate',
         valueNumeric: 75,
         unit: 'beats/minute',
+        unitCode: '/min',
         referenceLow: 60,
         referenceHigh: 100,
         effectiveTime: new Date('2026-11-17T10:00:00Z'),
@@ -116,6 +132,7 @@ describe('FHIR R4 Core Mappers', () => {
       expect(fhir.code.coding?.[0].code).toBe('8867-4');
       expect(fhir.valueQuantity?.value).toBe(75);
       expect(fhir.valueQuantity?.unit).toBe('beats/minute');
+      expect(fhir.valueQuantity?.code).toBe('/min');
       expect(fhir.referenceRange?.[0].low?.value).toBe(60);
       expect(fhir.referenceRange?.[0].high?.value).toBe(100);
       expect(fhir.subject?.reference).toBe('Patient/patient-123');
@@ -206,6 +223,7 @@ describe('FHIR R4 Core Mappers', () => {
         organizationId: 'org-1',
         encounterId: 'enc-1',
         code: 'E11.9',
+        codeSystem: ConditionMapper.ICD10_SYSTEM,
         codeDisplay: 'Type 2 diabetes mellitus without complications',
         clinicalStatus: ConditionClinicalStatus.active,
         verificationStatus: ConditionVerificationStatus.confirmed,

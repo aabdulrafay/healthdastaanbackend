@@ -64,10 +64,12 @@ describe('Authentication Module (e2e)', () => {
           where: { contactEmail: patientEmail, isIndividual: true },
         });
         await prisma.practitioner.deleteMany({ where: { userId: patientUserId } });
-        await prisma.patientIdentifier.deleteMany({
-          where: { patient: { userId: patientUserId } },
+        await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+          await tx.patientIdentifier.deleteMany({
+            where: { patient: { userId: patientUserId } },
+          });
+          await tx.patient.deleteMany({ where: { userId: patientUserId } });
         });
-        await prisma.patient.deleteMany({ where: { userId: patientUserId } });
         await prisma.refreshToken.deleteMany({ where: { userId: patientUserId } });
         await prisma.verificationCode.deleteMany({ where: { userId: patientUserId } });
         await prisma.user.deleteMany({ where: { id: patientUserId } });
@@ -256,10 +258,12 @@ describe('Authentication Module (e2e)', () => {
     expect(res.body.message).toContain('verified');
 
     // Verify user + patient + identifiers are now created & active in database
-    const userInDb = await prisma.user.findUnique({
-      where: { id: patientUserId },
-      include: { patient: { include: { identifiers: true } } },
-    });
+    const userInDb = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+      tx.user.findUnique({
+        where: { id: patientUserId },
+        include: { patient: { include: { identifiers: true } } },
+      }),
+    );
     expect(userInDb).toBeDefined();
     expect(userInDb?.status).toBe('active');
     expect(userInDb?.emailVerifiedAt).toBeDefined();
@@ -496,10 +500,12 @@ describe('Authentication Module (e2e)', () => {
     expect(res.body.roles).not.toContain('practitioner');
 
     // Verify in database: user has both patient and practitioner profiles!
-    const userInDb = await prisma.user.findUnique({
-      where: { id: patientUserId },
-      include: { patient: true, practitioner: true },
-    });
+    const userInDb = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+      tx.user.findUnique({
+        where: { id: patientUserId },
+        include: { patient: true, practitioner: true },
+      }),
+    );
 
     expect(userInDb?.patient).toBeDefined();
     expect(userInDb?.practitioner).toBeDefined();

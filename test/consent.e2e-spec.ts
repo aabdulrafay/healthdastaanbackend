@@ -95,49 +95,55 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // 2. Seed Patient A
-    const userA = await prisma.user.create({
-      data: {
-        email: patientEmailA,
-        phone: patientPhoneA,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        patient: {
-          create: {
-            givenName: 'Faiza',
-            familyName: 'Rehman',
-            gender: Gender.female,
-            dob: new Date('1994-08-15'),
+    // 2. Seed Patient A & Patient B under system/admin RLS context
+    const { userA, userB } = await prisma.withContext(
+      { isAdmin: true, systemContext: true },
+      async (tx) => {
+        const createdA = await tx.user.create({
+          data: {
+            email: patientEmailA,
+            phone: patientPhoneA,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Faiza',
+                familyName: 'Rehman',
+                gender: Gender.female,
+                dob: new Date('1994-08-15'),
+              },
+            },
           },
-        },
+          include: { patient: true },
+        });
+
+        const createdB = await tx.user.create({
+          data: {
+            email: patientEmailB,
+            phone: patientPhoneB,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Kamran',
+                familyName: 'Ali',
+                gender: Gender.male,
+                dob: new Date('1990-02-28'),
+              },
+            },
+          },
+          include: { patient: true },
+        });
+
+        return { userA: createdA, userB: createdB };
       },
-      include: { patient: true },
-    });
+    );
     userAId = userA.id;
     patientAId = userA.patient!.id;
-
-    // 3. Seed Patient B
-    const userB = await prisma.user.create({
-      data: {
-        email: patientEmailB,
-        phone: patientPhoneB,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        patient: {
-          create: {
-            givenName: 'Kamran',
-            familyName: 'Ali',
-            gender: Gender.male,
-            dob: new Date('1990-02-28'),
-          },
-        },
-      },
-      include: { patient: true },
-    });
     userBId = userB.id;
     patientBId = userB.patient!.id;
 
@@ -158,7 +164,6 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
             registrationNumber: `PMC-${testRunId}`,
             registrationAuthority: 'PMDC',
             category: PractitionerCategory.general_physician,
-            verified: true,
             verificationStatus: ApprovalStatus.approved,
           },
         },
@@ -194,9 +199,11 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
       const userIds = [userAId, userBId, doctorUserId].filter(Boolean);
 
       if (patientIds.length > 0) {
-        await prisma.patientEmbedding.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.consent.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.patient.deleteMany({ where: { id: { in: patientIds } } });
+        await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+          await tx.patientEmbedding.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.consent.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
+        });
       }
 
       if (practitionerId) {
@@ -602,29 +609,37 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
 
   describe('Audit Log Immutability (Database Trigger & RLS)', () => {
     it('should reject UPDATE operations on audit_log table via database trigger/RLS', async () => {
-      const logEntry = await prisma.auditLog.findFirst({
-        where: { patientId: patientAId },
-      });
+      const logEntry = await prisma.withContext({ isAdmin: true }, (tx) =>
+        tx.auditLog.findFirst({
+          where: { patientId: patientAId },
+        }),
+      );
       expect(logEntry).toBeDefined();
 
       await expect(
-        prisma.auditLog.update({
-          where: { id: logEntry!.id },
-          data: { actionCode: 'tampered.code' },
-        }),
+        prisma.withContext({ isAdmin: true }, (tx) =>
+          tx.auditLog.update({
+            where: { id: logEntry!.id },
+            data: { actionCode: 'tampered.code' },
+          }),
+        ),
       ).rejects.toThrow(/permission denied|append-only|42501|No record was found for an update/i);
     });
 
     it('should reject DELETE operations on audit_log table via database trigger/RLS', async () => {
-      const logEntry = await prisma.auditLog.findFirst({
-        where: { patientId: patientAId },
-      });
+      const logEntry = await prisma.withContext({ isAdmin: true }, (tx) =>
+        tx.auditLog.findFirst({
+          where: { patientId: patientAId },
+        }),
+      );
       expect(logEntry).toBeDefined();
 
       await expect(
-        prisma.auditLog.delete({
-          where: { id: logEntry!.id },
-        }),
+        prisma.withContext({ isAdmin: true }, (tx) =>
+          tx.auditLog.delete({
+            where: { id: logEntry!.id },
+          }),
+        ),
       ).rejects.toThrow(/permission denied|append-only|42501|No record was found for a delete/i);
     });
   });

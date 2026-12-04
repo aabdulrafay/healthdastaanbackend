@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   ServiceUnavailableException,
   InternalServerErrorException,
@@ -215,8 +216,16 @@ export class PhrService {
       await this.verifyClinicalAccess(user, patientId, dataType);
     }
 
+    let ownPatientId = user.patientId || undefined;
+    if (!ownPatientId && user.roles?.includes('patient')) {
+      const ownPatient = await this.phrRepository.findPatientByUserId(user.id);
+      if (ownPatient) {
+        ownPatientId = ownPatient.id;
+      }
+    }
+
     const isSelfAccess =
-      Boolean(user.patientId && user.patientId === patientId) || !requestedPatientId;
+      Boolean(ownPatientId && ownPatientId === patientId) || !requestedPatientId;
 
     const ctx: DbContext = {
       patientId: isSelfAccess ? patientId : undefined,
@@ -283,7 +292,19 @@ export class PhrService {
     const isCnic =
       idTypeStr === 'cnic' ||
       idTypeStr === 'cnic_hash' ||
-      dto.system === 'PK-CNIC';
+      dto.system === 'PK-CNIC' ||
+      dto.system === 'https://healthdastaan.com/fhir/sid/pk-cnic';
+
+    let canonicalSystem = dto.system.trim();
+    if (isCnic) {
+      canonicalSystem = 'https://healthdastaan.com/fhir/sid/pk-cnic';
+    } else if (idTypeStr === 'passport') {
+      canonicalSystem = 'https://healthdastaan.com/fhir/sid/passport';
+    } else if (idTypeStr === 'phone') {
+      canonicalSystem = 'https://healthdastaan.com/fhir/sid/phone';
+    } else if (idTypeStr === 'hospital_mrn' && dto.organizationId) {
+      canonicalSystem = `https://healthdastaan.com/fhir/sid/org/${dto.organizationId}/mrn`;
+    }
 
     if (isCnic) {
       const digitsOnly = finalValue.replace(/\D/g, '');
@@ -292,6 +313,17 @@ export class PhrService {
 
         finalValue = encryptCnic(digitsOnly, encKey);
         lookupHash = hashCnicHmac(digitsOnly, cnicSecret);
+
+        const existingGlobal = await this.phrRepository.findPatientIdentifierByLookupHash(lookupHash);
+        if (
+          existingGlobal &&
+          existingGlobal.patientId !== patientId &&
+          existingGlobal.verifiedStatus === 'verified'
+        ) {
+          throw new ConflictException(
+            'This national identifier is already registered to another verified patient record',
+          );
+        }
 
         // Safe migration / re-verification for existing records:
         // Check if patient already has a legacy hash record
@@ -333,7 +365,7 @@ export class PhrService {
       {
         patientId,
         idType: isCnic ? IdentifierType.cnic : dto.idType,
-        system: dto.system.trim(),
+        system: canonicalSystem,
         value: finalValue,
         lookupHash,
         organizationId: dto.organizationId || null,
@@ -385,7 +417,8 @@ export class PhrService {
     const isCnic =
       idTypeStr === 'cnic' ||
       idTypeStr === 'cnic_hash' ||
-      ident.system === 'PK-CNIC';
+      ident.system === 'PK-CNIC' ||
+      ident.system === 'https://healthdastaan.com/fhir/sid/pk-cnic';
 
     if (!isCnic) {
       return ident;
@@ -483,9 +516,17 @@ export class PhrService {
       }
     }
 
+    let resolvedPatientId = user.patientId || undefined;
+    if (!resolvedPatientId && user.roles?.includes('patient')) {
+      const patient = await this.phrRepository.findPatientByUserId(user.id);
+      if (patient) {
+        resolvedPatientId = patient.id;
+      }
+    }
+
     return {
       userId: user.id,
-      patientId: user.patientId || undefined,
+      patientId: resolvedPatientId,
       practitionerId: user.practitionerId || undefined,
       organizationId: user.organizationIds?.[0] || undefined,
       authorizedPatientIds: Array.from(authorizedIds),
@@ -639,7 +680,7 @@ export class PhrService {
         code: dto.code.trim(),
         codeDisplay: dto.codeDisplay?.trim() || null,
         clinicalStatus: dto.clinicalStatus,
-        verificationStatus: dto.verificationStatus || 'confirmed',
+        verificationStatus: dto.verificationStatus || 'unconfirmed',
         onsetDate: dto.onsetDate ? new Date(dto.onsetDate) : null,
         abatementDate: dto.abatementDate ? new Date(dto.abatementDate) : null,
         recordedByUserId: user.id,

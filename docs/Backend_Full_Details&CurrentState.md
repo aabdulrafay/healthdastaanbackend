@@ -898,4 +898,30 @@ Reconciled and verified all backend controller endpoints against documentation a
 
 ---
 
+---
+
+## 23. P3 Database Hardening, Schema & RLS Stabilization (December 4, 2026 — `fix/p3-db-hardening`)
+
+### 23.1 Ordered Migrations & Per-Migration Recovery / Rollback Notes
+1. `20261204100000_rls_fail_closed_and_patient_rls` — Added `app_is_admin()` (`app.is_admin`) and `app_is_system()` (`app.system_context`); replaced `ELSE true` / `WITH CHECK (true)` on `consents` & `audit_log` with fail-closed policies; enabled & forced RLS on `patients` and `patient_identifiers`.
+   - **Rollback:** Re-apply prior `20261116183000` policies on `consents`/`audit_log` and `ALTER TABLE patients / patient_identifiers NO FORCE ROW LEVEL SECURITY; DISABLE ROW LEVEL SECURITY; DROP FUNCTION app_is_admin(), app_is_system();`.
+2. `20261204101000_patient_identifiers_uris_and_unique_rules` — Backfilled canonical `https://healthdastaan.com/fhir/sid/*` URIs; created `patient_identifiers_verified_national_hash_uidx`, `patient_identifiers_verified_passport_val_uidx`, `patient_identifiers_org_mrn_uidx`.
+   - **Rollback:** `DROP INDEX` on the 3 new partial unique indexes; `system` URIs remain backwards-compatible or can be restored from pre-migration snapshot.
+3. `20261204102000_drop_legacy_identifier_type_value_idx` — Validated CNIC `lookup_hash` non-null & replacement index existence, then dropped `patient_identifiers_id_type_value_idx`.
+   - **Rollback:** `CREATE INDEX patient_identifiers_id_type_value_idx ON patient_identifiers (id_type, value);`.
+4. `20261204103000_consents_access_type_split` — Added `ConsentAccessType` (`read`, `write`), `consents.access_type` (`DEFAULT 'read'`), and recreated `consents_active_unique_idx` & `idx_consents_check_perf` including `access_type`.
+   - **Rollback:** Recreate `consents_active_unique_idx` & `idx_consents_check_perf` without `access_type`, `ALTER TABLE consents DROP COLUMN access_type; DROP TYPE "ConsentAccessType";`.
+5. `20261204104000_clinical_terminology_contacts_allergies_dose_logs` — Created `patient_contacts` (with RLS + `healthdastaan_app` grants), added `code_system` on 7 clinical tables + `observations.unit_code` (validated backfill only: `85354-9`/`8867-4` -> `http://loinc.org`; `bpm`/`beats/minute` -> `/min`; `73211009` & `91936005` -> `http://snomed.info/sct`), changed `conditions.verification_status` default to `'unconfirmed'`, added allergy classification columns (`AllergyCategory`, `AllergyType`, `AllergyCriticality`, `AllergyVerificationStatus`), and created `medication_dose_logs` (`MedicationDoseStatus`, with RLS + grants).
+   - **Rollback:** Drop `medication_dose_logs`, `patient_contacts`, new columns & enums; restore `conditions.verification_status` default `'confirmed'`.
+6. `20261204105000_practitioners_unique_license_drop_verified` — Validated zero duplicate licenses, added `practitioners_registration_authority_registration_number_key` and normalized `practitioners_normalized_authority_number_uidx`, and dropped `practitioners.verified`.
+   - **Rollback:** `ALTER TABLE practitioners ADD COLUMN verified BOOLEAN NOT NULL DEFAULT false;` (backfill from `verification_status = 'approved'`), drop unique constraint & normalized index.
+
+### 23.2 Service, MPI & Seed Updates
+- `PrismaService` / `DbContext`: Added `isAdmin` (`app.is_admin`) and `systemContext` (`app.system_context`); updated `AuthRepository`, `AuditRepository`, `ConsentRepository`, `PhrRepository`/`PhrService`, `AdminRepository`, `IdentityRepository`/`IdentityService`, and `FhirService` for fail-closed RLS.
+- `IdentityService`: Replaced `SELECT ... FOR UPDATE` on append-only `patient_merge_history` in `undoMerge` with `pg_advisory_xact_lock(hashtext(historyId))`; included `patient_contacts` and `medication_dose_logs` in merge/undo; included `accessType` in consent collision keys; preserved `lookupHash` on undo.
+- `prisma/seed.ts`: Updated with idempotent non-production demo & MPI candidate seed records under `withContext({ isAdmin: true, systemContext: true, identityCorrection: true })`.
+- **Reported Gap (Out of P3 Scope):** No organization-facing endpoint exists for organizations to enter patient identifiers and route collisions into the MPI matching/linking flow.
+
+---
+
 *This document is maintained under ADR-020 and must be updated synchronously with every significant module or configuration change.*

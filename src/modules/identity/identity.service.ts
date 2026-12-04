@@ -464,7 +464,7 @@ export class IdentityService {
     const accountTransferred = !targetBefore.userId && !!sourceBefore.userId;
 
     const mergeResult = await this.prisma.withContext(
-      { userId: doneByUserId, identityCorrection: true },
+      { userId: doneByUserId, isAdmin: true, identityCorrection: true },
       async (tx) => {
         // Step 0: Acquire deterministic row-level locks on both patients to prevent deadlocks and serialize concurrent merges
         const [firstLockId, secondLockId] = [dto.sourcePatientId, dto.targetPatientId].sort();
@@ -689,10 +689,11 @@ export class IdentityService {
     const sourceSnapshot = snapshot.sourcePatientSnapshot as any;
 
     await this.prisma.withContext(
-      { userId: doneByUserId, identityCorrection: true },
+      { userId: doneByUserId, isAdmin: true, identityCorrection: true },
       async (tx) => {
-        // Acquire row-level lock on the original merge history record to serialize concurrent undos
-        await tx.$queryRaw`SELECT id FROM patient_merge_history WHERE id = ${historyId}::uuid FOR UPDATE`;
+        // Acquire transaction-scoped advisory lock on historyId to serialize concurrent undos
+        // (patient_merge_history is append-only and healthdastaan_app has no UPDATE privilege for FOR UPDATE)
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${historyId}))`;
 
         // Atomic concurrency check inside transaction against duplicate undos
         const existingUndoInTx = await tx.patientMergeHistory.findFirst({
@@ -736,6 +737,7 @@ export class IdentityService {
                 idType: dIdent.idType,
                 system: dIdent.system,
                 value: dIdent.value,
+                lookupHash: dIdent.lookupHash ?? null,
                 verifiedStatus: dIdent.verifiedStatus ?? 'unverified',
                 organizationId: dIdent.organizationId ?? null,
               },
@@ -872,7 +874,7 @@ export class IdentityService {
     }
 
     const moveResult = await this.prisma.withContext(
-      { userId: adminUserId, identityCorrection: true },
+      { userId: adminUserId, isAdmin: true, identityCorrection: true },
       async (tx) => {
         // Step 0: Acquire deterministic row-level locks on both patients
         const [firstLockId, secondLockId] = [dto.sourcePatientId, dto.targetPatientId].sort();

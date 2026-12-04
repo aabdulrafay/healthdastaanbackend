@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import {
   ConsentStatus,
+  ConsentAccessType,
   ConsentGranteeType,
   ConsentDataType,
   ConsentPurpose,
@@ -92,7 +93,6 @@ describe('ConsentService (Unit Tests)', () => {
         givenName: 'Ali',
         familyName: 'Raza',
         registrationNumber: 'PMC-12345',
-        verified: true,
         verificationStatus: 'approved',
       } as any);
 
@@ -358,7 +358,6 @@ describe('ConsentService (Unit Tests)', () => {
     it('should allow approved practitioner to view consents where they are the grantee', async () => {
       repository.findPractitionerByUserId.mockResolvedValue({
         id: 'practitioner-1',
-        verified: true,
         verificationStatus: 'approved',
       } as any);
       repository.findUserOrganizationMemberships.mockResolvedValue([]);
@@ -383,7 +382,6 @@ describe('ConsentService (Unit Tests)', () => {
     it('should reject unapproved practitioner calling listReceivedConsents', async () => {
       repository.findPractitionerByUserId.mockResolvedValue({
         id: 'practitioner-pending',
-        verified: false,
         verificationStatus: 'pending',
       } as any);
       repository.findUserOrganizationMemberships.mockResolvedValue([]);
@@ -512,6 +510,7 @@ describe('ConsentService (Unit Tests)', () => {
         granteeId: 'org-1',
         dataType: ConsentDataType.vitals,
         purpose: undefined,
+        accessType: ConsentAccessType.read,
       });
     });
   });

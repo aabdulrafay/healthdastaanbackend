@@ -48,7 +48,6 @@ describe('FhirService', () => {
     mockConsentRepo = {
       findPractitionerByUserId: jest.fn().mockResolvedValue({
         id: 'doc-1',
-        verified: true,
         verificationStatus: 'approved',
       }),
       findUserOrganizationMemberships: jest.fn().mockResolvedValue([]),

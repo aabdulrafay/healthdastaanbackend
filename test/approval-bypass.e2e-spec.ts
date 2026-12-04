@@ -78,24 +78,28 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     });
     adminUserId = admin.id;
 
-    const targetPatientUser = await prisma.user.create({
-      data: {
-        email: targetPatientEmail,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        patient: {
-          create: {
-            givenName: 'Target',
-            familyName: 'Patient',
-            gender: Gender.female,
-            dob: new Date('1992-05-10'),
+    const targetPatientUser = await prisma.withContext(
+      { isAdmin: true, systemContext: true },
+      (tx) =>
+        tx.user.create({
+          data: {
+            email: targetPatientEmail,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Target',
+                familyName: 'Patient',
+                gender: Gender.female,
+                dob: new Date('1992-05-10'),
+              },
+            },
           },
-        },
-      },
-      include: { patient: true },
-    });
+          include: { patient: true },
+        }),
+    );
     targetPatientUserId = targetPatientUser.id;
     targetPatientId = targetPatientUser.patient!.id;
 
@@ -125,9 +129,11 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         targetPatientUserId,
       ].filter(Boolean);
 
-      await prisma.consent.deleteMany({
-        where: { patientId: targetPatientId },
-      });
+      await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+        tx.consent.deleteMany({
+          where: { patientId: targetPatientId },
+        }),
+      );
       await prisma.practitionerRole.deleteMany({
         where: { practitioner: { userId: { in: userIds } } },
       });
@@ -143,11 +149,13 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       await prisma.practitioner.deleteMany({
         where: { userId: { in: userIds } },
       });
-      await prisma.patientIdentifier.deleteMany({
-        where: { patient: { userId: { in: userIds } } },
-      });
-      await prisma.patient.deleteMany({
-        where: { userId: { in: userIds } },
+      await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+        await tx.patientIdentifier.deleteMany({
+          where: { patient: { userId: { in: userIds } } },
+        });
+        await tx.patient.deleteMany({
+          where: { userId: { in: userIds } },
+        });
       });
       await prisma.refreshToken.deleteMany({
         where: { userId: { in: userIds } },
