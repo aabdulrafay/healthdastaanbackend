@@ -491,6 +491,32 @@ model VerificationCode {
   @@map("verification_codes")
 }
 
+model PendingRegistration {
+  id                 String              @id @default(uuid()) @map("id") @db.Uuid
+  registrationType   UserRole            @map("registration_type")
+  email              String?             @map("email")
+  phone              String?             @map("phone")
+  cnicLookupHash     String?             @map("cnic_lookup_hash")
+  registrationNumber String?             @map("registration_number")
+  channel            VerificationChannel @map("channel")
+  codeHash           String              @map("code_hash")
+  attempts           Int                 @default(0) @map("attempts")
+  resendCount        Int                 @default(0) @map("resend_count")
+  lastSentAt         DateTime            @default(now()) @map("last_sent_at") @db.Timestamptz(6)
+  payloadJson        Json                @map("payload_json") @db.JsonB
+  expiresAt          DateTime            @map("expires_at") @db.Timestamptz(6)
+  consumedAt         DateTime?           @map("consumed_at") @db.Timestamptz(6)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([email])
+  @@index([phone])
+  @@index([cnicLookupHash])
+  @@index([registrationNumber])
+  @@index([expiresAt])
+  @@map("pending_registrations")
+}
+
 model Patient {
   id                      String    @id @default(uuid()) @map("id") @db.Uuid
   userId                  String?   @unique @map("user_id") @db.Uuid

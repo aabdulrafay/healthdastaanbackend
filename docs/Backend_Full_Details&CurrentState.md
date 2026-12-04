@@ -866,4 +866,36 @@ Reconciled and verified all backend controller endpoints against documentation a
 
 ---
 
+## 22. P2 Auth, OTP-First Registration & RBAC Stabilization (December 4, 2026 — `fix/p2-auth-rbac`)
+
+### 22.1 Implemented P2 Fixes
+1. **OTP-First Registration & MPI Resolution (`UC-01`, `UC-03`, `FR-001`, `BR-M1-01`)**:
+   - Added `pending_registrations` migration (`20261203120000_add_pending_registrations`). Zero permanent `User`, `Patient`, `Practitioner`, `Organization`, or `PatientIdentifier` rows are created prior to OTP verification.
+   - Passwords are stored bcrypt-hashed and Pakistani CNICs AES-256-GCM encrypted + HMAC-indexed inside `pending_registrations.payload_json`. Expired challenges are cleaned up automatically and never block subsequent registrations.
+   - `POST /v1/auth/verify-otp` atomically claims the challenge under PostgreSQL advisory locks (`pg_advisory_xact_lock`), resolves/links or checks duplicates against MPI (`IdentityService`), creates permanent records inside one transaction, and preserves compatibility for existing `pending_verification` users via `verification_codes`.
+   - Added `POST /v1/auth/roles/practitioner` (`@Roles('patient')`) as the authorized workflow for existing verified patients adding the practitioner role, while blocking unauthenticated public role linking (`409 Conflict`).
+2. **Resend OTP, CNIC Login, Role Switching & Session Security (`UC-01`, `UC-02`, `UC-03`)**:
+   - Implemented `POST /v1/auth/resend-otp` (`@Throttle` 3/60s, anti-enumeration identical 200 responses, invalidates previous OTP).
+   - Added PK CNIC HMAC lookup to `POST /v1/auth/login`; rejected unapproved practitioners with `403` and `errorCode: 'PRACTITIONER_NOT_APPROVED'` (zero tokens).
+   - Added `POST /v1/auth/switch-role` validating live DB eligibility and `verificationStatus === 'approved'`.
+   - Bound access JWTs to session `familyId` (`fid`) and revoked the whole token family on `logout` and refresh-token reuse.
+3. **Admin Practitioner Verification (`UC-04`) & Removal of `practitioners.verified`**:
+   - Added `GET /v1/admin/practitioners?status=...` (pending-first ordering), `GET /v1/admin/practitioners/:id` (attaching backend proxy `downloadUrl`), `GET /v1/admin/practitioners/:id/credentials/:credentialId` (authenticated R2 proxy stream), `POST /v1/admin/practitioners/:id/approve`, and `POST /v1/admin/practitioners/:id/reject` (`reason` required).
+   - Enforced verified active user check (`USER_NOT_VERIFIED`), optimistic `WHERE verificationStatus = 'pending'` concurrency guard (`409`), solo organization activation only on approval, and atomic `PRACTITIONER_APPROVED` / `PRACTITIONER_REJECTED` `audit_log` writes in one `$transaction`.
+   - Removed all TypeScript code references to duplicate `practitioners.verified` column (`verificationStatus` is single source of truth; schema drop deferred to P3).
+4. **Role Guards (`UC-05`) & Swagger Contracts**:
+   - Hardened `RolesGuard` with startup and runtime validation rejecting unknown role strings (`VALID_SYSTEM_ROLES`).
+   - Added `@UseGuards(JwtAuthGuard, RolesGuard)` and `@Roles('patient')` on `PhrController`, while restricting `POST`/`PATCH /v1/phr/encounters` and `POST`/`PATCH /v1/phr/medication-requests` to `@Roles('practitioner', 'org_staff')` (`403` for patients).
+   - Restricted `GET /v1/consents/received` to `@Roles('practitioner', 'org_staff')` only (removing `'doctor'`, `'nurse'`, `'facility_admin'`, `'admin'`).
+   - Added request/response DTOs and `ErrorResponseDto` Swagger decorators across `auth`, `admin`, `consent`, and `phr` controllers.
+5. **Known Critical Blocker (`UC-M1-19`, `FR-097`)**:
+   - Admin MFA enforcement is confirmed missing in backend (`AuthService.login`, `AdminService`) and admin portal; documented as a Critical security and acceptance blocker without faking.
+
+### 22.2 Verification Results (`fix/p2-auth-rbac`)
+- `npx tsc --noEmit`, `npx eslint "{src,apps,libs,test}/**/*.ts"`, `npx prisma validate`, `npm run build`: **0 errors** (Exit code 0).
+- Unit tests (`$env:NODE_ENV='test'; npm test -- --runInBand`): **27 / 27 suites, 251 / 251 tests passed**.
+- E2E tests (`test/uc01-uc05.e2e-spec.ts`, `test/auth.e2e-spec.ts`, `test/approval-bypass.e2e-spec.ts`, `test/phr.e2e-spec.ts`, `test/admin.e2e-spec.ts`, `test/consent.e2e-spec.ts`, `test/app.e2e-spec.ts`, executed with `NODE_ENV=test` and `EMAIL_API_KEY=''`): **7 / 7 suites, 111 / 111 tests passed** (`identity`, `organizations`, `fhir`, and `database-rls` E2E suites were not part of this verification run).
+
+---
+
 *This document is maintained under ADR-020 and must be updated synchronously with every significant module or configuration change.*

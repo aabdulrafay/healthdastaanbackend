@@ -8,6 +8,8 @@ export interface JwtPayload {
   sub: string;
   roles: string[];
   role?: string;
+  activeRole?: string;
+  fid?: string;
   email?: string | null;
   phone?: string | null;
   iat?: number;
@@ -57,6 +59,17 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       );
     }
 
+    // If token is bound to a refresh-token session family, ensure the session has not been revoked
+    if (payload.fid && typeof this.authRepository.hasActiveSessionInFamily === 'function') {
+      const hasActiveSession = await this.authRepository.hasActiveSessionInFamily(
+        payload.sub,
+        payload.fid,
+      );
+      if (!hasActiveSession) {
+        throw new UnauthorizedException('Session has been revoked');
+      }
+    }
+
     // Recompute active, administrator-approved roles dynamically from live database state
     const roles: string[] = [];
     if (user.patient) {
@@ -64,9 +77,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
 
     const isPractitionerApproved = Boolean(
-      user.practitioner &&
-        user.practitioner.verified === true &&
-        user.practitioner.verificationStatus === 'approved',
+      user.practitioner && user.practitioner.verificationStatus === 'approved',
     );
     if (isPractitionerApproved) {
       roles.push('practitioner');
@@ -105,6 +116,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Account does not have an approved active role');
     }
 
+    if (payload.activeRole && !roles.includes(payload.activeRole)) {
+      throw new UnauthorizedException('Requested active role is no longer approved or active');
+    }
+
     const fullName = user.patient
       ? `${user.patient.givenName} ${user.patient.familyName}`.trim()
       : user.practitioner
@@ -114,7 +129,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     return {
       id: user.id,
       roles,
-      role: roles[0] || user.role,
+      role: payload.activeRole || roles[0] || user.role,
+      activeRole: payload.activeRole || roles[0] || user.role,
       status: user.status,
       nationalityCode: user.nationalityCode || null,
       fullName,
@@ -122,7 +138,6 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       phone: user.phone,
       patientId: user.patient?.id || null,
       practitionerId: isPractitionerApproved ? user.practitioner?.id || null : null,
-      practitionerVerified: isPractitionerApproved,
       practitionerVerificationStatus: user.practitioner?.verificationStatus || null,
       organizationIds: verifiedMemberships.map((m: any) => m.organizationId),
     };

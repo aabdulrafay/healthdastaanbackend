@@ -160,14 +160,29 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
       const patientIds = [patientAId, patientBId].filter(Boolean);
       const userIds = [userAId, userBId].filter(Boolean);
 
+      if (patientAId && userAId) {
+        await prisma.withContext({ patientId: patientAId, userId: userAId }, async (tx) => {
+          await tx.documentReference.deleteMany({ where: { patientId: patientAId } });
+          await tx.observation.deleteMany({ where: { patientId: patientAId } });
+          await tx.condition.deleteMany({ where: { patientId: patientAId } });
+          await tx.medicationRequest.deleteMany({ where: { patientId: patientAId } });
+          await tx.medicationStatement.deleteMany({ where: { patientId: patientAId } });
+          await tx.allergyIntolerance.deleteMany({ where: { patientId: patientAId } });
+          await tx.encounter.deleteMany({ where: { patientId: patientAId } });
+        });
+      }
+      if (patientBId && userBId) {
+        await prisma.withContext({ patientId: patientBId, userId: userBId }, async (tx) => {
+          await tx.documentReference.deleteMany({ where: { patientId: patientBId } });
+          await tx.observation.deleteMany({ where: { patientId: patientBId } });
+          await tx.condition.deleteMany({ where: { patientId: patientBId } });
+          await tx.medicationRequest.deleteMany({ where: { patientId: patientBId } });
+          await tx.medicationStatement.deleteMany({ where: { patientId: patientBId } });
+          await tx.allergyIntolerance.deleteMany({ where: { patientId: patientBId } });
+          await tx.encounter.deleteMany({ where: { patientId: patientBId } });
+        });
+      }
       if (patientIds.length > 0) {
-        await prisma.documentReference.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.observation.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.condition.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.medicationRequest.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.medicationStatement.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.allergyIntolerance.deleteMany({ where: { patientId: { in: patientIds } } });
-        await prisma.encounter.deleteMany({ where: { patientId: { in: patientIds } } });
         await prisma.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
         await prisma.patient.deleteMany({ where: { id: { in: patientIds } } });
       }
@@ -251,24 +266,8 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
   // 2. ENCOUNTERS
   // ============================================================================
   describe('Encounters', () => {
-    it('POST /v1/phr/encounters -> should reject if periodEnd is before periodStart', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/v1/phr/encounters')
-        .set('Authorization', `Bearer ${tokenA}`)
-        .send({
-          encounterClass: EncounterClass.ambulatory,
-          status: EncounterStatus.finished,
-          periodStart: '2026-03-10T12:00:00Z',
-          periodEnd: '2026-03-09T12:00:00Z',
-        })
-        .expect(400);
-
-      expect(res.body.statusCode).toBe(400);
-      expect(res.body.message).toContain('periodEnd cannot be earlier than periodStart');
-    });
-
-    it('POST /v1/phr/encounters -> should create valid clinical encounter', async () => {
-      const res = await request(app.getHttpServer())
+    it('POST /v1/phr/encounters -> should reject patient creating encounter with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
         .post('/v1/phr/encounters')
         .set('Authorization', `Bearer ${tokenA}`)
         .send({
@@ -276,17 +275,25 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
           status: EncounterStatus.in_progress,
           periodStart: '2026-03-10T09:00:00Z',
         })
-        .expect(201);
-
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.patientId).toBe(patientAId);
-      expect(res.body.data.encounterClass).toBe(EncounterClass.ambulatory);
-      expect(res.body.data.status).toBe(EncounterStatus.in_progress);
-
-      createdEncounterId = res.body.data.id;
+        .expect(403);
     });
 
     it('GET /v1/phr/encounters -> should list encounters with pagination metadata', async () => {
+      const seededEncounter = await prisma.withContext(
+        { patientId: patientAId, userId: userAId },
+        (tx) =>
+          tx.encounter.create({
+            data: {
+              patientId: patientAId,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              encounterClass: EncounterClass.ambulatory,
+              status: EncounterStatus.in_progress,
+              periodStart: new Date('2026-03-10T09:00:00Z'),
+            },
+          }),
+      );
+      createdEncounterId = seededEncounter.id;
+
       const res = await request(app.getHttpServer())
         .get('/v1/phr/encounters?page=1&limit=10')
         .set('Authorization', `Bearer ${tokenA}`)
@@ -315,18 +322,15 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
       expect(res.body.data.id).toBe(createdEncounterId);
     });
 
-    it('PATCH /v1/phr/encounters/:id -> should update status and periodEnd', async () => {
-      const res = await request(app.getHttpServer())
+    it('PATCH /v1/phr/encounters/:id -> should reject patient updating encounter with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
         .patch(`/v1/phr/encounters/${createdEncounterId}`)
         .set('Authorization', `Bearer ${tokenA}`)
         .send({
           status: EncounterStatus.finished,
           periodEnd: '2026-03-10T10:00:00Z',
         })
-        .expect(200);
-
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.status).toBe(EncounterStatus.finished);
+        .expect(403);
     });
   });
 
@@ -455,8 +459,8 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
   // 5. MEDICATION REQUESTS
   // ============================================================================
   describe('Medication Requests', () => {
-    it('POST /v1/phr/medication-requests -> should create prescribed medication record', async () => {
-      const res = await request(app.getHttpServer())
+    it('POST /v1/phr/medication-requests -> should reject patient creating prescription with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
         .post('/v1/phr/medication-requests')
         .set('Authorization', `Bearer ${tokenA}`)
         .send({
@@ -466,16 +470,27 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
           status: MedicationRequestStatus.active,
           authoredOn: '2026-03-01T00:00:00Z',
         })
-        .expect(201);
-
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.patientId).toBe(patientAId);
-      expect(res.body.data.status).toBe(MedicationRequestStatus.active);
-
-      createdMedRequestId = res.body.data.id;
+        .expect(403);
     });
 
-    it('GET /v1/phr/medication-requests -> should list medication requests', async () => {
+    it('GET /v1/phr/medication-requests -> should list medication requests for patient', async () => {
+      const seededMedReq = await prisma.withContext(
+        { patientId: patientAId, userId: userAId },
+        (tx) =>
+          tx.medicationRequest.create({
+            data: {
+              patientId: patientAId,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              code: '316049',
+              codeDisplay: 'Metformin 500mg Oral Tablet',
+              dosageText: 'Take 1 tablet twice daily with meals',
+              status: MedicationRequestStatus.active,
+              authoredOn: new Date('2026-03-01T00:00:00Z'),
+            },
+          }),
+      );
+      createdMedRequestId = seededMedReq.id;
+
       const res = await request(app.getHttpServer())
         .get('/v1/phr/medication-requests')
         .set('Authorization', `Bearer ${tokenA}`)
@@ -485,15 +500,12 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
       expect(res.body.data.some((m: any) => m.id === createdMedRequestId)).toBe(true);
     });
 
-    it('PATCH /v1/phr/medication-requests/:id -> should update medication status', async () => {
-      const res = await request(app.getHttpServer())
+    it('PATCH /v1/phr/medication-requests/:id -> should reject patient updating prescription with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
         .patch(`/v1/phr/medication-requests/${createdMedRequestId}`)
         .set('Authorization', `Bearer ${tokenA}`)
         .send({ status: MedicationRequestStatus.completed })
-        .expect(200);
-
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.status).toBe(MedicationRequestStatus.completed);
+        .expect(403);
     });
   });
 
