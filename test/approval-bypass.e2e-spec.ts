@@ -114,6 +114,9 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
 
   afterAll(async () => {
     try {
+      await prisma.pendingRegistration.deleteMany({
+        where: { email: { in: [doctorEmail, dualEmail] } },
+      });
       const userIds = [
         adminUserId,
         doctorUserId,
@@ -186,29 +189,15 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     expect(regRes.body.roles).toEqual([]);
     doctorUserId = regRes.body.userId;
 
-    const dbDoc = await prisma.user.findUnique({
-      where: { id: doctorUserId },
-      include: {
-        practitioner: true,
-        organizationMembers: { include: { organization: true } },
-      },
-    });
-    expect(dbDoc?.practitioner?.verified).toBe(false);
-    expect(dbDoc?.practitioner?.verificationStatus).toBe('pending');
-    expect(dbDoc?.organizationMembers[0]?.organization.isIndividual).toBe(true);
-    expect(dbDoc?.organizationMembers[0]?.organization.status).toBe('pending');
-    doctorPractitionerId = dbDoc!.practitioner!.id;
+    // OTP-first: NO User or Practitioner row exists before OTP verification
+    const beforeOtp = await prisma.user.findUnique({ where: { id: doctorUserId } });
+    expect(beforeOtp).toBeNull();
 
-    // Complete OTP verification
+    // Complete OTP verification on pending registration challenge
     const otp = '112233';
-    await prisma.verificationCode.create({
-      data: {
-        userId: doctorUserId,
-        channel: 'email',
-        purpose: 'verify_account',
-        codeHash: crypto.createHash('sha256').update(otp).digest('hex'),
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-      },
+    await prisma.pendingRegistration.update({
+      where: { id: doctorUserId },
+      data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
     });
 
     await request(app.getHttpServer())
@@ -216,11 +205,24 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .send({ userId: doctorUserId, code: otp, purpose: 'verify_account' })
       .expect(200);
 
+    const dbDoc = await prisma.user.findUnique({
+      where: { id: doctorUserId },
+      include: {
+        practitioner: true,
+        organizationMembers: { include: { organization: true } },
+      },
+    });
+    expect(dbDoc?.practitioner?.verificationStatus).toBe('pending');
+    expect(dbDoc?.organizationMembers[0]?.organization.isIndividual).toBe(true);
+    expect(dbDoc?.organizationMembers[0]?.organization.status).toBe('pending');
+    doctorPractitionerId = dbDoc!.practitioner!.id;
+
     // CRITICAL: OTP alone MUST NOT allow doctor login!
     const loginPending = await request(app.getHttpServer())
       .post('/v1/auth/login')
       .send({ identifier: doctorEmail, password })
       .expect(403);
+    expect(loginPending.body.errorCode).toBe('PRACTITIONER_NOT_APPROVED');
     expect(loginPending.body.message).toContain('pending administrator verification');
 
     // Patient CANNOT grant consent to unverified practitioner
@@ -244,13 +246,13 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .expect(200);
     expect(listRes.body.items.some((p: any) => p.id === doctorPractitionerId)).toBe(true);
 
-    // Admin approves practitioner
+    // Admin approves practitioner via POST /v1/admin/practitioners/:id/approve
     const approveRes = await request(app.getHttpServer())
-      .patch(`/v1/admin/practitioners/${doctorPractitionerId}/verification`)
+      .post(`/v1/admin/practitioners/${doctorPractitionerId}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'approved', reason: 'PMDC registry verified' })
+      .send({ reason: 'PMDC registry verified' })
       .expect(200);
-    expect(approveRes.body.verified).toBe(true);
+    expect(approveRes.body.verified).toBeUndefined();
     expect(approveRes.body.verificationStatus).toBe('approved');
 
     // Login succeeds after approval
@@ -262,7 +264,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     const docRefreshToken = loginRes.body.refreshToken;
     expect(loginRes.body.user.roles).toContain('practitioner');
     expect(loginRes.body.user.roles).toContain('org_owner');
-    expect(loginRes.body.user.practitioner.verified).toBe(true);
+    expect(loginRes.body.user.practitioner.verificationStatus).toBe('approved');
 
     // Refresh succeeds
     const refreshRes = await request(app.getHttpServer())
@@ -330,28 +332,41 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     dualUserId = regPat.body.userId;
 
     const otp = '223344';
-    await prisma.verificationCode.create({
-      data: {
-        userId: dualUserId,
-        channel: 'email',
-        purpose: 'verify_account',
-        codeHash: crypto.createHash('sha256').update(otp).digest('hex'),
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-      },
+    await prisma.pendingRegistration.update({
+      where: { id: dualUserId },
+      data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
     });
     await request(app.getHttpServer())
       .post('/v1/auth/verify-otp')
       .send({ userId: dualUserId, code: otp, purpose: 'verify_account' })
       .expect(200);
 
-    // Link pending practitioner profile
-    const linkRes = await request(app.getHttpServer())
+    // Login as verified patient first to use authorized role-addition workflow
+    const initialPatLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: dualEmail, password })
+      .expect(200);
+    const initialPatientToken = initialPatLogin.body.accessToken;
+
+    // Unauthenticated public register/practitioner must NOT silently link onto existing patient
+    await request(app.getHttpServer())
       .post('/v1/auth/register/practitioner')
       .send({
         email: dualEmail,
         password,
         fullName: 'Dr. Dual Role',
         nationality_code: 'PK',
+        registrationNumber: `PMDC-DUAL-AUD-${runId}`,
+        category: 'general_physician',
+      })
+      .expect(409);
+
+    // Authorized role-addition workflow
+    const linkRes = await request(app.getHttpServer())
+      .post('/v1/auth/roles/practitioner')
+      .set('Authorization', `Bearer ${initialPatientToken}`)
+      .send({
+        fullName: 'Dr. Dual Role',
         registrationNumber: `PMDC-DUAL-AUD-${runId}`,
         category: 'general_physician',
       })

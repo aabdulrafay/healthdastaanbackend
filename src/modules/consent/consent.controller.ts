@@ -31,6 +31,7 @@ import {
   ConsentResponseDto,
   AccessLogEntryDto,
 } from './dto';
+import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 
 @ApiTags('Consent Management')
 @ApiBearerAuth('JWT')
@@ -70,12 +71,16 @@ export class ConsentController {
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
     description: 'Invalid date boundaries or validation error',
+    type: ErrorResponseDto,
   })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   @ApiResponse({
     status: HttpStatus.CONFLICT,
     description: 'Duplicate active consent already exists',
+    type: ErrorResponseDto,
   })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Target grantee entity not found' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Target grantee entity not found', type: ErrorResponseDto })
   async grantConsent(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: GrantConsentDto,
@@ -102,6 +107,8 @@ export class ConsentController {
     description: 'List of patient consents with pagination metadata',
     type: [ConsentResponseDto],
   })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async listMyConsents(
     @CurrentUser() user: AuthenticatedUser,
     @Query() filters: QueryConsentsDto,
@@ -125,7 +132,11 @@ export class ConsentController {
     description:
       'Revokes an existing active consent immediately. Triggers automated purge of any AI vector embeddings associated with this consent.',
   })
-  @ApiParam({ name: 'id', description: 'UUID of the consent record to withdraw' })
+  @ApiParam({
+    name: 'id',
+    description: 'UUID of the consent record to withdraw',
+    example: 'f0000000-0000-4000-8000-000000000001',
+  })
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'Consent withdrawn successfully',
@@ -134,12 +145,15 @@ export class ConsentController {
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
     description: 'Consent is not active or already withdrawn',
+    type: ErrorResponseDto,
   })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
     description: 'Consent does not belong to the authenticated patient',
+    type: ErrorResponseDto,
   })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Consent not found' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Consent not found', type: ErrorResponseDto })
   async withdrawConsent(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -156,7 +170,7 @@ export class ConsentController {
   // ============================================================================
 
   @Get('received')
-  @Roles('practitioner', 'doctor', 'nurse', 'facility_admin', 'org_staff', 'admin')
+  @Roles('practitioner', 'org_staff')
   @ApiOperation({
     summary: 'List consents received by current practitioner or organization',
     description:
@@ -167,9 +181,11 @@ export class ConsentController {
     description: 'List of received consents with pagination metadata',
     type: [ConsentResponseDto],
   })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
-    description: 'Caller lacks practitioner or organization credentials',
+    description: 'Caller lacks practitioner or org_staff role',
+    type: ErrorResponseDto,
   })
   async listReceivedConsents(
     @CurrentUser() user: AuthenticatedUser,
@@ -197,6 +213,8 @@ export class ConsentController {
     description: 'Patient access audit logs returned',
     type: [AccessLogEntryDto],
   })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async getAccessLogsUnderConsents(
     @CurrentUser() user: AuthenticatedUser,
     @Query() filters: QueryAccessLogDto,

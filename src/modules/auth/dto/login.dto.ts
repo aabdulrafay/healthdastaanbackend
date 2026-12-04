@@ -3,8 +3,11 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 
 export class LoginDto {
-  @ApiProperty({ example: 'patient@example.com', description: 'User email or phone number' })
-  @IsNotEmpty({ message: 'Email or phone number is required' })
+  @ApiProperty({
+    example: 'patient@example.com',
+    description: 'User email, phone number (+923XXXXXXXXX), or Pakistani CNIC (12345-1234567-1)',
+  })
+  @IsNotEmpty({ message: 'Email, phone number, or CNIC is required' })
   @IsString()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   identifier: string;

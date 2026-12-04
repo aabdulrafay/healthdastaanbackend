@@ -390,7 +390,6 @@ describe('PhrService', () => {
       roles: ['practitioner'],
       status: 'active',
       practitionerId: 'practitioner-uuid-1',
-      practitionerVerified: true,
       practitionerVerificationStatus: 'approved',
     };
 

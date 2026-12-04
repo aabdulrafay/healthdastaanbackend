@@ -4,6 +4,7 @@ export interface AuthenticatedUser {
   id: string;
   roles: string[];
   role?: string;
+  activeRole?: string;
   status: string;
   nationalityCode?: string | null;
   fullName?: string | null;
@@ -11,7 +12,6 @@ export interface AuthenticatedUser {
   phone?: string | null;
   patientId?: string | null;
   practitionerId?: string | null;
-  practitionerVerified?: boolean;
   practitionerVerificationStatus?: string | null;
   organizationIds?: string[];
 }
