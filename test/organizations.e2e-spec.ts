@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
+import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
@@ -338,6 +339,17 @@ describe('Organizations & API Clients System (e2e)', () => {
 
       expect(res.status).toBe(201);
       expect(res.body.userId).toBeDefined();
+
+      // Complete OTP verification (P2 OTP-first registration) before checking created user/org
+      const otp = '777888';
+      await prisma.pendingRegistration.update({
+        where: { id: res.body.userId },
+        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
+      });
+      await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ userId: res.body.userId, code: otp, purpose: 'verify_account' })
+        .expect(200);
 
       // Verify that an organization was automatically created for this doctor
       const doctorUser = await prisma.user.findUnique({
