@@ -1,11 +1,6 @@
 import { GlobalExceptionFilter } from './global-exception.filter';
-import {
-  ArgumentsHost,
-  HttpException,
-  HttpStatus,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
+import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 describe('GlobalExceptionFilter', () => {
   let filter: GlobalExceptionFilter;
@@ -86,5 +81,76 @@ describe('GlobalExceptionFilter', () => {
       message: 'Database connection failed',
       requestId: 'test-request-id-123',
     });
+  });
+
+  it('should map Prisma P2002 unique constraint error to 409 CONFLICT', () => {
+    const prismaError = new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed on the fields: (`email`)',
+      { code: 'P2002', clientVersion: '6.3.0' },
+    );
+
+    filter.catch(prismaError, mockArgumentsHost);
+
+    expect(mockStatus).toHaveBeenCalledWith(HttpStatus.CONFLICT);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 409,
+      errorCode: 'CONFLICT',
+      message: 'A record with this identifier already exists',
+      requestId: 'test-request-id-123',
+    });
+  });
+
+  it('should map Prisma P2025 record not found error to 404 NOT_FOUND', () => {
+    const prismaError = new Prisma.PrismaClientKnownRequestError(
+      'An operation failed because it depends on one or more records that were required but not found.',
+      { code: 'P2025', clientVersion: '6.3.0' },
+    );
+
+    filter.catch(prismaError, mockArgumentsHost);
+
+    expect(mockStatus).toHaveBeenCalledWith(HttpStatus.NOT_FOUND);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 404,
+      errorCode: 'NOT_FOUND',
+      message: 'Record not found',
+      requestId: 'test-request-id-123',
+    });
+  });
+
+  it('should map Prisma P2003 foreign key violation to 400 BAD_REQUEST', () => {
+    const prismaError = new Prisma.PrismaClientKnownRequestError(
+      'Foreign key constraint failed on the field: `organizationId`',
+      { code: 'P2003', clientVersion: '6.3.0' },
+    );
+
+    filter.catch(prismaError, mockArgumentsHost);
+
+    expect(mockStatus).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 400,
+      errorCode: 'BAD_REQUEST',
+      message: 'Invalid reference or foreign key relationship',
+      requestId: 'test-request-id-123',
+    });
+  });
+
+  it('should mask generic Error message in production environment', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const exception = new Error('Sensitive SQL table column internal leakage');
+
+      filter.catch(exception, mockArgumentsHost);
+
+      expect(mockStatus).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(mockJson).toHaveBeenCalledWith({
+        statusCode: 500,
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        message: 'An unexpected internal error occurred',
+        requestId: 'test-request-id-123',
+      });
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
   });
 });

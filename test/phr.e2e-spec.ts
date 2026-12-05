@@ -1,0 +1,709 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request from 'supertest';
+import * as bcrypt from 'bcrypt';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/database/prisma.service';
+import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
+import {
+  UserRole,
+  UserStatus,
+  Gender,
+  OrganizationStatus,
+  EncounterClass,
+  EncounterStatus,
+  ConditionClinicalStatus,
+  MedicationRequestStatus,
+  MedicationStatementStatus,
+  AllergyClinicalStatus,
+  AllergySeverity,
+  DocumentType,
+  DocumentStatus,
+  IdentifierType,
+} from '@prisma/client';
+
+jest.setTimeout(120000);
+
+describe('PHR (Personal Health Record) Module (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+
+  const testRunId = Date.now().toString().slice(-6);
+  const password = 'SuperSecurePassword123!';
+
+  // Patient A
+  const patientEmailA = `patient_a_${testRunId}@test.com`;
+  const patientPhoneA = `+92301${testRunId.padStart(7, '0')}`;
+  let userAId: string;
+  let patientAId: string;
+  let tokenA: string;
+
+  // Patient B (for cross-tenant / RLS isolation testing)
+  const patientEmailB = `patient_b_${testRunId}@test.com`;
+  const patientPhoneB = `+92302${testRunId.padStart(7, '0')}`;
+  let userBId: string;
+  let patientBId: string;
+  let tokenB: string;
+
+  // Record IDs created by Patient A
+  let createdEncounterId: string;
+  let createdObservationId: string;
+  let createdConditionId: string;
+  let createdMedRequestId: string;
+  let createdMedStatementId: string;
+  let createdAllergyId: string;
+  let createdDocumentId: string;
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+
+    prisma = app.get<PrismaService>(PrismaService);
+
+    // Ensure System Organization exists (required for default self-reported encounter references)
+    await prisma.organization.upsert({
+      where: { id: SYSTEM_ORGANIZATION_ID },
+      update: {
+        name: 'HealthDastaan Patient Self-Reported',
+        typeCode: 'system',
+        isSystem: true,
+        status: OrganizationStatus.verified,
+        country: 'PK',
+      },
+      create: {
+        id: SYSTEM_ORGANIZATION_ID,
+        name: 'HealthDastaan Patient Self-Reported',
+        typeCode: 'system',
+        isSystem: true,
+        status: OrganizationStatus.verified,
+        country: 'PK',
+      },
+    });
+
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    // 1. Seed Patient A & Patient B under system/admin RLS context
+    const { userA, userB } = await prisma.withContext(
+      { isAdmin: true, systemContext: true },
+      async (tx) => {
+        const createdA = await tx.user.create({
+          data: {
+            email: patientEmailA,
+            phone: patientPhoneA,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Ayesha',
+                familyName: 'Khan',
+                gender: Gender.female,
+                dob: new Date('1996-04-12'),
+              },
+            },
+          },
+          include: { patient: true },
+        });
+
+        const createdB = await tx.user.create({
+          data: {
+            email: patientEmailB,
+            phone: patientPhoneB,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            patient: {
+              create: {
+                givenName: 'Bilal',
+                familyName: 'Ahmed',
+                gender: Gender.male,
+                dob: new Date('1992-09-20'),
+              },
+            },
+          },
+          include: { patient: true },
+        });
+
+        return { userA: createdA, userB: createdB };
+      },
+    );
+    userAId = userA.id;
+    patientAId = userA.patient!.id;
+    userBId = userB.id;
+    patientBId = userB.patient!.id;
+
+    // 3. Login Patient A to acquire valid JWT
+    const loginResA = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: patientEmailA, password })
+      .expect(200);
+    tokenA = loginResA.body.accessToken;
+
+    // 4. Login Patient B to acquire valid JWT
+    const loginResB = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: patientEmailB, password })
+      .expect(200);
+    tokenB = loginResB.body.accessToken;
+  });
+
+  afterAll(async () => {
+    try {
+      const patientIds = [patientAId, patientBId].filter(Boolean);
+      const userIds = [userAId, userBId].filter(Boolean);
+
+      if (patientAId && userAId) {
+        await prisma.withContext({ patientId: patientAId, userId: userAId }, async (tx) => {
+          await tx.documentReference.deleteMany({ where: { patientId: patientAId } });
+          await tx.observation.deleteMany({ where: { patientId: patientAId } });
+          await tx.condition.deleteMany({ where: { patientId: patientAId } });
+          await tx.medicationRequest.deleteMany({ where: { patientId: patientAId } });
+          await tx.medicationStatement.deleteMany({ where: { patientId: patientAId } });
+          await tx.allergyIntolerance.deleteMany({ where: { patientId: patientAId } });
+          await tx.encounter.deleteMany({ where: { patientId: patientAId } });
+        });
+      }
+      if (patientBId && userBId) {
+        await prisma.withContext({ patientId: patientBId, userId: userBId }, async (tx) => {
+          await tx.documentReference.deleteMany({ where: { patientId: patientBId } });
+          await tx.observation.deleteMany({ where: { patientId: patientBId } });
+          await tx.condition.deleteMany({ where: { patientId: patientBId } });
+          await tx.medicationRequest.deleteMany({ where: { patientId: patientBId } });
+          await tx.medicationStatement.deleteMany({ where: { patientId: patientBId } });
+          await tx.allergyIntolerance.deleteMany({ where: { patientId: patientBId } });
+          await tx.encounter.deleteMany({ where: { patientId: patientBId } });
+        });
+      }
+      if (patientIds.length > 0) {
+        await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+          await tx.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
+          await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
+        });
+      }
+
+      if (userIds.length > 0) {
+        await prisma.refreshToken.deleteMany({ where: { userId: { in: userIds } } });
+        await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+      }
+    } catch (err) {
+      // Best-effort cleanup
+    }
+
+    if (app) {
+      await app.close();
+    }
+  });
+
+  // ============================================================================
+  // 1. PATIENT PROFILE & IDENTIFIERS
+  // ============================================================================
+  describe('Patient Profile & Identifiers', () => {
+    it('GET /v1/phr/me -> should return own patient profile with identifiers', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/me')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.id).toBe(patientAId);
+      expect(res.body.data.givenName).toBe('Ayesha');
+      expect(res.body.data.familyName).toBe('Khan');
+      expect(res.body.requestId).toBeDefined();
+    });
+
+    it('PATCH /v1/phr/me -> should update demographics', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/v1/phr/me')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          bloodType: 'O+',
+          familyName: 'Khan-Siddiqui',
+        })
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.bloodType).toBe('O+');
+      expect(res.body.data.familyName).toBe('Khan-Siddiqui');
+    });
+
+    it('POST /v1/phr/me/identifiers -> should register a patient identifier with hashing', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/me/identifiers')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          idType: IdentifierType.cnic_hash,
+          system: 'https://nadra.gov.pk/cnic',
+          value: '42201-1234567-1',
+        })
+        .expect(201);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.idType).toBe(IdentifierType.cnic);
+      // Raw CNIC should have been AES-256-GCM encrypted and HMAC-indexed in lookupHash
+      expect(res.body.data.value).toMatch(/^v1:[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/);
+      expect(res.body.data.lookupHash).toMatch(/^[a-f0-9]{64}$/);
+    });
+
+    it('GET /v1/phr/me/identifiers -> should list registered identifiers', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/me/identifiers')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.data.length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  // ============================================================================
+  // 2. ENCOUNTERS
+  // ============================================================================
+  describe('Encounters', () => {
+    it('POST /v1/phr/encounters -> should reject patient creating encounter with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
+        .post('/v1/phr/encounters')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          encounterClass: EncounterClass.ambulatory,
+          status: EncounterStatus.in_progress,
+          periodStart: '2026-03-10T09:00:00Z',
+        })
+        .expect(403);
+    });
+
+    it('GET /v1/phr/encounters -> should list encounters with pagination metadata', async () => {
+      const seededEncounter = await prisma.withContext(
+        { patientId: patientAId, userId: userAId },
+        (tx) =>
+          tx.encounter.create({
+            data: {
+              patientId: patientAId,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              encounterClass: EncounterClass.ambulatory,
+              status: EncounterStatus.in_progress,
+              periodStart: new Date('2026-03-10T09:00:00Z'),
+            },
+          }),
+      );
+      createdEncounterId = seededEncounter.id;
+
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/encounters?page=1&limit=10')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.data.some((e: any) => e.id === createdEncounterId)).toBe(true);
+      expect(res.body.meta).toEqual(
+        expect.objectContaining({
+          page: 1,
+          limit: 10,
+          total: expect.any(Number),
+          totalPages: expect.any(Number),
+        }),
+      );
+    });
+
+    it('GET /v1/phr/encounters/:id -> should get single encounter', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/v1/phr/encounters/${createdEncounterId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.id).toBe(createdEncounterId);
+    });
+
+    it('PATCH /v1/phr/encounters/:id -> should reject patient updating encounter with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
+        .patch(`/v1/phr/encounters/${createdEncounterId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          status: EncounterStatus.finished,
+          periodEnd: '2026-03-10T10:00:00Z',
+        })
+        .expect(403);
+    });
+  });
+
+  // ============================================================================
+  // 3. OBSERVATIONS (Vitals & Labs)
+  // ============================================================================
+  describe('Observations', () => {
+    it('POST /v1/phr/observations -> should reject observation missing value and components', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/observations')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          code: '8867-4',
+          codeDisplay: 'Heart rate',
+          category: 'vital_signs',
+        })
+        .expect(400);
+
+      expect(res.body.statusCode).toBe(400);
+      expect(res.body.message).toContain('valueNumeric, valueString, or components');
+    });
+
+    it('POST /v1/phr/observations -> should create observation with numeric value', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/observations')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          code: '8867-4',
+          codeDisplay: 'Heart rate',
+          category: 'vital_signs',
+          valueNumeric: 74,
+          unit: 'beats/minute',
+          encounterId: createdEncounterId,
+        })
+        .expect(201);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.patientId).toBe(patientAId);
+      expect(res.body.data.valueNumeric).toBe('74');
+      expect(res.body.data.unit).toBe('beats/minute');
+
+      createdObservationId = res.body.data.id;
+    });
+
+    it('GET /v1/phr/observations -> should list observations filtered by category', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/observations?category=vital_signs')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.data.some((o: any) => o.id === createdObservationId)).toBe(true);
+    });
+
+    it('GET /v1/phr/observations/:id -> should get single observation', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/v1/phr/observations/${createdObservationId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.id).toBe(createdObservationId);
+      expect(res.body.data.isActive).toBe(true);
+    });
+
+    it('PATCH /v1/phr/observations/:id -> should soft delete observation (isActive=false)', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/phr/observations/${createdObservationId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ isActive: false })
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.isActive).toBe(false);
+    });
+  });
+
+  // ============================================================================
+  // 4. CONDITIONS
+  // ============================================================================
+  describe('Conditions', () => {
+    it('POST /v1/phr/conditions -> should create condition', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/conditions')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          code: '73211009',
+          codeDisplay: 'Diabetes mellitus',
+          clinicalStatus: ConditionClinicalStatus.active,
+          onsetDate: '2023-01-15',
+        })
+        .expect(201);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.patientId).toBe(patientAId);
+      expect(res.body.data.clinicalStatus).toBe(ConditionClinicalStatus.active);
+
+      createdConditionId = res.body.data.id;
+    });
+
+    it('GET /v1/phr/conditions -> should list conditions', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/conditions')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.data.some((c: any) => c.id === createdConditionId)).toBe(true);
+    });
+
+    it('PATCH /v1/phr/conditions/:id -> should update clinical status to remission', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/phr/conditions/${createdConditionId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ clinicalStatus: ConditionClinicalStatus.remission })
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.clinicalStatus).toBe(ConditionClinicalStatus.remission);
+    });
+  });
+
+  // ============================================================================
+  // 5. MEDICATION REQUESTS
+  // ============================================================================
+  describe('Medication Requests', () => {
+    it('POST /v1/phr/medication-requests -> should reject patient creating prescription with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
+        .post('/v1/phr/medication-requests')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          code: '316049',
+          codeDisplay: 'Metformin 500mg Oral Tablet',
+          dosageText: 'Take 1 tablet twice daily with meals',
+          status: MedicationRequestStatus.active,
+          authoredOn: '2026-03-01T00:00:00Z',
+        })
+        .expect(403);
+    });
+
+    it('GET /v1/phr/medication-requests -> should list medication requests for patient', async () => {
+      const seededMedReq = await prisma.withContext(
+        { patientId: patientAId, userId: userAId },
+        (tx) =>
+          tx.medicationRequest.create({
+            data: {
+              patientId: patientAId,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              code: '316049',
+              codeDisplay: 'Metformin 500mg Oral Tablet',
+              dosageText: 'Take 1 tablet twice daily with meals',
+              status: MedicationRequestStatus.active,
+              authoredOn: new Date('2026-03-01T00:00:00Z'),
+            },
+          }),
+      );
+      createdMedRequestId = seededMedReq.id;
+
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/medication-requests')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.some((m: any) => m.id === createdMedRequestId)).toBe(true);
+    });
+
+    it('PATCH /v1/phr/medication-requests/:id -> should reject patient updating prescription with 403 Forbidden', async () => {
+      await request(app.getHttpServer())
+        .patch(`/v1/phr/medication-requests/${createdMedRequestId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ status: MedicationRequestStatus.completed })
+        .expect(403);
+    });
+  });
+
+  // ============================================================================
+  // 6. MEDICATION STATEMENTS
+  // ============================================================================
+  describe('Medication Statements (Patient-Reported)', () => {
+    it('POST /v1/phr/medication-statements -> should record patient-reported medication', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/medication-statements')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          code: 'panadol',
+          codeDisplay: 'Paracetamol 500mg',
+          dosageText: '1 tablet as needed for headache',
+          status: MedicationStatementStatus.active,
+        })
+        .expect(201);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.patientId).toBe(patientAId);
+      expect(res.body.data.codeDisplay).toBe('Paracetamol 500mg');
+
+      createdMedStatementId = res.body.data.id;
+    });
+
+    it('GET /v1/phr/medication-statements -> should list patient-reported medications', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/medication-statements')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.some((m: any) => m.id === createdMedStatementId)).toBe(true);
+    });
+  });
+
+  // ============================================================================
+  // 7. ALLERGY INTOLERANCES
+  // ============================================================================
+  describe('Allergy Intolerances', () => {
+    it('POST /v1/phr/allergies -> should record allergy intolerance', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/allergies')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          substanceCode: '91936005',
+          substanceDisplay: 'Penicillin allergy',
+          clinicalStatus: AllergyClinicalStatus.active,
+          severity: AllergySeverity.severe,
+          reaction: 'Skin rash and facial swelling',
+        })
+        .expect(201);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.patientId).toBe(patientAId);
+      expect(res.body.data.severity).toBe(AllergySeverity.severe);
+
+      createdAllergyId = res.body.data.id;
+    });
+
+    it('GET /v1/phr/allergies -> should list patient allergies', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/allergies')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.some((a: any) => a.id === createdAllergyId)).toBe(true);
+    });
+
+    it('PATCH /v1/phr/allergies/:id -> should update allergy status', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/phr/allergies/${createdAllergyId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ clinicalStatus: AllergyClinicalStatus.resolved })
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.clinicalStatus).toBe(AllergyClinicalStatus.resolved);
+    });
+  });
+
+  // ============================================================================
+  // 8. DOCUMENT REFERENCES & UPLOAD SECURITY
+  // ============================================================================
+  describe('Document References & Upload Validation', () => {
+    it('POST /v1/phr/documents -> should reject SVG files due to stored XSS risk', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/documents')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .field('docType', DocumentType.lab_report)
+        .attach(
+          'file',
+          Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+          'attack.svg',
+        )
+        .expect(400);
+
+      expect(res.body.statusCode).toBe(400);
+      expect(res.body.message).toContain('SVG files are strictly prohibited');
+    });
+
+    it('POST /v1/phr/documents -> should successfully upload valid PDF with magic bytes', async () => {
+      const pdfBuffer = Buffer.concat([
+        Buffer.from('%PDF-1.5\n'),
+        Buffer.from('Clinical Lab Report PDF Content - Hematology Panel'),
+      ]);
+
+      const res = await request(app.getHttpServer())
+        .post('/v1/phr/documents')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .field('docType', DocumentType.lab_report)
+        .field('description', 'Complete Blood Count (CBC) Report')
+        .attach('file', pdfBuffer, 'cbc_report.pdf')
+        .expect(201);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.patientId).toBe(patientAId);
+      expect(res.body.data.docType).toBe(DocumentType.lab_report);
+      expect(res.body.data.status).toBe(DocumentStatus.current);
+      expect(res.body.data.checksumSha256).toBeDefined();
+
+      createdDocumentId = res.body.data.id;
+    });
+
+    it('GET /v1/phr/documents -> should list document references', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/documents')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.some((d: any) => d.id === createdDocumentId)).toBe(true);
+    });
+
+    it('PATCH /v1/phr/documents/:id -> should update status to superseded', async () => {
+      const res = await request(app.getHttpServer())
+        .patch(`/v1/phr/documents/${createdDocumentId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ status: DocumentStatus.superseded })
+        .expect(200);
+
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.status).toBe(DocumentStatus.superseded);
+    });
+  });
+
+  // ============================================================================
+  // 9. CROSS-TENANT / RLS ISOLATION & ZERO CLIENT TRUST
+  // ============================================================================
+  describe('Security & Multi-Tenant Data Isolation (RLS)', () => {
+    it('Patient B should NOT be able to view Patient A encounter', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/v1/phr/encounters/${createdEncounterId}`)
+        .set('Authorization', `Bearer ${tokenB}`);
+
+      // Should return 403 Forbidden (zero-trust clinical access control) or 404 Not Found
+      expect([403, 404]).toContain(res.status);
+    });
+
+    it('Patient B should NOT see Patient A encounter in list', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/v1/phr/encounters')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(200);
+
+      expect(res.body.data.some((e: any) => e.id === createdEncounterId)).toBe(false);
+    });
+
+    it('Patient B should NOT be able to view Patient A condition', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/v1/phr/conditions/${createdConditionId}`)
+        .set('Authorization', `Bearer ${tokenB}`);
+
+      expect([403, 404]).toContain(res.status);
+    });
+
+    it('Patient B should NOT be able to view Patient A document reference', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/v1/phr/documents/${createdDocumentId}`)
+        .set('Authorization', `Bearer ${tokenB}`);
+
+      expect([403, 404]).toContain(res.status);
+    });
+
+    it('Unauthenticated requests should be rejected with 401 Unauthorized', async () => {
+      await request(app.getHttpServer()).get('/v1/phr/me').expect(401);
+
+      await request(app.getHttpServer()).get('/v1/phr/observations').expect(401);
+    });
+  });
+});

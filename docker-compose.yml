@@ -88,11 +88,13 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-healthdastaan_user}:${POSTGRES_PASSWORD:-healthdastaan_dev_secret}@postgres:5432/${POSTGRES_DB:-healthdastaan_db}?schema=public
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_production_min_32_chars}
+      DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:-postgresql://${POSTGRES_USER:-healthdastaan_user}:${POSTGRES_PASSWORD:-healthdastaan_dev_secret}@postgres:5432/${POSTGRES_DB:-healthdastaan_db}?schema=public}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set}
       JWT_ACCESS_EXPIRATION: ${JWT_ACCESS_EXPIRATION:-15m}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev_jwt_refresh_secret_change_in_production_min_32_chars}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET must be set}
       JWT_REFRESH_EXPIRATION: ${JWT_REFRESH_EXPIRATION:-7d}
-      CNIC_HMAC_SECRET: ${CNIC_HMAC_SECRET:-dev_cnic_hmac_secret_key_minimum_32_characters_long}
+      CNIC_HMAC_SECRET: ${CNIC_HMAC_SECRET:?CNIC_HMAC_SECRET must be set}
+      CNIC_ENCRYPTION_KEY: ${CNIC_ENCRYPTION_KEY:?CNIC_ENCRYPTION_KEY must be set (32 bytes)}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:8080}
       THROTTLE_TTL: ${THROTTLE_TTL:-60}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}

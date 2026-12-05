@@ -11,10 +11,19 @@ import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { PhrModule } from './modules/phr/phr.module';
+import { FhirModule } from './modules/fhir/fhir.module';
 import { ConsentModule } from './modules/consent/consent.module';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { MentalHealthModule } from './modules/mental-health/mental-health.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { FeatureFlagsModule } from './modules/feature-flags/feature-flags.module';
+import { AdminModule } from './modules/admin/admin.module';
+import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { IdentityModule } from './modules/identity/identity.module';
+import { MailModule } from './modules/mail/mail.module';
+import { SharedModule } from './modules/shared/shared.module';
+import { PractitionersModule } from './modules/practitioners/practitioners.module';
 
 @Module({
   imports: [
@@ -95,10 +104,19 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     // Modular Monolith Domain Modules
     AuthModule,
     PhrModule,
+    FhirModule,
     ConsentModule,
     AppointmentsModule,
     MentalHealthModule,
     NotificationsModule,
+    AuditModule,
+    FeatureFlagsModule,
+    AdminModule,
+    OrganizationsModule,
+    IdentityModule,
+    MailModule,
+    SharedModule,
+    PractitionersModule,
   ],
   providers: [
     {
