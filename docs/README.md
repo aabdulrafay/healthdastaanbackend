@@ -17,7 +17,7 @@
 | Canonical domain terms (English & Urdu) | [Glossary](00-project/GLOSSARY.md) |
 | Full functional & non-functional requirements | [UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) · [M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) |
 | Priority stabilization workflows (`UC-01..UC-12`) | [USE_CASES.md](01-requirements/USE_CASES.md) |
-| Auth flows / UX rules | [Auth flows](01-requirements/AUTH_FLOWS.md) · `01-requirements/UX_STANDARDS.md` *(Planned for U1)* |
+| Auth flows / UX rules | [Auth flows](01-requirements/AUTH_FLOWS.md) · [01-requirements/UX_STANDARDS.md](01-requirements/UX_STANDARDS.md) |
 | System topology, modules, request lifecycle, emails | [System Architecture](02-architecture/SYSTEM.md) · [Mermaid Diagrams](02-architecture/DIAGRAMS.md) |
 | Database schema summary, RLS policies, migrations | [Database Architecture](02-architecture/DATABASE.md) · [Data Dictionary](04-data/DATA_DICTIONARY.md) |
 | Security posture, JWT/RLS/CNIC crypto, BFF, blockers | [Security Architecture](02-architecture/SECURITY.md) |
@@ -62,7 +62,7 @@
 | [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-05 |
 | [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization use cases `UC-01..UC-12` (`UC-13..UC-18` pending M7-1) | Current | 2026-12-03 |
 | [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, OTP-first signup, practitioner application sessions and admin MFA | Current standard | 2026-12-05 |
-| `01-requirements/UX_STANDARDS.md` | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | **Planned** *(U1)* | — |
+| [01-requirements/UX_STANDARDS.md](01-requirements/UX_STANDARDS.md) | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | Current | 2026-12-05 |
 
 ### `02-architecture/` — System, Database, Security, Interoperability & Design System
 
@@ -73,8 +73,8 @@
 | [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, RBAC, RLS, CNIC crypto, BFF, SSRF/upload, S2-01 blocker | Current | 2026-12-05 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-05 |
-| `02-architecture/DESIGN_SYSTEM.md` | Shared Clinical Vitality light/dark palette, WCAG ratios, typography, components | **Planned** *(U1)* | — |
-| `02-architecture/design-tokens.json` | Machine-readable colour, typography, spacing, radius, and shadow tokens | **Planned** *(U1)* | — |
+| [02-architecture/DESIGN_SYSTEM.md](02-architecture/DESIGN_SYSTEM.md) | Shared Clinical Vitality light/dark palette, WCAG ratios, typography, components | Current | 2026-12-05 |
+| [02-architecture/design-tokens.json](02-architecture/design-tokens.json) | Machine-readable colour, typography, spacing, radius, shadow, breakpoint and motion tokens | Current | 2026-12-05 |
 
 ### `03-api/` — API Contracts, Standards & Module Guides
 
@@ -83,8 +83,8 @@
 | [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, envelopes, pagination, UTC dates, versioning | Current | 2026-12-05 |
 | [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue (`106` live routes) and historical stabilization evidence | Current with historical audit notes | 2026-12-05 |
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract (`82` paths, `106` operations) via `npm run openapi:export` | Current | 2026-12-05 |
-| `03-api/ERROR_CATALOGUE.md` | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | **Planned** *(U1)* | — |
-| `03-api/error-codes.json` | Machine-readable copy of `ERROR_CATALOGUE.md` | **Planned** *(U1)* | — |
+| [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-05 |
+| [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-05 |
 | [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | `/v1/auth/*` registration, OTP, login, refresh, logout, role switching | Current | 2026-12-05 |
 | [03-api/guides/CONSENT.md](03-api/guides/CONSENT.md) | `/v1/consents/*` and `/v1/access-log/me` read/write consent lifecycle | Current | 2026-12-05 |
 | [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, emergency contacts, R2 document uploads | Current | 2026-12-05 |
