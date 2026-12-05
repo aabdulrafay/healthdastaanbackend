@@ -1,0 +1,54 @@
+# Changelog
+
+> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+
+All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
+
+---
+
+## [Unreleased]
+
+### Changed
+- **Documentation Hub Restructure (`docs/d2-backend`)**:
+  - Reorganized `healthdastaanbackend/docs/` into the numbered hub layout (`00-project/` through `08-fyp/` + `archive/`) with `docs/README.md` index and "Where to find what" lookup.
+  - Preserved canonical contracts (`UNIFIED_SRS_v6.md`, `M1-M10_TEAM_REVIEW.md`, `USE_CASES.md`, `API_CATALOGUE.md`, `DATA_DICTIONARY.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, `openapi.json`) and historical reports via `git mv`.
+  - Restructured `MISMATCH_REPORT.md` into `docs/05-quality/DEFECTS.md` with authoritative team decisions, Open defects (`S2-01..S2-12`), and Closed defects.
+  - Archived 17 superseded documents into `docs/archive/` with `ARCHIVED on 2026-12-05` headers.
+  - Added fresh code-verified architecture (`SYSTEM.md`, `DATABASE.md`, `SECURITY.md`, `INTEROPERABILITY.md`, `DIAGRAMS.md`), API guides (`docs/03-api/README.md`, `docs/03-api/guides/*.md`), quality specs (`TEST_STRATEGY.md`, `VALIDATION_SPEC.md`), operations docs (`DEPLOYMENT.md`, `ENVIRONMENTS.md`, `RUNBOOK.md`), and newest-first reconciled `DECISIONS.md`.
+  - Rewrote root `README.md`, `CONTRIBUTING.md`, and `AGENTS.md` to reference the new hub paths and verified codebase rules.
+  - Updated `scripts/export-openapi.ts`, `test/zero-trust.e2e-spec.ts`, and `.github/workflows/backend-ci.yml` to use `docs/03-api/openapi.json` and `docs/03-api/API_CATALOGUE.md`.
+
+---
+
+## [2026-12-05] — Stabilization Verification, Start Path & CI Fixes
+
+### Fixed
+- **`e91a01f`**: Fixed remaining E2E test setup (`SYSTEM_ORGANIZATION_ID` upsert in `zero-trust.e2e-spec.ts`) and added `TEST_REPORT_2026-12-05.md` and updated `REQUIREMENTS_TRACEABILITY_MATRIX.md`.
+- **`1810322`**: Fixed production start path (`dist/src/main.js`) in `package.json` / `Dockerfile` (#27).
+- **`1313cf4`**: Fixed CI deploy `CNIC_ENCRYPTION_KEY`, dependency audit `cross-spawn` resolution, and zero-trust E2E `403`/`404` assertions.
+
+---
+
+## [2026-12-04] — P2–P5 Stabilization (Auth/RBAC, RLS Hardening, Shared APIs, FHIR Outbox, Contract Parity)
+
+### Added
+- **`8afc3e8` (P5)**: Added `test/zero-trust.e2e-spec.ts` contract parity suite (106 routes vs `openapi.json` and `API_CATALOGUE.md`), full `UC-01..UC-12` E2E suite (`uc01-uc05.e2e-spec.ts`, `uc07-uc12.e2e-spec.ts`), and `GET /v1/health/ready` readiness probe.
+- **`7d035d9` (P4)**:
+  - Added `SharedModule` (`/v1/shared/patients/*` 9 endpoints) with `read`/`write` consent gating and `RECORD_CREATED_BY_ORG` audit.
+  - Added `fhir_sync_outbox` transactional queue (`OutboxUtil`, background `processOutboxBatch` worker, migrations `20261204120000` and `20261204130000`) and `GET /v1/fhir/me/$everything` (including `Patient.contact`).
+  - Added `PractitionersModule` (`/v1/practitioners/me`, `/v1/directory/practitioners*`), `/v1/phr/me/contacts` emergency contacts CRUD (`UC-12`), OAuth2 `client_credentials` handling in `JwtStrategy`, and `scripts/export-openapi.ts` (`docs/03-api/openapi.json` after D2 move).
+- **`a14753a` (P3)**: Hardened PostgreSQL RLS fail-closed on `consents` and `audit_log`, forced RLS on `patients` and `patient_identifiers`, standardized canonical identifier URIs and `lookup_hash` uniqueness, added `ConsentAccessType` (`read`/`write`), `patient_contacts`, `medication_dose_logs`, clinical terminology enums, and dropped `practitioners.verified`.
+- **`689c843` (P2)**: Implemented OTP-first patient and practitioner registration via `pending_registrations` with `pg_advisory_xact_lock`, CNIC login, `POST /v1/auth/resend-otp`, `POST /v1/auth/roles/practitioner`, `POST /v1/auth/switch-role`, `403 PRACTITIONER_NOT_APPROVED`, `JwtStrategy` session `fid` verification, `RolesGuard` validation + `@Roles('patient')` on PHR routes, and atomic practitioner `approve`/`reject` admin endpoints.
+
+### Removed
+- **`7d035d9` (P4)**: Removed manual `POST /v1/fhir/patients/:id/sync` endpoint and duplicate `GET /v1/consents/access-log/me` route (`GET /v1/access-log/me` is canonical).
+
+### Fixed
+- **`e8a4688`**: Aligned organizations OTP flow and outbox reset in `uc07-uc12.e2e-spec.ts`.
+
+---
+
+## [2026-12-03] — Engineering Rules & Shared Contracts Baseline
+
+### Added
+- **`089a8f3`**: Added `AGENTS.md`, `GEMINI.md`, and canonical baseline contracts (`UNIFIED_SRS_v6.md`, `M1-M10_TEAM_REVIEW.md`, `USE_CASES.md`).

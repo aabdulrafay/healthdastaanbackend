@@ -36,7 +36,7 @@ async function exportOpenApi() {
   );
 
   const document = buildOpenApiDocument(app);
-  const outPath = join(process.cwd(), 'docs', 'contracts', 'openapi.json');
+  const outPath = join(process.cwd(), 'docs', '03-api', 'openapi.json');
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, JSON.stringify(document, null, 2) + '\n', 'utf8');
 
