@@ -8,7 +8,10 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+- Added documentation update rules, a pull request checklist, and offline Markdown link CI. Reconciled archived references and restored missing SRS figures.
+
 ### Changed
+- Verified the documentation branch deployment checks and aligned CI with the documented test isolation and build configuration.
 - **Documentation Hub Restructure (`docs/d2-backend`)**:
   - Reorganized `healthdastaanbackend/docs/` into the numbered hub layout (`00-project/` through `08-fyp/` + `archive/`) with `docs/README.md` index and "Where to find what" lookup.
   - Preserved canonical contracts (`UNIFIED_SRS_v6.md`, `M1-M10_TEAM_REVIEW.md`, `USE_CASES.md`, `API_CATALOGUE.md`, `DATA_DICTIONARY.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, `openapi.json`) and historical reports via `git mv`.

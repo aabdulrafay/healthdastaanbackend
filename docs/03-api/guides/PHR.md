@@ -54,3 +54,6 @@ Controller: `src/modules/phr/phr.controller.ts` · Class Guard: `JwtAuthGuard`, 
   - `S2-02`: `PhrService` patient-role creates still accept `dto.organizationId` instead of forcing `SYSTEM_ORGANIZATION_ID` (scheduled `S2-2`).
   - `S2-07`: Patient `CreateAllergyDto` / `CreateObservationDto` enhancements (`category`, `type`, `criticality`, `codeSystem`, `unitCode`) scheduled `S2-2`.
 
+## Document upload form
+
+Send a multipart `file` and `docType`. Accepted document types include `lab_report`, `prescription`, `imaging`, `discharge_summary`, and `other`. The form also accepts an optional `description` and `encounterId`. The backend validates the binary and computes a SHA-256 checksum. It returns a created document reference on success. Use the returned ID for later metadata requests.

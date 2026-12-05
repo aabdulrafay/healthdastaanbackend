@@ -63,3 +63,11 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 | **`DEF-M1-CLIENT`** | High | `healthdastaanbackend` | `UC-M8` | Fixed `JwtStrategy.validate` to support `payload.type === 'client_credentials'` tokens (`7d035d9`). |
 | **`DEF-M4-ICE`** | High | `healthdastaanbackend`, `healthdastaanmobileapp` | `UC-12` | Added `patient_contacts` table, `/v1/phr/me/contacts` CRUD, `PatientMapper` `Patient.contact`, and mobile `EmergencyContactsScreen` (`a14753a`, `7d035d9`, `e4da815`). |
 | **`DEF-U03-RTL`** | Medium | `healthdastaanweb`, `healthdastaanmobileapp` | `U03`, `NFR-11` | Wired English/Urdu RTL switching in Web and `app_ur.arb` in Mobile (`bc715dc`, `e4da815`). |
+
+## 4. Documentation defects resolved on 2026-12-05
+
+| ID | Affected repositories | Resolution |
+| --- | --- | --- |
+| `DOC-01` | All four | Repaired broken links caused by moved documentation, workstation-local file paths and invalid module heading anchors. Added an offline CI link gate. |
+| `DOC-02` | Backend | Restored eight missing SRS figures from the matching v6 review document, preserving their existing paths and captions. |
+| `DOC-03` | Backend, Web, Admin, Mobile | Isolated CI API endpoints, corrected client formatting failures and aligned the Android and staging workflow checks. |
