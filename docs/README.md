@@ -17,7 +17,7 @@
 | Canonical domain terms (English & Urdu) | [Glossary](00-project/GLOSSARY.md) |
 | Full functional & non-functional requirements | [UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) · [M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) |
 | Priority stabilization workflows (`UC-01..UC-12`) | [USE_CASES.md](01-requirements/USE_CASES.md) |
-| Auth flows / UX rules *(Planned for S2-1 / U1)* | `01-requirements/AUTH_FLOWS.md` *(S2-1)* · `01-requirements/UX_STANDARDS.md` *(U1)* |
+| Auth flows / UX rules | [Auth flows](01-requirements/AUTH_FLOWS.md) · `01-requirements/UX_STANDARDS.md` *(Planned for U1)* |
 | System topology, modules, request lifecycle, emails | [System Architecture](02-architecture/SYSTEM.md) · [Mermaid Diagrams](02-architecture/DIAGRAMS.md) |
 | Database schema summary, RLS policies, migrations | [Database Architecture](02-architecture/DATABASE.md) · [Data Dictionary](04-data/DATA_DICTIONARY.md) |
 | Security posture, JWT/RLS/CNIC crypto, BFF, blockers | [Security Architecture](02-architecture/SECURITY.md) |
@@ -61,7 +61,7 @@
 | [01-requirements/UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) | Master SRS (`FR-001..178`, `NFR-01..30`, scenarios) — unchanged baseline | Current (Canonical) | 2026-12-03 |
 | [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-05 |
 | [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization use cases `UC-01..UC-12` (`UC-13..UC-18` pending M7-1) | Current | 2026-12-03 |
-| `01-requirements/AUTH_FLOWS.md` | Cross-app auth, OTP-first signup, practitioner session, Admin MFA TOTP standard | **Planned** *(S2-1)* | — |
+| [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, OTP-first signup, practitioner application sessions and admin MFA | Current standard | 2026-12-05 |
 | `01-requirements/UX_STANDARDS.md` | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | **Planned** *(U1)* | — |
 
 ### `02-architecture/` — System, Database, Security, Interoperability & Design System
@@ -107,7 +107,7 @@
 |---|---|---|---|
 | [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-05 |
 | [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, `UC-01..UC-12`, deferred modules) — moved unchanged | Current | 2026-12-05 |
-| [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions + Open (`S2-01..S2-12`) & Closed defects ledger (restructured from `MISMATCH_REPORT.md`) | Current | 2026-12-05 |
+| [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions + Open and closed defects ledger, including auth flow mismatches (restructured from `MISMATCH_REPORT.md`) | Current | 2026-12-05 |
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, files) from source code | Current | 2026-12-05 |
 | [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |
 | [05-quality/reports/TEST_REPORT_2026-12-05.md](05-quality/reports/TEST_REPORT_2026-12-05.md) | P8 verification report across all 4 repos (`2026-12-05`) | Historical Report | 2026-12-05 |
