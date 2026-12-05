@@ -1,2 +1,2 @@
-// Placeholder for cross-cutting interceptors (e.g. LoggingInterceptor, ResponseTransformInterceptor)
-export {};
+export * from './payload-normalization.interceptor';
+export * from './sanitize-log.interceptor';

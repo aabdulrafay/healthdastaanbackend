@@ -1,2 +1,18 @@
-// Placeholder DTO exports for PHR module
-export {};
+export * from './update-patient-profile.dto';
+export * from './create-identifier.dto';
+export * from './contact.dto';
+export * from './create-encounter.dto';
+export * from './update-encounter.dto';
+export * from './create-observation.dto';
+export * from './update-observation.dto';
+export * from './create-condition.dto';
+export * from './update-condition.dto';
+export * from './create-medication-request.dto';
+export * from './update-medication-request.dto';
+export * from './create-medication-statement.dto';
+export * from './update-medication-statement.dto';
+export * from './create-allergy.dto';
+export * from './update-allergy.dto';
+export * from './create-document.dto';
+export * from './update-document.dto';
+export * from './query-phr.dto';

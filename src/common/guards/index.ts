@@ -1,2 +1,2 @@
-// Placeholder for cross-cutting security guards (e.g. RolesGuard, JwtAuthGuard)
-export {};
+export * from './jwt-auth.guard';
+export * from './roles.guard';

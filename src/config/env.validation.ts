@@ -5,9 +5,12 @@ export const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   APP_NAME: z.string().default('HealthDastaanBackend'),
   APP_VERSION: z.string().default('1.0.0'),
+  ENABLE_SWAGGER: z.string().optional(),
 
-  // Database
+  // Database (PostgreSQL / Neon)
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  DATABASE_URL_UNPOOLED: z.string().optional(),
+  DATABASE_URL_APP: z.string().optional(),
   POSTGRES_USER: z.string().optional(),
   POSTGRES_PASSWORD: z.string().optional(),
   POSTGRES_DB: z.string().optional(),
@@ -20,20 +23,43 @@ export const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters'),
   JWT_REFRESH_EXPIRATION: z.string().default('7d'),
   CNIC_HMAC_SECRET: z.string().min(16, 'CNIC_HMAC_SECRET must be at least 16 characters'),
+  CNIC_ENCRYPTION_KEY: z
+    .string()
+    .refine(
+      (val) => {
+        const isHex64 = val.length === 64 && /^[0-9a-fA-F]+$/.test(val);
+        const is32Bytes = Buffer.byteLength(val, 'utf8') === 32;
+        return isHex64 || is32Bytes;
+      },
+      {
+        message:
+          'CNIC_ENCRYPTION_KEY must be exactly 32 bytes (either a 32-character UTF-8 string or a 64-character hex string)',
+      },
+    ),
 
   // CORS & Throttler
   CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
   THROTTLE_TTL: z.coerce.number().default(60),
   THROTTLE_LIMIT: z.coerce.number().default(100),
 
-  // Object Storage (MinIO)
-  MINIO_ENDPOINT: z.string().default('localhost'),
-  MINIO_PORT: z.coerce.number().default(9000),
-  MINIO_CONSOLE_PORT: z.coerce.number().default(9001),
-  MINIO_ROOT_USER: z.string().min(1, 'MINIO_ROOT_USER is required'),
-  MINIO_ROOT_PASSWORD: z.string().min(1, 'MINIO_ROOT_PASSWORD is required'),
-  MINIO_BUCKET_NAME: z.string().default('healthdastaan-docs'),
-  MINIO_USE_SSL: z.preprocess((val) => val === true || val === 'true', z.boolean()).default(false),
+  // Object Storage (Cloudflare R2 / S3 / MinIO)
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default('auto'),
+  S3_BUCKET_NAME: z.string().default('healthdastaan-docs'),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_USE_SSL: z.preprocess((val) => val === true || val === 'true', z.boolean()).default(true),
+
+  MINIO_ENDPOINT: z.string().optional().default('localhost'),
+  MINIO_PORT: z.coerce.number().optional().default(9000),
+  MINIO_CONSOLE_PORT: z.coerce.number().optional().default(9001),
+  MINIO_ROOT_USER: z.string().optional(),
+  MINIO_ROOT_PASSWORD: z.string().optional(),
+  MINIO_BUCKET_NAME: z.string().optional().default('healthdastaan-docs'),
+  MINIO_USE_SSL: z
+    .preprocess((val) => val === true || val === 'true', z.boolean())
+    .optional()
+    .default(false),
 
   // Python AI Service
   AI_SERVICE_URL: z.string().url('AI_SERVICE_URL must be a valid URL'),
@@ -41,9 +67,23 @@ export const envSchema = z.object({
   EMBEDDING_MODEL: z.string().default('nomic-embed-text'),
   OLLAMA_BASE_URL: z.string().default('http://ollama:11434'),
 
+  // HAPI FHIR Server Integration
+  HAPI_FHIR_BASE_URL: z.string().url().default('https://fhir.healthdastaan.com'),
+  HAPI_FHIR_USERNAME: z.string().optional(),
+  HAPI_FHIR_PASSWORD: z.string().optional(),
+  HAPI_FHIR_API_KEY: z.string().optional(),
+
+  // Transactional Email Service (Resend)
+  EMAIL_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().default('HealthDastaan <noreply@healthdastaan.com>'),
+  FRONTEND_URL: z.string().default('https://healthdastaan.com'),
+
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),
+}).refine((data) => data.CNIC_ENCRYPTION_KEY !== data.CNIC_HMAC_SECRET, {
+  message: 'CNIC_ENCRYPTION_KEY and CNIC_HMAC_SECRET must not reuse the same key',
+  path: ['CNIC_ENCRYPTION_KEY'],
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

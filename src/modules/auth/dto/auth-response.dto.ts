@@ -1,0 +1,175 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export class PractitionerProfileSummaryDto {
+  @ApiProperty({ example: 'd0000000-0000-4000-8000-000000000001' })
+  id: string;
+
+  @ApiProperty({ example: 'pending', enum: ['pending', 'approved', 'rejected'] })
+  verificationStatus: string;
+
+  @ApiProperty({ example: 'PMDC-12345' })
+  registrationNumber: string;
+
+  @ApiPropertyOptional({ example: 'PMDC' })
+  registrationAuthority?: string | null;
+
+  @ApiProperty({ example: 'psychiatrist' })
+  category: string;
+}
+
+export class OrganizationMembershipSummaryDto {
+  @ApiProperty({ example: '11111111-2222-3333-4444-555555555555' })
+  id: string;
+
+  @ApiProperty({ example: 'Shifa International Hospital' })
+  name: string;
+
+  @ApiProperty({ example: 'hospital' })
+  typeCode: string;
+
+  @ApiProperty({ example: 'owner' })
+  role: string;
+
+  @ApiProperty({ example: 'verified' })
+  status: string;
+
+  @ApiPropertyOptional({ example: false })
+  isIndividual?: boolean;
+}
+
+export class UserProfileSummaryDto {
+  @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001' })
+  id: string;
+
+  @ApiProperty({ example: ['patient', 'practitioner'], type: [String] })
+  roles: string[];
+
+  @ApiPropertyOptional({ example: 'patient' })
+  role?: string;
+
+  @ApiPropertyOptional({ example: 'PK' })
+  nationality_code?: string | null;
+
+  @ApiProperty({ example: 'active' })
+  status: string;
+
+  @ApiPropertyOptional({ example: 'patient@example.com' })
+  email?: string | null;
+
+  @ApiPropertyOptional({ example: '+923001234567' })
+  phone?: string | null;
+
+  @ApiPropertyOptional({ example: 'Fatima Khan' })
+  fullName?: string | null;
+
+  @ApiPropertyOptional({ example: 'Fatima' })
+  givenName?: string;
+
+  @ApiPropertyOptional({ example: 'Khan' })
+  familyName?: string;
+
+  @ApiPropertyOptional({ example: 'p0000000-0000-4000-8000-000000000001' })
+  profileId?: string;
+
+  @ApiPropertyOptional({ example: 'p0000000-0000-4000-8000-000000000001' })
+  patientId?: string | null;
+
+  @ApiPropertyOptional({ example: 'd0000000-0000-4000-8000-000000000001' })
+  practitionerId?: string | null;
+
+  @ApiPropertyOptional({
+    type: PractitionerProfileSummaryDto,
+    description: 'Practitioner credential approval status if user has a practitioner profile',
+  })
+  practitioner?: PractitionerProfileSummaryDto | null;
+
+  @ApiPropertyOptional({
+    type: [OrganizationMembershipSummaryDto],
+    description: 'Organizations user belongs to and their role in each',
+  })
+  organizations?: OrganizationMembershipSummaryDto[];
+}
+
+export class AuthResponseDto {
+  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  accessToken: string;
+
+  @ApiProperty({ example: 'd9b2d63d-a233-4123-8478-f99a987d6e42' })
+  refreshToken: string;
+
+  @ApiProperty({ type: UserProfileSummaryDto })
+  user: UserProfileSummaryDto;
+}
+
+export class RegisterResponseDto {
+  @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001' })
+  userId: string;
+
+  @ApiPropertyOptional({ example: 'c0000000-0000-4000-8000-000000000001' })
+  challengeId?: string;
+
+  @ApiProperty({ example: 'Verification code sent. Complete OTP verification to activate account.' })
+  message: string;
+
+  @ApiProperty({ example: ['patient'], type: [String] })
+  roles: string[];
+
+  @ApiPropertyOptional({ example: 'patient@example.com' })
+  email?: string;
+
+  @ApiPropertyOptional({ example: '+923001234567' })
+  phone?: string;
+}
+
+export class TokenRefreshResponseDto {
+  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  accessToken: string;
+
+  @ApiProperty({ example: 'd9b2d63d-a233-4123-8478-f99a987d6e42' })
+  refreshToken: string;
+}
+
+export class MessageResponseDto {
+  @ApiProperty({ example: 'Operation completed successfully' })
+  message: string;
+
+  @ApiPropertyOptional({ example: 'c0000000-0000-4000-8000-000000000001' })
+  userId?: string;
+
+  @ApiPropertyOptional({ example: ['patient'], type: [String] })
+  roles?: string[];
+}
+
+export class SwitchRoleResponseDto {
+  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  accessToken: string;
+
+  @ApiProperty({ example: 'practitioner' })
+  activeRole: string;
+
+  @ApiProperty({ example: ['patient', 'practitioner'], type: [String] })
+  roles: string[];
+
+  @ApiProperty({ type: UserProfileSummaryDto })
+  user: UserProfileSummaryDto;
+}
+
+export class AddPractitionerRoleResponseDto {
+  @ApiProperty({ example: 'c0000000-0000-4000-8000-000000000001' })
+  userId: string;
+
+  @ApiProperty({ example: 'd0000000-0000-4000-8000-000000000001' })
+  practitionerId: string;
+
+  @ApiProperty({ example: 'pending', enum: ['pending', 'approved', 'rejected'] })
+  verificationStatus: string;
+
+  @ApiProperty({ example: ['patient'], type: [String] })
+  roles: string[];
+
+  @ApiProperty({
+    example:
+      'Practitioner application submitted. Only patient role remains active until administrator approval.',
+  })
+  message: string;
+}
