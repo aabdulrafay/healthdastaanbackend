@@ -34,3 +34,8 @@ Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modu
 - **Solo Practitioner Org**: Independent practitioners receive a `pending` solo `Organization` (`isIndividual: true`) activated atomically upon admin practitioner approval.
 - **Open Defect `S2-06`**: `POST /v1/organizations/register` still creates `Organization` and `User` (`pending_verification`) before OTP verification; migration to `pending_registrations` is scheduled in `S2-2`.
 
+## Integration credentials
+
+Create an API client with its name and scopes. Save the `clientSecret` on creation because later reads omit it. Exchange `clientId` and `clientSecret` as JSON at `POST /v1/auth/client-credentials`. The result contains `access_token`, `token_type: Bearer`, `expires_in: 3600`, and a space-delimited `scope`.
+
+The backend records the successful exchange in the audit log. Protected routes that accept these tokens recheck the active API client and verified organization in the JWT strategy. Revoking the client therefore cuts off access before token expiry. The [auth guide](AUTH.md) covers interactive user sessions.

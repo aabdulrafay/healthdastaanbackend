@@ -1,5 +1,7 @@
 # HealthDastaan Requirements Traceability Matrix (RTM — P8 Final Verification Update)
 
+- **Last updated:** 2026-12-05
+
 - **Audit Date:** 2026-12-03 | **P2 Update:** 2026-12-04 (`fix/p2-auth-rbac`) | **P3 DB Hardening Update:** 2026-12-04 (`fix/p3-db-hardening`) | **P4 API Flows Update:** 2026-12-04 (`fix/p4-api-flows`) | **P5 Contract Verification Update:** 2026-12-04 (`test/p5-contract-verification`) | **Final Verification Update:** 2026-12-05 (`TEST_REPORT_2026-12-05.md`)
 - **Commits:** `healthdastaanbackend@1810322` | `healthdastaanweb@bc715dc` | `healthdastaanadmin@9652f75` | `healthdastaanmobileapp@e4da815`
 - **Contracts Baseline:** `UNIFIED_SRS_v6.md` (`FR-001`..`178`, `NFR-01`..`30`), `M1-M10_TEAM_REVIEW.md` (`146` UCs, `918` grouped scenarios, `U01`..`U14`), `USE_CASES.md` (`UC-01`..`UC-12`).
@@ -286,3 +288,13 @@
 | `NFR-01`, `NFR-02`, `NFR-03`, `NFR-19` | Security & Privacy Basics (TLS, Inventory, At-Rest Encryption, No Client Secrets) | P1 NFR Baseline | `all` | `all` | `vercel.json`, `next.config.ts`, `helmet` (`main.ts`), `.env` | **PARTIAL** | `T-NFR-SEC1` | TLS 1.2+, CSP/HSTS headers, encrypted DB/storage, zero tokens in JS/repo | Backend `helmet` enabled (`main.ts`), **but** Web/Admin lack CSP & HSTS headers, Web & Admin expose tokens in `sessionStorage`/`localStorage` + non-HttpOnly cookies, `.env` in repo points to live hosts | **FAIL** *(Header/Token checks)* | Static audit of `next.config.ts`, `vercel.json`, `.env` | `DEF-CRIT-03` | Critical |
 | `NFR-04`, `NFR-05`, `NFR-23`, `NFR-28`, `NFR-30` | Central Authz, Append-Only Audit, Security Gate, Keyed CNIC Hash, File Upload Validation | P1 NFR Baseline | `backend` | `fix/p2-auth-rbac` | `roles.guard.ts`, `prisma.service.ts`, `migrations/*`, `cnic-crypto.util.ts`, `file-upload.validator.ts` | **PARTIAL** | `T-NFR-SEC2` | Deny-by-default `@Roles` + RLS `NOBYPASSRLS` + append-only audit + HMAC CNIC (`NFR-28`) + allowlisted files (`NFR-30`) | `file-upload.validator` (`PASS`), `cnic-crypto` (`PASS`), `DATABASE_URL_APP` uses `healthdastaan_app` (`NOBYPASSRLS`) & runtime RLS enforced in `phr.e2e-spec.ts`; `RolesGuard` rejects unknown roles & PHR/Auth/Consent RBAC fixed, **but** non-P2 `@Roles` & `consents`/`audit_log` `ELSE true` RLS await P3/P4 | **PARTIAL** | `roles.guard.spec.ts`, `phr.e2e-spec.ts` | `DEF-CRIT-08` | Critical |
 | `NFR-06..12`, `NFR-17..18`, `NFR-22` | FHIR R4, Terminology, Latency, Availability, Modularity, Urdu/RTL Localization, Recovery, Multi-Tenant | P1 NFR Baseline | `all` | `all` | `fhir/mappers`, `mobile/l10n.dart`, `package.json` | **PARTIAL** / **MISSING** | `T-NFR-OPS` | Valid R4 bundles, LOINC/ICD-10, p95<=2s @50u, Urdu/RTL (`NFR-11`), RTO 4h / RPO 24h | Mobile Urdu/RTL completely unimplemented (`isRtl => false`); FHIR omits meds/allergies/`Patient.contact`; load & restore drills never run (`D10`, `M10-G04`, `M10-G06`) | **NOT RUN** / **FAIL** *(Urdu)* | `l10n.dart`, `mappers.spec.ts` | `DEF-HIGH-36` | High |
+
+## Documentation verification on 2026-12-05
+
+| Scope | Verification | Test status | Evidence | Defect |
+| --- | --- | --- | --- | --- |
+| Documentation and CI in all four repositories | Offline Markdown links and heading anchors in isolated repository snapshots | PASS | Each snapshot exited 0 with repaired links. A missing file linked from the PR template produced exit 2 in each snapshot. | `DOC-01`, `DOC-02` |
+| Backend, web and admin | Unit tests, lint, TypeScript checks and build | PASS | Backend 250 tests, web 73 tests and admin 67 tests passed. All three lint, type and build checks exited 0. | |
+| Mobile | Flutter static analysis, unit/widget tests and web build | PASS | Flutter 3.44.8 reported no analysis issues, all 88 tests passed and the web build succeeded. | |
+
+See the [same-day verification log](reports/TEST_REPORT_2026-12-05.md#documentation-rules-and-link-verification). Documentation-only verification does not change the application use-case acceptance results above.

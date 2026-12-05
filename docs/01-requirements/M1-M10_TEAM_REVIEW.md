@@ -8,6 +8,8 @@ Modules M1–M10 | Consolidated team review edition
 
 27 November 2026 • Version 1.0 review draft
 
+Last updated: 2026-12-05 (navigation links)
+
 Purpose: provide one shareable, editable review reference for the requirements, use cases, business rules, workflow risks, scenario coverage and release verification of FYP-I.
 
 | **Document control** | **Details**                                                                                                               |
@@ -27,16 +29,16 @@ Use the Word Navigation pane to jump to each module and its numbered sections. E
 
 | **Module** | **Chapter**                                                                                                    | **Use cases**          |
 | ---------- | -------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| M1         | [<span class="underline">Authentication and Role Management</span>](#m1-authentication-and-role-management)    | 20                     |
-| M2         | [<span class="underline">Consent and Audit</span>](#m2-consent-and-audit)                                      | 13                     |
-| M3         | [<span class="underline">Master Patient Index (MPI)</span>](#m3-master-patient-index-mpi)                      | 10                     |
-| M4         | [<span class="underline">PHR Clinical</span>](#m4-phr-clinical)                                                | 20                     |
-| M5         | [<span class="underline">FHIR Repository and API</span>](#m5-fhir-repository-and-api)                          | 14                     |
-| M6         | [<span class="underline">Clinical Documents</span>](#m6-clinical-documents)                                    | 11                     |
-| M7         | [<span class="underline">Appointments</span>](#m7-appointments)                                                | 16                     |
-| M8         | [<span class="underline">Organization Integration</span>](#m8-organization-integration)                        | 21                     |
-| M9         | [<span class="underline">Admin Tools and Control Plane</span>](#m9-admin-tools-and-control-plane)              | 21                     |
-| M10        | [<span class="underline">Application Polish and Technical QA</span>](#m10-application-polish-and-technical-qa) | 40 integrated journeys |
+| M1         | [<span class="underline">Authentication and Role Management</span>](#m1--authentication-and-role-management)    | 20                     |
+| M2         | [<span class="underline">Consent and Audit</span>](#m2--consent-and-audit)                                      | 13                     |
+| M3         | [<span class="underline">Master Patient Index (MPI)</span>](#m3--master-patient-index-mpi)                      | 10                     |
+| M4         | [<span class="underline">PHR Clinical</span>](#m4--phr-clinical)                                                | 20                     |
+| M5         | [<span class="underline">FHIR Repository and API</span>](#m5--fhir-repository-and-api)                          | 14                     |
+| M6         | [<span class="underline">Clinical Documents</span>](#m6--clinical-documents)                                    | 11                     |
+| M7         | [<span class="underline">Appointments</span>](#m7--appointments)                                                | 16                     |
+| M8         | [<span class="underline">Organization Integration</span>](#m8--organization-integration)                        | 21                     |
+| M9         | [<span class="underline">Admin Tools and Control Plane</span>](#m9--admin-tools-and-control-plane)              | 21                     |
+| M10        | [<span class="underline">Application Polish and Technical QA</span>](#m10--application-polish-and-technical-qa) | 40 integrated journeys |
 
 ## Review conventions
 

@@ -35,3 +35,11 @@ Controller: `src/modules/auth/auth.controller.ts` · Guard: `FeatureFlagsGuard` 
   - `S2-01`: Admin login currently lacks TOTP MFA (`Planned (not implemented)`, scheduled `S2-2`).
   - `S2-05`: Practitioner credential file upload endpoint and limited application session are **Planned (not implemented)**.
 
+## Login, verification and recovery integration
+
+- Send `identifier` and `password` to login. The identifier can be email, phone or CNIC. The DTO accepts optional `deviceToken` and `platform` (`android`, `ios`, `web`). Check the active role and current account state through `GET /v1/auth/me` when restoring a session.
+- Keep the registration challenge until verification succeeds. Send `code` as a six-digit string, preserving leading zeroes, and `purpose: verify_account`. Use the `challengeId` returned by signup or the registered identifier. The legacy `userId` is for an existing user verification flow. The backend enforces expiry and an attempt cap. When resending, use the latest code.
+- For recovery, submit the identifier to `forgot-password` and show the same confirmation regardless of account existence. Submit the identifier, six-digit `code` and strong `newPassword` to `reset-password`. Treat reset success as a fresh sign-in because prior refresh sessions are revoked.
+- When a refresh succeeds, replace both credentials from the same response. Coalesce refreshes so concurrent unauthorized requests do not reuse a rotated token. Web and Admin use their BFF session paths. Mobile stores the pair in secure storage and clears the local session when refresh fails.
+
+See the [validation specification](../../05-quality/VALIDATION_SPEC.md) for field constraints and the [priority use cases](../../01-requirements/USE_CASES.md) for required rejections.

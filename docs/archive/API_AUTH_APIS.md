@@ -37,8 +37,8 @@ Complete developer reference for all Authentication APIs in the HealthDastaan Ba
 | 9 | `POST` | `/v1/auth/logout` | ✅ Bearer | Invalidate refresh token and logout session |
 | 10 | `POST` | `/v1/auth/client-credentials` | ❌ No | OAuth2 Client Credentials grant for system-to-system integration |
 
-> **Hospital & Clinic APIs**: For healthcare organization onboarding, facility verification, and OAuth2 API clients, refer to the **[Hospital and Clinic APIs Guide](./HOSPITAL_AND_CLINIC_APIS.md)**.
-> **Administrative & Control APIs**: For administrative user management, account blocking/suspension, feature flags, and audit logs, refer to the dedicated **[Admin and API Control Guide](./ADMIN_AND_CONTROL_APIS.md)**.
+> **Hospital & Clinic APIs**: For healthcare organization onboarding, facility verification, and OAuth2 API clients, refer to the **[Hospital and Clinic APIs Guide](API_HOSPITAL_AND_CLINIC_APIS.md)**.
+> **Administrative & Control APIs**: For administrative user management, account blocking/suspension, feature flags, and audit logs, refer to the dedicated **[Admin and API Control Guide](API_ADMIN_AND_CONTROL_APIS.md)**.
 
 ---
 
@@ -591,4 +591,4 @@ All error responses from the backend adhere to this consistent JSON structure:
 ## 6. Frontend Form Validation Specification
 
 For complete field constraints, regex specifications, and ready-to-use **Zod (Web)** and **Dart (Flutter)** validation schemas, see:
-👉 **[Frontend Validation Specification](../Validation/WEB_AND_APP_VALIDATION_SPECIFICATION.md)**
+👉 **[Frontend Validation Specification](WEB_AND_APP_VALIDATION_SPECIFICATION.md)**
