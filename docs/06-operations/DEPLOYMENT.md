@@ -1,0 +1,81 @@
+# Deployment & CI/CD Pipelines
+
+> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 8 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
+
+> **Release Status Notice:** Environments currently operate on **synthetic data only**. Pre-release gates (`G3` Admin MFA / acceptance gate and `G5` release gate) are **not yet passed** — do not deploy for real patient data.
+
+---
+
+## 1. Infrastructure & Ecosystem Topology
+
+```mermaid
+flowchart TD
+    Internet(["Internet / HTTPS 443"]) --> CF["Reverse Proxy / Cloudflare TLS"]
+    CF --> API["api.healthdastaan.com\nNestJS Backend :3000 (/v1)"]
+    CF --> Web["healthdastaan.com\nNext.js Web BFF (/doctor, /org)"]
+    CF --> Admin["admin.healthdastaan.com\nNext.js Admin BFF"]
+
+    API -->|DATABASE_URL_APP NOBYPASSRLS| PG[("PostgreSQL 16 (Neon / pgvector)")]
+    API -->|S3 SDK| R2[("Cloudflare R2 / MinIO")]
+    API -->|HTTPS Outbox Worker| HAPI["fhir.healthdastaan.com\n(HAPI FHIR R4 — Backend-Only)"]
+    API -->|Resend REST API| Mail["Transactional Email"]
+    API -->|Private Docker Net :8000| AI["ai-service (FastAPI 3.12)"]
+```
+
+- **`healthdastaanweb`** (`healthdastaan.com`) and **`healthdastaanadmin`** (`admin.healthdastaan.com`) are independent Next.js BFF applications that call the backend server-to-server (`INTERNAL_API_BASE_URL`) and store session tokens only in `HttpOnly` cookies.
+- **`fhir.healthdastaan.com`** (HAPI FHIR R4) and **`ai-service:8000`** are accessible only via the backend.
+
+---
+
+## 2. Automated CI/CD Workflows (`.github/workflows/`)
+
+| Workflow File | Trigger | Verified Steps |
+|---|---|---|
+| [`backend-ci.yml`](../../.github/workflows/backend-ci.yml) | Push & PR (all branches), manual | PostgreSQL 16 (`pgvector`) service → `npm ci` → `prisma generate` → `npm run lint` → `npm test` → `prisma migrate deploy` → `prisma db seed` → `npm run build` → `npm run openapi:export` + `git diff --exit-code docs/03-api/openapi.json` → `npm run test:e2e` |
+| [`ai-service-ci.yml`](../../.github/workflows/ai-service-ci.yml) | Push & PR | Python 3.12 → `pip install -r requirements.txt` → `ruff check` → `pytest` |
+| [`docker-build.yml`](../../.github/workflows/docker-build.yml) | Push & PR | Verifies multi-stage `Dockerfile` and `ai-service/Dockerfile` builds |
+| [`deploy.yml`](../../.github/workflows/deploy.yml) | Push to `main`, `v*` tags, manual | Runs `verify-build` (lint, unit tests, migrate, seed, build, E2E) → builds & pushes image to `ghcr.io/<repo>/backend` → optional `DEPLOY_WEBHOOK_URL` trigger |
+| [`codeql.yml`](../../.github/workflows/codeql.yml) | Push, PR, schedule | GitHub CodeQL SAST for TypeScript/JS & Python |
+| [`secret-scan.yml`](../../.github/workflows/secret-scan.yml) | Push & PR | Gitleaks secret detection across git history (`.gitleaks.toml`) |
+| [`dependency-audit.yml`](../../.github/workflows/dependency-audit.yml) | Push, PR, schedule | `npm audit` and `pip-audit` CVE checks |
+| [`container-scan.yml`](../../.github/workflows/container-scan.yml) | Push, PR, schedule | Trivy container vulnerability scan |
+
+---
+
+## 3. Multi-Stage Production `Dockerfile`
+
+1. **`deps`**: Installs dependencies with `npm ci`.
+2. **`build`**: Runs `npx prisma generate`, compiles TypeScript (`npm run build` emitting `dist/src/main.js`, fixed in `1810322`), and prunes devDependencies.
+3. **`runtime`**: Minimal Alpine Node.js `22` image running as non-root `node` user with `/v1/health` container `HEALTHCHECK`, launching `npx prisma migrate deploy` and `node dist/src/main`.
+
+---
+
+## 4. Database Migrations & Deployment Commands
+
+Currently **`17` SQL migrations** (`18` entries including `migration_lock.toml` in `prisma/migrations/`) manage **`48` Prisma models** and **`54` enums**:
+
+```bash
+# Deploy migrations safely using unpooled DDL connection
+npx prisma migrate deploy
+
+# Seed foundational system org, demo hospital, feature flags, and super admin
+npm run prisma:seed
+
+# Rolling container update on Docker host
+docker compose pull backend
+docker compose up -d --no-deps backend
+```
+
+For environment variable definitions, see [ENVIRONMENTS.md](ENVIRONMENTS.md). For `healthdastaan_app` `NOBYPASSRLS` setup and recovery procedures, see [RUNBOOK.md](RUNBOOK.md).
+
+---
+
+## 5. Pre-Release Gate Status
+
+| Gate / Control | Current Status | Notes |
+|---|---|---|
+| Lint, Build, Unit Tests (`27` suites / `250` tests) | **Passing** | Enforced in `backend-ci.yml` |
+| OpenAPI Export Parity (`zero-trust.e2e-spec.ts`) | **Passing** | Enforces 1:1 match with `docs/03-api/openapi.json` & `API_CATALOGUE.md` |
+| Non-root Alpine Container + 8 Security Workflows | **Active** | CodeQL, Gitleaks, Trivy, dependency audit |
+| **G3 Acceptance Gate (`S2-01` Admin MFA)** | **NOT PASSED** | Blocks any production launch until `S2-2` closes `S2-01..S2-08` |
+| **G5 Release Gate (Production Backup, `D06`/`D12`)** | **NOT PASSED** | Synthetic-only pre-release; Pakistan data residency & legal sign-off pending |

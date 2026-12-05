@@ -1,0 +1,148 @@
+# HealthDastaan Documentation Hub
+
+> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
+
+`healthdastaanbackend/docs/` is the **single documentation hub** for the HealthDastaan platform. Client repositories (`healthdastaanweb`, `healthdastaanadmin`, `healthdastaanmobileapp`) maintain concise repository-specific architecture, design-implementation, decision, and deployment docs and link back here for requirements, standards, API contracts, data dictionary, and quality tracking.
+
+---
+
+## Where to Find What
+
+| If you need... | Go to |
+|---|---|
+| Service quick start, Docker, scripts, project layout | [Root README](../README.md) |
+| Engineering & Zero-Trust rules | [AGENTS.md](../AGENTS.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| Recent changes (Dec 3–5 stabilization onward) | [CHANGELOG.md](../CHANGELOG.md) |
+| What is built vs planned (M0–M10, FYP-I vs FYP-II) | [Project Overview](00-project/OVERVIEW.md) · [Roadmap](00-project/ROADMAP.md) |
+| Canonical domain terms (English & Urdu) | [Glossary](00-project/GLOSSARY.md) |
+| Full functional & non-functional requirements | [UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) · [M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) |
+| Priority stabilization workflows (`UC-01..UC-12`) | [USE_CASES.md](01-requirements/USE_CASES.md) |
+| Auth flows / UX rules *(Planned for S2-1 / U1)* | `01-requirements/AUTH_FLOWS.md` *(S2-1)* · `01-requirements/UX_STANDARDS.md` *(U1)* |
+| System topology, modules, request lifecycle, emails | [System Architecture](02-architecture/SYSTEM.md) · [Mermaid Diagrams](02-architecture/DIAGRAMS.md) |
+| Database schema summary, RLS policies, migrations | [Database Architecture](02-architecture/DATABASE.md) · [Data Dictionary](04-data/DATA_DICTIONARY.md) |
+| Security posture, JWT/RLS/CNIC crypto, BFF, blockers | [Security Architecture](02-architecture/SECURITY.md) |
+| HL7 FHIR R4 mapping, outbox sync, HAPI boundary | [Interoperability Architecture](02-architecture/INTEROPERABILITY.md) |
+| API conventions, envelopes, Swagger, OpenAPI | [API Overview](03-api/README.md) · [API Catalogue](03-api/API_CATALOGUE.md) · [openapi.json](03-api/openapi.json) |
+| Endpoint guides per domain module | [03-api/guides/](03-api/guides/AUTH.md) (`AUTH`, `CONSENT`, `PHR`, `SHARED`, `FHIR`, `IDENTITY`, `ORGANIZATIONS`, `ADMIN`) |
+| Validation rules (DTOs, CNIC, phone, files) | [Validation Specification](05-quality/VALIDATION_SPEC.md) |
+| Test pyramid, isolated test DB/RLS setup, commands | [Test Strategy](05-quality/TEST_STRATEGY.md) |
+| Open/closed defects and team decisions | [Defects](05-quality/DEFECTS.md) · [RTM](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) |
+| Environment variables, deployment pipelines, runbook | [Deployment](06-operations/DEPLOYMENT.md) · [Environments](06-operations/ENVIRONMENTS.md) · [Runbook](06-operations/RUNBOOK.md) |
+| Architecture Decision Records (ADRs) | [Decisions Log](07-decisions/DECISIONS.md) |
+| Historical / superseded docs (do not develop against) | [Archive Folder](archive/) |
+
+---
+
+## Documentation Index
+
+### Root & Governance
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [README.md](../README.md) | Repository entrypoint: stack, quick start, project layout, doc links | Current | 2026-12-05 |
+| [AGENTS.md](../AGENTS.md) | Mandatory Zero-Trust, architecture, requirements, and doc rules | Current | 2026-12-05 |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | Layering boundaries, DB/CNIC crypto rules, Git & testing workflow | Current | 2026-12-05 |
+| [GEMINI.md](../GEMINI.md) | Gemini agent pointer enforcing `AGENTS.md` | Current | 2026-12-03 |
+| [CHANGELOG.md](../CHANGELOG.md) | Chronological Keep-a-Changelog record of backend changes | Current | 2026-12-05 |
+| [DOCS_RESTRUCTURE_PLAN.md](DOCS_RESTRUCTURE_PLAN.md) | D1 inventory, duplicate audit, target map, and wrong-facts ledger | Current | 2026-12-05 |
+
+### `00-project/` — Project Overview, Roadmap & Glossary
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [00-project/OVERVIEW.md](00-project/OVERVIEW.md) | Problem statement, stakeholders, synthetic scope, M0–M10 module status, stack | Current | 2026-12-05 |
+| [00-project/ROADMAP.md](00-project/ROADMAP.md) | FYP-I delivered scope, S2/M7 completion plan, FYP-II 10-week & AMTRA plan | Current | 2026-12-05 |
+| [00-project/GLOSSARY.md](00-project/GLOSSARY.md) | Canonical single-term domain & UI glossary (English + Urdu) | Current | 2026-12-05 |
+
+### `01-requirements/` — Requirements, Use Cases & Cross-App Standards
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [01-requirements/UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) | Master SRS (`FR-001..178`, `NFR-01..30`, scenarios) — unchanged baseline | Current (Canonical) | 2026-12-03 |
+| [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-03 |
+| [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization use cases `UC-01..UC-12` (`UC-13..UC-18` pending M7-1) | Current | 2026-12-03 |
+| `01-requirements/AUTH_FLOWS.md` | Cross-app auth, OTP-first signup, practitioner session, Admin MFA TOTP standard | **Planned** *(S2-1)* | — |
+| `01-requirements/UX_STANDARDS.md` | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | **Planned** *(U1)* | — |
+
+### `02-architecture/` — System, Database, Security, Interoperability & Design System
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
+| [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Schema architecture (`48` models, `54` enums, `17` migrations), RLS policy groups, role setup | Current | 2026-12-05 |
+| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, RBAC, RLS, CNIC crypto, BFF, SSRF/upload, S2-01 blocker | Current | 2026-12-05 |
+| [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
+| [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-05 |
+| `02-architecture/DESIGN_SYSTEM.md` | Shared Clinical Vitality light/dark palette, WCAG ratios, typography, components | **Planned** *(U1)* | — |
+| `02-architecture/design-tokens.json` | Machine-readable colour, typography, spacing, radius, and shadow tokens | **Planned** *(U1)* | — |
+
+### `03-api/` — API Contracts, Standards & Module Guides
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, envelopes, pagination, UTC dates, versioning | Current | 2026-12-05 |
+| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Full endpoint catalogue (`106` live routes; moved unchanged from `docs/contracts/`) | Current (Minor notes stale) | 2026-12-04 |
+| [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract (`82` paths, `106` operations) via `npm run openapi:export` | Current | 2026-12-05 |
+| `03-api/ERROR_CATALOGUE.md` | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | **Planned** *(U1)* | — |
+| `03-api/error-codes.json` | Machine-readable copy of `ERROR_CATALOGUE.md` | **Planned** *(U1)* | — |
+| [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | `/v1/auth/*` registration, OTP, login, refresh, logout, role switching | Current | 2026-12-05 |
+| [03-api/guides/CONSENT.md](03-api/guides/CONSENT.md) | `/v1/consents/*` and `/v1/access-log/me` read/write consent lifecycle | Current | 2026-12-05 |
+| [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, emergency contacts, R2 document uploads | Current | 2026-12-05 |
+| [03-api/guides/SHARED.md](03-api/guides/SHARED.md) | `/v1/shared/patients/*` practitioner/org consent-gated clinical read & write APIs | Current | 2026-12-05 |
+| [03-api/guides/FHIR.md](03-api/guides/FHIR.md) | `/v1/fhir/*` health probe, `$everything` export, single resource read, outbox sync | Current | 2026-12-05 |
+| [03-api/guides/IDENTITY.md](03-api/guides/IDENTITY.md) | `/v1/identity/*` MPI duplicate scoring, review tasks, merge, undo, record move | Current | 2026-12-05 |
+| [03-api/guides/ORGANIZATIONS.md](03-api/guides/ORGANIZATIONS.md) | `/v1/organizations/*` and `/v1/directory/practitioners*` & `/v1/practitioners/me` | Current | 2026-12-05 |
+| [03-api/guides/ADMIN.md](03-api/guides/ADMIN.md) | `/v1/admin/*` user management, practitioner/org verification, feature flags, audit logs | Current | 2026-12-05 |
+| `03-api/guides/APPOINTMENTS.md` | `/v1/appointments/*` scheduling & booking endpoints | **Planned** *(M7-1)* | — |
+
+### `04-data/` — Data Dictionary
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [04-data/DATA_DICTIONARY.md](04-data/DATA_DICTIONARY.md) | Table-by-table column, FK, index & RLS specs (moved unchanged; P4 `fhir_sync_outbox` update pending) | Current (47/48 tables) | 2026-12-04 |
+
+### `05-quality/` — Testing, Validation, Defects & Traceability
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-05 |
+| [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, `UC-01..UC-12`, deferred modules) — moved unchanged | Current | 2026-12-05 |
+| [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions + Open (`S2-01..S2-12`) & Closed defects ledger (restructured from `MISMATCH_REPORT.md`) | Current | 2026-12-05 |
+| [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, files) from source code | Current | 2026-12-05 |
+| [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |
+| [05-quality/reports/TEST_REPORT_2026-12-05.md](05-quality/reports/TEST_REPORT_2026-12-05.md) | P8 verification report across all 4 repos (`2026-12-05`) | Historical Report | 2026-12-05 |
+| [05-quality/reports/M3_ENGINEERING_AUDIT.md](05-quality/reports/M3_ENGINEERING_AUDIT.md) | M3 Identity audit findings (`M3-AUD-001..015`) | Historical Report | 2026-11-17 |
+| [05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md](05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md) | M3 hardening chronological progress log | Historical Report | 2026-11-17 |
+| [05-quality/reports/M3_TEST_REPORT.md](05-quality/reports/M3_TEST_REPORT.md) | M3 post-hardening verification report | Historical Report | 2026-11-17 |
+
+### `06-operations/` — Deployment, Environments & Runbook
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (8 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-05 |
+| [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-05 |
+| [06-operations/RUNBOOK.md](06-operations/RUNBOOK.md) | `create_app_role.sql` `NOBYPASSRLS` setup, Prisma migrate/seed, outbox recovery, operational tasks | Current | 2026-12-05 |
+
+### `07-decisions/` — Architecture Decision Records
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..031` & `ADR-BE-001..015`), newest-first, superseded decisions marked | Current | 2026-12-05 |
+
+### `08-fyp/` — FYP Deliverables *(Planned)*
+
+| Document | Purpose | Status | Last Updated |
+|---|---|---|---|
+| `08-fyp/REPORT_MAP.md` | Mapping between FYP-I report chapters and code/docs evidence | **Planned** *(F3)* | — |
+| `08-fyp/DEMO_SCRIPT.md` | 12–15 minute end-to-end live demonstration script | **Planned** *(F4)* | — |
+| `08-fyp/USER_GUIDES.md` | Role-based end-user guides (Patient, Doctor, Hospital Admin, Platform Admin) | **Planned** *(F3/F4)* | — |
+| `08-fyp/SLIDES_OUTLINE.md` | Final presentation slide deck outline | **Planned** *(F4)* | — |
+
+### `archive/` — Superseded Documents (Kept for History Only)
+
+All `17` superseded/obsolete backend documents were moved via `git mv` into `docs/archive/` with an `ARCHIVED on 2026-12-05` header:
+
+- [archive/API_README.md](archive/API_README.md) · [archive/API_AUTH_APIS.md](archive/API_AUTH_APIS.md) · [archive/API_ADMIN_AND_CONTROL_APIS.md](archive/API_ADMIN_AND_CONTROL_APIS.md) · [archive/API_CONSENT_APIS.md](archive/API_CONSENT_APIS.md) · [archive/API_FHIR_APIS.md](archive/API_FHIR_APIS.md) · [archive/API_HOSPITAL_AND_CLINIC_APIS.md](archive/API_HOSPITAL_AND_CLINIC_APIS.md) · [archive/API_IDENTITY_APIS.md](archive/API_IDENTITY_APIS.md) · [archive/API_PHR_APIS.md](archive/API_PHR_APIS.md)
+- [archive/DEV_AUTHENTICATION.md](archive/DEV_AUTHENTICATION.md) · [archive/DEV_AUTH_WEB_AND_APP_INTEGRATION_GUIDE.md](archive/DEV_AUTH_WEB_AND_APP_INTEGRATION_GUIDE.md) · [archive/DEV_DATABASE.md](archive/DEV_DATABASE.md)
+- [archive/Backend_Full_Details&CurrentState.md](archive/Backend_Full_Details&CurrentState.md) · [archive/DOCS_INVENTORY.md](archive/DOCS_INVENTORY.md) · [archive/EMAIL_SERVICE_IMPLEMENTATION_PLAN.md](archive/EMAIL_SERVICE_IMPLEMENTATION_PLAN.md) · [archive/FYP_Diagrams_Specification.md](archive/FYP_Diagrams_Specification.md) · [archive/SRC_FHIR_README.md](archive/SRC_FHIR_README.md) · [archive/WEB_AND_APP_VALIDATION_SPECIFICATION.md](archive/WEB_AND_APP_VALIDATION_SPECIFICATION.md)
+

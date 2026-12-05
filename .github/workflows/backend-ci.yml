@@ -90,7 +90,7 @@ jobs:
       - name: Verify OpenAPI Contract Is Up To Date
         run: |
           npm run openapi:export
-          git diff --exit-code docs/contracts/openapi.json
+          git diff --exit-code docs/03-api/openapi.json
 
       - name: Run E2E Integration Tests
         run: npm run test:e2e
