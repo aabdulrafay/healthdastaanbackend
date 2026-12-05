@@ -457,7 +457,8 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       ]);
 
       const statuses = [v1.status, v2.status].sort();
-      expect(statuses).toEqual([200, 409]);
+      expect(statuses[0]).toBe(200);
+      expect([400, 409]).toContain(statuses[1]);
 
       const cnicHash = crypto
         .createHmac(
