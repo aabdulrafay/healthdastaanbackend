@@ -210,7 +210,7 @@ When an endpoint protected by `@RequireFeatureFlag('<flag.key>')` is invoked whi
 
 ## 6. Healthcare Organization Review & Approval Endpoints
 
-Platform administrators review, inspect, and approve registered healthcare facilities (Hospitals, Clinics, Laboratories). Full details are maintained in the **[Hospital and Clinic APIs Guide](./HOSPITAL_AND_CLINIC_APIS.md)**.
+Platform administrators review, inspect, and approve registered healthcare facilities (Hospitals, Clinics, Laboratories). Full details are maintained in the **[Hospital and Clinic APIs Guide](API_HOSPITAL_AND_CLINIC_APIS.md)**.
 
 ### 6.1 Endpoints Summary
 | Method | Route | Authorized Roles | Description |

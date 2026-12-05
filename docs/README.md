@@ -59,7 +59,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [01-requirements/UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) | Master SRS (`FR-001..178`, `NFR-01..30`, scenarios) — unchanged baseline | Current (Canonical) | 2026-12-03 |
-| [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-03 |
+| [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-05 |
 | [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization use cases `UC-01..UC-12` (`UC-13..UC-18` pending M7-1) | Current | 2026-12-03 |
 | `01-requirements/AUTH_FLOWS.md` | Cross-app auth, OTP-first signup, practitioner session, Admin MFA TOTP standard | **Planned** *(S2-1)* | — |
 | `01-requirements/UX_STANDARDS.md` | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | **Planned** *(U1)* | — |
@@ -81,7 +81,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, envelopes, pagination, UTC dates, versioning | Current | 2026-12-05 |
-| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Full endpoint catalogue (`106` live routes; moved unchanged from `docs/contracts/`) | Current (Minor notes stale) | 2026-12-04 |
+| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue (`106` live routes) and historical stabilization evidence | Current with historical audit notes | 2026-12-05 |
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract (`82` paths, `106` operations) via `npm run openapi:export` | Current | 2026-12-05 |
 | `03-api/ERROR_CATALOGUE.md` | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | **Planned** *(U1)* | — |
 | `03-api/error-codes.json` | Machine-readable copy of `ERROR_CATALOGUE.md` | **Planned** *(U1)* | — |
@@ -119,7 +119,7 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (8 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-05 |
+| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (9 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-05 |
 | [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-05 |
 | [06-operations/RUNBOOK.md](06-operations/RUNBOOK.md) | `create_app_role.sql` `NOBYPASSRLS` setup, Prisma migrate/seed, outbox recovery, operational tasks | Current | 2026-12-05 |
 
@@ -146,3 +146,26 @@ All `17` superseded/obsolete backend documents were moved via `git mv` into `doc
 - [archive/DEV_AUTHENTICATION.md](archive/DEV_AUTHENTICATION.md) · [archive/DEV_AUTH_WEB_AND_APP_INTEGRATION_GUIDE.md](archive/DEV_AUTH_WEB_AND_APP_INTEGRATION_GUIDE.md) · [archive/DEV_DATABASE.md](archive/DEV_DATABASE.md)
 - [archive/Backend_Full_Details&CurrentState.md](archive/Backend_Full_Details&CurrentState.md) · [archive/DOCS_INVENTORY.md](archive/DOCS_INVENTORY.md) · [archive/EMAIL_SERVICE_IMPLEMENTATION_PLAN.md](archive/EMAIL_SERVICE_IMPLEMENTATION_PLAN.md) · [archive/FYP_Diagrams_Specification.md](archive/FYP_Diagrams_Specification.md) · [archive/SRC_FHIR_README.md](archive/SRC_FHIR_README.md) · [archive/WEB_AND_APP_VALIDATION_SPECIFICATION.md](archive/WEB_AND_APP_VALIDATION_SPECIFICATION.md)
 
+## Archive reconciliation
+
+| Archive source | Current coverage |
+| --- | --- |
+| `API_README.md` | [API overview](03-api/README.md) and [catalogue](03-api/API_CATALOGUE.md) cover shared transport and endpoint discovery. |
+| `API_AUTH_APIS.md` | [Auth guide](03-api/guides/AUTH.md) and [OpenAPI](03-api/openapi.json) cover the live endpoints, OTP and token handling. |
+| `API_ADMIN_AND_CONTROL_APIS.md` | [Admin guide](03-api/guides/ADMIN.md) and [OpenAPI](03-api/openapi.json) cover sub-roles, status changes, flags and audit. |
+| `API_CONSENT_APIS.md` | [Consent guide](03-api/guides/CONSENT.md) and [security](02-architecture/SECURITY.md) cover lifecycle, filters, access checks and audit. |
+| `API_FHIR_APIS.md` | [FHIR guide](03-api/guides/FHIR.md) and [interoperability](02-architecture/INTEROPERABILITY.md) cover probes, authorized exports and outbox events. |
+| `API_HOSPITAL_AND_CLINIC_APIS.md` | [Organizations](03-api/guides/ORGANIZATIONS.md), [admin](03-api/guides/ADMIN.md) and [auth](03-api/guides/AUTH.md) cover facility approval, membership and integration clients. |
+| `API_IDENTITY_APIS.md` | [Identity guide](03-api/guides/IDENTITY.md) and [OpenAPI](03-api/openapi.json) cover matching, review, merges, reversals and record moves. |
+| `API_PHR_APIS.md` | [PHR](03-api/guides/PHR.md), [shared access](03-api/guides/SHARED.md) and [OpenAPI](03-api/openapi.json) cover record types, filters, uploads and role boundaries. |
+| `DEV_AUTHENTICATION.md` | [Auth guide](03-api/guides/AUTH.md) and [security](02-architecture/SECURITY.md) cover account creation, approval, tokens and grants. |
+| `DEV_AUTH_WEB_AND_APP_INTEGRATION_GUIDE.md` | [Auth guide](03-api/guides/AUTH.md), [API overview](03-api/README.md) and the client architecture docs cover current session integration. |
+| `DEV_DATABASE.md` | [Database architecture](02-architecture/DATABASE.md), [dictionary](04-data/DATA_DICTIONARY.md) and [runbook](06-operations/RUNBOOK.md) cover schema, RLS and safe setup. |
+| `Backend_Full_Details&CurrentState.md` | [Overview](00-project/OVERVIEW.md), [system](02-architecture/SYSTEM.md), [security](02-architecture/SECURITY.md), [interoperability](02-architecture/INTEROPERABILITY.md), [tests](05-quality/TEST_STRATEGY.md) and [environments](06-operations/ENVIRONMENTS.md) provide current coverage. |
+| `DOCS_INVENTORY.md` | The [restructure plan](DOCS_RESTRUCTURE_PLAN.md) maps old documents to current destinations. This index lists current locations and status. |
+| `EMAIL_SERVICE_IMPLEMENTATION_PLAN.md` | [System architecture](02-architecture/SYSTEM.md) and [environments](06-operations/ENVIRONMENTS.md) cover mail triggers, templates, configuration and simulation. |
+| `FYP_Diagrams_Specification.md` | [Diagrams](02-architecture/DIAGRAMS.md) cover implemented workflows. The [SRS](01-requirements/UNIFIED_SRS_v6.md) covers conceptual scope and planned workflows. |
+| `SRC_FHIR_README.md` | [Interoperability](02-architecture/INTEROPERABILITY.md) and the [FHIR guide](03-api/guides/FHIR.md) cover mapper scope, version history, consent and the HAPI boundary. |
+| `WEB_AND_APP_VALIDATION_SPECIFICATION.md` | [Validation specification](05-quality/VALIDATION_SPEC.md) and [OpenAPI](03-api/openapi.json) cover current DTO requirements and error-handling guidance. |
+
+The [pull request checklist](../.github/pull_request_template.md) records documentation and test evidence. The [documentation workflow](../.github/workflows/docs-links.yml) checks Markdown links.

@@ -1,12 +1,13 @@
 # HealthDastaan Final Stabilization Verification & Test Report
 
 - **Report Date:** 2026-12-05
+- **Last updated:** 2026-12-05
 - **Repositories & Commits Verified:**
   - `healthdastaanbackend`: `1810322` (`rafay` / `main`)
   - `healthdastaanmobileapp`: `e4da815` (`rafay` / `main`)
   - `healthdastaanweb`: `bc715dc` (`rafay` / `main`)
   - `healthdastaanadmin`: `9652f75` (`rafay` / `main`)
-- **Baseline Reference:** `docs/contracts/BASELINE_TEST_REPORT.md` (2026-12-03)
+- **Baseline Reference:** [Baseline test report](BASELINE_TEST_REPORT.md) (2026-12-03)
 - **Acceptance Gate:** **NO** (see §6 for exact release blockers)
 
 ---
@@ -97,3 +98,20 @@ Stabilization **cannot** be declared complete due to the following blocking item
 1. **`healthdastaanbackend` + `healthdastaanadmin` — `UC-02` / `UC-M1-19` / `FR-097` (`DEF-CRIT-01`):** Mandatory Admin MFA is missing (`auth.service.ts`, `healthdastaanadmin/app/login/page.tsx`).
 3. **`healthdastaanbackend` — `test/uc01-uc05.e2e-spec.ts:460` (`UC-01`, `DEF-REG-01`):** Parallel CNIC verification returned `[200, 400]` instead of `[200, 409]`.
 4. **Live Client End-to-End Execution:** Mobile real-device demo flow (`USE_CASES.md` steps 1–10) and authenticated Admin Playwright flows (`TEST_ADMIN_EMAIL`) were not executed against a live isolated backend.
+
+## Documentation rules and link verification
+
+| Repository | Documentation CI exercised locally | Application checks |
+| --- | --- | --- |
+| Backend | PASS | ESLint without auto-fix, TypeScript check and Nest build passed. Jest passed 250/250 tests across 27 suites. |
+| Web | PASS | Lint, type check and Next.js build passed. Vitest passed 73/73 tests across nine files. |
+| Admin | PASS | Lint, type check and Next.js build passed. Vitest passed 67/67 tests across 14 files. |
+| Mobile | PASS | Flutter 3.44.8 static analysis passed, all 88 unit/widget tests passed, and the web build using `env/dev.example.json` succeeded. |
+
+Lychee 0.24.2 ran with the workflow globs and offline heading-anchor checking in four isolated repository snapshots. Each clean check exited 0. In each snapshot, linking from the PR template to a missing file produced exit 2. The negative fixture existed only in the temporary snapshots. All four workflow files also passed actionlint. Application E2E suites were outside this documentation verification.
+
+## Deployment verification of the D4 branches
+
+The previous development runs passed all backend and mobile workflows. GitHub reported Prettier failures in both web and admin. The D4 branch adds the formatting fixes, loopback test endpoints and the Android staging build check. GitHub's branch runs supply the evidence for container, database integration and Android checks on the D4 commits.
+
+The real-patient launch remains gated by `S2-01` Admin MFA and the G3 and G5 release gates.

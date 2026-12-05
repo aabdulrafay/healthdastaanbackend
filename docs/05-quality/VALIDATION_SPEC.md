@@ -3,7 +3,7 @@
 > **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Backend DTO validation rules, custom validators, and file upload constraints derived from source code
 
 All incoming HTTP payloads pass through the global NestJS `ValidationPipe` (`src/main.ts`):
-- `whitelist: true` — strips properties without `class-validator` decorators.
+- `whitelist: true` — identifies properties without `class-validator` decorators for whitelist enforcement.
 - `forbidNonWhitelisted: true` — rejects unknown keys with `400 BAD_REQUEST`.
 - `transform: true` with `enableImplicitConversion: false` — prevents silent type coercion.
 
@@ -79,3 +79,15 @@ Client validation (Zod in Next.js, Dart validators in Flutter) exists solely for
 
 - **`S2-07`**: `CreateAllergyDto` lacks `category`, `type`, `criticality`, `verificationStatus`; `CreateObservationDto` lacks LOINC `codeSystem` allowlist and UCUM `unitCode` enforcement.
 - **Cross-App Alignment (`S2-1` / `U1`)**: Standardized Pakistani CNIC (`13` digits, `XXXXX-XXXXXXX-X`) and phone (`+923XXXXXXXXX`) normalization rules across Mobile, Web, and Admin will be codified in `01-requirements/AUTH_FLOWS.md`.
+
+## 4. Sign-in, verification and recovery payloads
+
+| Operation | Client input and service checks |
+| --- | --- |
+| Login | Required non-empty string `identifier` and string `password` with at least eight characters. Optional string `deviceToken` and platform `android`, `ios` or `web`. |
+| Verify OTP | `code` must be a six-digit string and `purpose` must be `verify_account` or `reset_password`. Supply a UUID v4 `challengeId` or `userId`, or an `identifier`, according to the flow. Auth logic checks expiry and caps failed attempts. |
+| Resend or request recovery OTP | Required string `identifier`. Resend also accepts `purpose` and defaults to `verify_account`. |
+| Reset password | Identify the account by `identifier` or legacy UUID v4 `userId`. Supply the six-digit string `code` and `newPassword` satisfying `IsStrongPassword`. |
+| Refresh | Required non-empty string `refreshToken`. The service validates the stored credential and rotates it. |
+
+For inline validation, trim ordinary text inputs and omit absent optional fields where the DTO permits omission. Preserve passwords and OTP strings as entered. Use a safe localized fallback when a server error cannot be attributed to an input, and retain the request ID for support without logging sensitive values.
