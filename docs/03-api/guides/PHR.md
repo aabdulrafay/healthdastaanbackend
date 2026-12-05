@@ -1,0 +1,56 @@
+# Personal Health Record (PHR) API Guide
+
+> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/phr/*` endpoints from `PhrController`
+
+Controller: `src/modules/phr/phr.controller.ts` · Class Guard: `JwtAuthGuard`, `RolesGuard` (default `@Roles('patient')`, overridden where noted) · OpenAPI contract: [../openapi.json](../openapi.json)
+
+---
+
+## Endpoints (`36` Operations)
+
+### Patient Profile, Identifiers & Emergency Contacts
+
+| Method | Path | Roles | Purpose |
+|---|---|---|---|
+| `GET` | `/v1/phr/me` | `patient` | Get authenticated patient demographic profile and identifiers |
+| `PATCH` | `/v1/phr/me` | `patient` | Update demographic profile (`givenName`, `familyName`, `dob`, `gender`, `bloodType`) |
+| `POST` | `/v1/phr/me/identifiers` | `patient` | Register CNIC, hospital MRN, passport, or phone identifier (CNIC stored encrypted + HMAC) |
+| `GET` | `/v1/phr/me/identifiers` | `patient` | List registered identifiers (masked CNIC) |
+| `GET` | `/v1/phr/me/contacts` | `patient` | List emergency contacts (`patient_contacts`) |
+| `POST` | `/v1/phr/me/contacts` | `patient` | Add an emergency contact |
+| `PATCH` | `/v1/phr/me/contacts/:id` | `patient` | Update an owned emergency contact |
+| `DELETE` | `/v1/phr/me/contacts/:id` | `patient` | Delete an owned emergency contact |
+
+### Encounters & Prescriptions (Clinician/Org Writes Only)
+
+| Method | Path | Roles | Purpose |
+|---|---|---|---|
+| `POST` | `/v1/phr/encounters` | `practitioner`, `org_staff` | Record clinical encounter (`patient` role receives `403 Forbidden`) |
+| `GET` | `/v1/phr/encounters` | `patient` | List own encounters (paginated, date & status filtered) |
+| `GET` | `/v1/phr/encounters/:id` | `patient` | Get single encounter with linked vitals, conditions, and documents |
+| `PATCH` | `/v1/phr/encounters/:id` | `practitioner`, `org_staff` | Update encounter status, period, or reason |
+| `POST` | `/v1/phr/medication-requests` | `practitioner`, `org_staff` | Issue clinician-authored prescription (`patient` role receives `403 Forbidden`) |
+| `GET` | `/v1/phr/medication-requests` | `patient` | List own prescribed medication requests |
+| `GET` | `/v1/phr/medication-requests/:id` | `patient` | Get single medication request |
+| `PATCH` | `/v1/phr/medication-requests/:id` | `practitioner`, `org_staff` | Update prescription status |
+
+### Self-Managed Clinical Records (Observations, Conditions, Med Statements, Allergies, Documents)
+
+| Resource | Routes (`@Roles('patient')`) | Notes |
+|---|---|---|
+| **Observations** | `POST /v1/phr/observations`, `GET /v1/phr/observations`, `GET /v1/phr/observations/:id`, `PATCH /v1/phr/observations/:id` | Vitals & lab results (supports `components[]` for BP); soft-deactivate via `isActive: false` |
+| **Conditions** | `POST /v1/phr/conditions`, `GET /v1/phr/conditions`, `GET /v1/phr/conditions/:id`, `PATCH /v1/phr/conditions/:id` | ICD-10 / SNOMED diagnoses & problem list |
+| **Medication Statements** | `POST /v1/phr/medication-statements`, `GET /v1/phr/medication-statements`, `GET /v1/phr/medication-statements/:id`, `PATCH /v1/phr/medication-statements/:id` | Patient-reported medications & OTC adherence |
+| **Allergies** | `POST /v1/phr/allergies`, `GET /v1/phr/allergies`, `GET /v1/phr/allergies/:id`, `PATCH /v1/phr/allergies/:id` | Clinical allergies & adverse reactions |
+| **Documents** | `POST /v1/phr/documents` *(flag: `phr.document_upload`)*, `GET /v1/phr/documents`, `GET /v1/phr/documents/:id`, `PATCH /v1/phr/documents/:id` | `multipart/form-data` (max `5 MB`, PDF/JPEG/PNG, SVG blocked, magic-byte checked) uploaded to R2/MinIO |
+
+---
+
+## Behaviour, Outbox & Open Defects
+
+- **FHIR Outbox**: Clinical writes atomically enqueue a sync job in `fhir_sync_outbox` inside the same database transaction.
+- **No `/v1/phr/records` Route**: Legacy references to `/v1/phr/records` are invalid.
+- **Open Defects**:
+  - `S2-02`: `PhrService` patient-role creates still accept `dto.organizationId` instead of forcing `SYSTEM_ORGANIZATION_ID` (scheduled `S2-2`).
+  - `S2-07`: Patient `CreateAllergyDto` / `CreateObservationDto` enhancements (`category`, `type`, `criticality`, `codeSystem`, `unitCode`) scheduled `S2-2`.
+

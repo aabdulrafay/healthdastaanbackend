@@ -497,8 +497,8 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
   }, 45000);
 
   describe('1. Contract Parity: Live Routes vs openapi.json vs API_CATALOGUE.md', () => {
-    it('live registered NestJS routes match docs/contracts/openapi.json with zero drift', () => {
-      const openapiPath = path.resolve(__dirname, '../docs/contracts/openapi.json');
+    it('live registered NestJS routes match docs/03-api/openapi.json with zero drift', () => {
+      const openapiPath = path.resolve(__dirname, '../docs/03-api/openapi.json');
       const spec = JSON.parse(fs.readFileSync(openapiPath, 'utf8'));
 
       const openapiSet = new Set<string>();
@@ -516,8 +516,8 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
       expect(staleInOpenApi).toEqual([]);
     });
 
-    it('every live route path is documented in docs/contracts/API_CATALOGUE.md', () => {
-      const catPath = path.resolve(__dirname, '../docs/contracts/API_CATALOGUE.md');
+    it('every live route path is documented in docs/03-api/API_CATALOGUE.md', () => {
+      const catPath = path.resolve(__dirname, '../docs/03-api/API_CATALOGUE.md');
       const catalogueText = fs.readFileSync(catPath, 'utf8');
 
       // Expand grouped notations in API_CATALOGUE.md like /{observations|conditions|...}
