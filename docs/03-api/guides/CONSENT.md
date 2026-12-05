@@ -26,3 +26,6 @@ Controllers: `src/modules/consent/consent.controller.ts` & `src/modules/consent/
 - **Expiration**: `ConsentExpirationTask` periodically expires elapsed `active` consents.
 - **Audit Guarantee**: Both granted and denied checks through `ConsentService.hasActiveConsent(..., audit: true)` append immutable rows to `audit_log`.
 
+## List filters
+
+Both consent lists accept one-based pagination (`page` defaults to 1, `limit` defaults to 20 and is capped at 100). The patient list supports `status`, `granteeType`, `granteeId`, `dataType`, `purpose` and `accessType` filters. The received list supports `status`, `dataType`, `purpose` and `organizationId`, subject to the caller's live organization scope.

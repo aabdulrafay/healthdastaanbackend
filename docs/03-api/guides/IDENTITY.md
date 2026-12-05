@@ -50,3 +50,6 @@ Previously reviewed pairs (`confirmed_different` / `confirmed_same`) are skipped
 
 - Merges acquire `SELECT ... FOR UPDATE` locks in sorted UUID order, execute with `app.identity_correction = 'true'`, reject merging two active portal accounts (`409 Conflict`), and append immutable rows to `patient_merge_history`.
 
+## Moving an individual record
+
+Fetch the source patient's record list before choosing a record. Send the returned record UUID as `recordId` with its `resourceType`, the source and target patient UUIDs, and a reason of 5–1,000 characters. Use the record UUID for `recordId`. Supported move types come from `MovableClinicalResourceType` in `src/modules/identity/dto/move-record.dto.ts`. See the [OpenAPI DTO](../openapi.json) for the request fields and enum.

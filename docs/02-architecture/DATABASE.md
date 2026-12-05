@@ -140,3 +140,7 @@ Standard PostgreSQL superusers and Neon's default owner role (`neondb_owner`) ca
   ```env
   DATABASE_URL_APP=postgresql://healthdastaan_app:<STRONG_PASSWORD>@<neon-pooler-host>/neondb?sslmode=require
   ```
+
+### Adding a patient- or organization-scoped table
+
+Use a PascalCase Prisma model and map it to the existing plural snake_case table convention. Map camelCase fields to snake_case columns where names differ. Model ownership with the relevant UUID foreign keys and add indexes for the actual owner and date filters. Identify how reads and writes establish owner or tenant context. Review the migration for fail-closed RLS and verify it with the unprivileged runtime role using isolated test data. Apply the migration through the [runbook](../06-operations/RUNBOOK.md).

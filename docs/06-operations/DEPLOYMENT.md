@@ -1,6 +1,6 @@
 # Deployment & CI/CD Pipelines
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 8 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
+> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
 
 > **Release Status Notice:** Environments currently operate on **synthetic data only**. Pre-release gates (`G3` Admin MFA / acceptance gate and `G5` release gate) are **not yet passed** — do not deploy for real patient data.
 
@@ -79,3 +79,11 @@ For environment variable definitions, see [ENVIRONMENTS.md](ENVIRONMENTS.md). Fo
 | Non-root Alpine Container + 8 Security Workflows | **Active** | CodeQL, Gitleaks, Trivy, dependency audit |
 | **G3 Acceptance Gate (`S2-01` Admin MFA)** | **NOT PASSED** | Blocks any production launch until `S2-2` closes `S2-01..S2-08` |
 | **G5 Release Gate (Production Backup, `D06`/`D12`)** | **NOT PASSED** | Synthetic-only pre-release; Pakistan data residency & legal sign-off pending |
+
+## Markdown link verification
+
+The `Documentation` workflow runs `Markdown internal links` (`markdown-links`) on pushes, pull requests, and manual runs. Lychee checks repository-local Markdown files, links to files and directories, and Markdown heading anchors in offline mode. A broken link fails the job.
+
+## CI isolation
+
+Backend CI and the deployment verification job use a loopback HAPI FHIR address and a disposable PostgreSQL service. This configuration applies to verification. The deployment webhook and real-patient release gates are governed by the release policy above.
