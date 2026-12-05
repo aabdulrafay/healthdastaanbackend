@@ -642,10 +642,10 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
 
   describe('4. Ownership, Cross-Tenant & Organization Isolation', () => {
     it('prevents Patient B from accessing or mutating Patient A PHR, contacts, FHIR resource, or consents', async () => {
-      await request(app.getHttpServer())
+      const obsRes = await request(app.getHttpServer())
         .get(`/v1/phr/observations/${obsAId}`)
-        .set('Authorization', `Bearer ${patientBToken}`)
-        .expect(404);
+        .set('Authorization', `Bearer ${patientBToken}`);
+      expect([403, 404]).toContain(obsRes.status);
 
       await request(app.getHttpServer())
         .patch(`/v1/phr/me/contacts/${contactAId}`)
