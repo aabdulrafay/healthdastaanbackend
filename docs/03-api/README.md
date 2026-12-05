@@ -30,19 +30,28 @@
 ```json
 {
   "success": true,
-  "data": {},
+  "data": [{}, {}],
   "meta": {
     "page": 1,
-    "limit": 20,
-    "total": 42,
+    "limit": 2,
+    "total": 5,
     "totalPages": 3
   },
   "requestId": "3a7b98d2-4e92-4a7b-89fc-1b2c3d4e5f6a"
 }
 ```
 
-- `meta` is present on paginated list responses (`page` 1-based, `limit` max `100`).
+- On standard paginated lists, `data` is the array for the requested page. Omit `meta` on nonpaginated responses.
 - `requestId` matches the `X-Request-Id` response header assigned by `RequestIdMiddleware`.
+
+| Metadata field | Meaning |
+|---|---|
+| `page` | 1-based page index. |
+| `limit` | Requested maximum items per page, capped by the endpoint. Standard maximum is 100. |
+| `total` | Number of matching items across all pages after filtering. |
+| `totalPages` | Ceiling of `total / limit` in the standard. Existing repositories can report 0 or 1 for an empty result. Use `total === 0` to render the empty state. |
+
+[The envelope helper](../../src/common/utils/envelope.util.ts) wraps data at the controller. Existing auth routes return their documented endpoint-specific DTOs directly. See the [auth guide](guides/AUTH.md) and OpenAPI before decoding existing routes. The raw FHIR success format is described in §2.
 
 ### 3.2 Error Envelope (`ErrorResponseDto` / `GlobalExceptionFilter`)
 
@@ -56,7 +65,7 @@
 ```
 
 - Prisma errors map uniformly: `P2002` → `409 CONFLICT`, `P2025` → `404 NOT_FOUND`, `P2003` → `400 BAD_REQUEST`, other known Prisma errors → `400 DATABASE_ERROR` (details masked in production).
-- Domain `errorCode` registry (`ERROR_CATALOGUE.md` and `error-codes.json`) is **Planned** for `U1`.
+- Resolve user-facing copy by `errorCode` from the [error catalogue](ERROR_CATALOGUE.md) or [JSON registry](error-codes.json). Keep raw `message` out of UI and use `requestId` as the support reference.
 
 ---
 
@@ -64,9 +73,9 @@
 
 | Convention | Rule |
 |---|---|
-| **IDs** | UUID v4 (`@db.Uuid`, validated by `ParseUUIDPipe`) |
-| **Timestamps & Dates** | ISO 8601 UTC strings (`YYYY-MM-DDTHH:mm:ss.sssZ`); DOBs stored as UTC date |
-| **Enums** | `snake_case` values (e.g. `pending_verification`, `confirmed_same`, `org_staff`) |
+| **IDs** | UUID v4 for application-generated resource IDs. Treat identifiers as opaque. FHIR resource identifiers and incoming correlation IDs follow their own contracts. |
+| **Timestamps & Dates** | ISO 8601 UTC timestamps with `Z`, for example `2026-12-05T16:30:00.000Z`. Use `YYYY-MM-DD` for date-only fields where defined by the endpoint, such as DOB collection. Preserve existing endpoint-specific representations. |
+| **Enums** | `snake_case` application values, for example `pending_verification` and `org_staff`. Preserve standard FHIR wire literals such as `entered-in-error` in raw FHIR. |
 | **DTO Validation** | Global `ValidationPipe` (`whitelist: true`, `forbidNonWhitelisted: true`, `enableImplicitConversion: false`) — unknown properties are rejected with `400` |
 | **Versioning** | URI prefix `/v1` (`NFR-12`) |
 
@@ -92,4 +101,3 @@
 | [ORGANIZATIONS.md](guides/ORGANIZATIONS.md) | `/v1/organizations/*`, `/v1/practitioners/me`, `/v1/directory/practitioners*` | Facility onboarding, M2M API clients, practitioner profile & public directory |
 | [ADMIN.md](guides/ADMIN.md) | `/v1/admin/*` | Users, sub-admins, practitioner/org approvals, feature flags, audit logs |
 | `guides/APPOINTMENTS.md` | `/v1/appointments/*` | **Planned (not implemented)** — scheduled for `M7-1` |
-
