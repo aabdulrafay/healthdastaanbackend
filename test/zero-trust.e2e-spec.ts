@@ -20,6 +20,7 @@ import {
 } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { buildOpenApiDocument } from '../src/swagger.config';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
 
@@ -376,6 +377,28 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
       .send({ clientId: apiClientId, clientSecret: apiClientSecret })
       .expect(200);
     apiClientToken = clientTokenRes.body.data?.access_token ?? clientTokenRes.body.access_token;
+
+    // Ensure system organization exists for self-reported PHR observations
+    await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+      await tx.organization.upsert({
+        where: { id: SYSTEM_ORGANIZATION_ID },
+        update: {
+          name: 'HealthDastaan Patient Self-Reported',
+          typeCode: 'system',
+          isSystem: true,
+          status: OrganizationStatus.verified,
+          country: 'PK',
+        },
+        create: {
+          id: SYSTEM_ORGANIZATION_ID,
+          name: 'HealthDastaan Patient Self-Reported',
+          typeCode: 'system',
+          isSystem: true,
+          status: OrganizationStatus.verified,
+          country: 'PK',
+        },
+      });
+    });
 
     // 9. Seed Patient A clinical records + emergency contact + consents
     const obsRes = await request(app.getHttpServer())
