@@ -8,6 +8,14 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+### Fixed
+- **Backend CI & Deployment Verification RLS Enforcement (`fix/s2-2-ci`)**:
+  - Updated `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` (`verify-build`) to provision the restricted `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) role via `prisma/sql/create_app_role.sql` after `prisma migrate deploy` and `prisma db seed`, assert `rolsuper|rolbypassrls = false|false`, point `DATABASE_URL_APP` to `healthdastaan_app`, and run E2E tests with `RUN_DB_TESTS=true` so all `254` E2E tests (including the `14` `database-rls.e2e-spec.ts` assertions) execute without skips.
+
+### Changed
+- **CI/CD Audit Documentation (`fix/s2-2-ci`)**:
+  - Recorded remaining cross-repo CI/CD & dependency audit findings (`CI-01`..`CI-05`) in `docs/05-quality/DEFECTS.md` without modifying other repositories or production settings.
+  - Updated `docs/06-operations/DEPLOYMENT.md`, `docs/05-quality/TEST_STRATEGY.md`, and `docs/README.md` (`Last updated: 2026-12-06`).
 - Added documentation update rules, a pull request checklist, and offline Markdown link CI. Reconciled archived references and restored missing SRS figures.
 
 ### Changed
