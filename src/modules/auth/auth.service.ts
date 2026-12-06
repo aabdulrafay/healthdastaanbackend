@@ -870,14 +870,8 @@ export class AuthService {
       });
     }
 
-    const secret = decryptSecret(challenge.pendingSecretEncrypted, this.getCnicEncryptionKey());
-    const verifyResult = verifySync({
-      token: dto.code,
-      secret,
-      epochTolerance: 30,
-    });
-
-    if (!verifyResult.valid) {
+    const step = this.verifyMfaTotpStep(dto.code, challenge.pendingSecretEncrypted);
+    if (step === null) {
       await this.handleMfaVerificationFailure(challenge.id, user.id, ipAddress, 'invalid_totp_enroll');
       throw new UnauthorizedException({
         errorCode: 'MFA_INVALID',
@@ -886,7 +880,6 @@ export class AuthService {
     }
 
     const now = new Date();
-    const matchedStep = Math.floor(now.getTime() / 30000) + (verifyResult.delta ?? 0);
     const { rawCodes, hashedCodes } = this.generateRecoveryCodes();
 
     await this.authRepository.transaction(async (tx) => {
@@ -903,7 +896,7 @@ export class AuthService {
         {
           mfaEnabled: true,
           mfaSecretEncrypted: challenge.pendingSecretEncrypted,
-          mfaLastUsedStep: matchedStep,
+          mfaLastUsedStep: step,
           mfaEnrolledAt: now,
         },
         tx,
@@ -980,35 +973,15 @@ export class AuthService {
 
     const now = new Date();
     let method: 'totp' | 'recovery_code' = 'totp';
-    let matchedTimeStep: number | null = null;
 
     if (dto.code) {
-      const secret = decryptSecret(user.mfaSecretEncrypted, this.getCnicEncryptionKey());
-      const verifyResult = verifySync({
-        token: dto.code,
-        secret,
-        epochTolerance: 30,
-      });
+      const secretEncrypted = user.mfaSecretEncrypted;
+      const step = this.verifyMfaTotpStep(dto.code, secretEncrypted);
 
-      const candidateStep = verifyResult.valid
-        ? Math.floor(now.getTime() / 30000) + (verifyResult.delta ?? 0)
-        : -1;
+      const accepted = step !== null && await this.authRepository.transaction(async (tx) => {
+        const claimed = await this.authRepository.consumeMfaTotpStep(user.id, secretEncrypted, step, tx);
+        if (!claimed) return false;
 
-      if (
-        !verifyResult.valid ||
-        (user.mfaLastUsedStep !== null &&
-          user.mfaLastUsedStep !== undefined &&
-          candidateStep <= user.mfaLastUsedStep)
-      ) {
-        await this.handleMfaVerificationFailure(challenge.id, user.id, ipAddress, 'invalid_or_reused_totp');
-        throw new UnauthorizedException({
-          errorCode: 'MFA_INVALID',
-          message: 'Invalid or already-used verification code.',
-        });
-      }
-
-      matchedTimeStep = candidateStep;
-      await this.authRepository.transaction(async (tx) => {
         const consumed = await this.authRepository.consumeMfaChallenge(challenge.id, now, tx);
         if (!consumed) {
           throw new UnauthorizedException({
@@ -1016,12 +989,17 @@ export class AuthService {
             message: 'MFA challenge has already been consumed or expired.',
           });
         }
-        await this.authRepository.updateUser(
-          user.id,
-          { mfaLastUsedStep: matchedTimeStep! },
-          tx,
-        );
+        return true;
       });
+
+      if (!accepted) {
+        await this.handleMfaVerificationFailure(challenge.id, user.id, ipAddress, 'invalid_or_reused_totp');
+        throw new UnauthorizedException({
+          errorCode: 'MFA_INVALID',
+          message: 'Invalid or already-used verification code.',
+        });
+      }
+
     } else if (dto.recoveryCode) {
       method = 'recovery_code';
       const normalized = this.normalizeRecoveryCode(dto.recoveryCode);
@@ -1104,23 +1082,18 @@ export class AuthService {
 
     this.assertMfaRateLimit(user.id, ipAddress);
 
-    const secret = decryptSecret(user.mfaSecretEncrypted, this.getCnicEncryptionKey());
-    const verifyResult = verifySync({
-      token: dto.code,
-      secret,
-      epochTolerance: 30,
+    const secretEncrypted = user.mfaSecretEncrypted;
+    const step = this.verifyMfaTotpStep(dto.code, secretEncrypted);
+    const recoveryCodes = step !== null && await this.authRepository.transaction(async (tx) => {
+      const claimed = await this.authRepository.consumeMfaTotpStep(user.id, secretEncrypted, step, tx);
+      if (!claimed) return null;
+
+      const { rawCodes, hashedCodes } = this.generateRecoveryCodes();
+      await this.authRepository.replaceMfaRecoveryCodes(user.id, hashedCodes, tx);
+      return rawCodes;
     });
 
-    const candidateStep = verifyResult.valid
-      ? Math.floor(Date.now() / 30000) + (verifyResult.delta ?? 0)
-      : -1;
-
-    if (
-      !verifyResult.valid ||
-      (user.mfaLastUsedStep !== null &&
-        user.mfaLastUsedStep !== undefined &&
-        candidateStep <= user.mfaLastUsedStep)
-    ) {
+    if (!recoveryCodes) {
       this.recordMfaRateFailure(user.id, ipAddress);
       void this.auditService?.log({
         actorUserId: user.id,
@@ -1137,16 +1110,6 @@ export class AuthService {
       });
     }
 
-    const { rawCodes, hashedCodes } = this.generateRecoveryCodes();
-    await this.authRepository.transaction(async (tx) => {
-      await this.authRepository.updateUser(
-        user.id,
-        { mfaLastUsedStep: candidateStep },
-        tx,
-      );
-      await this.authRepository.replaceMfaRecoveryCodes(user.id, hashedCodes, tx);
-    });
-
     this.clearMfaFailureWindow(user.id, ipAddress);
 
     void this.auditService?.log({
@@ -1157,7 +1120,17 @@ export class AuthService {
       ipAddress,
     });
 
-    return { recoveryCodes: rawCodes };
+    return { recoveryCodes };
+  }
+
+  private verifyMfaTotpStep(code: string, secretEncrypted: string): number | null {
+    const result = verifySync({
+      strategy: 'totp',
+      token: code,
+      secret: decryptSecret(secretEncrypted, this.getCnicEncryptionKey()),
+      epochTolerance: 30,
+    });
+    return result.valid && 'timeStep' in result ? result.timeStep : null;
   }
 
   private async validateMfaChallengeToken(
