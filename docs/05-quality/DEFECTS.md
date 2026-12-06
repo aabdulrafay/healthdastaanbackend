@@ -101,6 +101,18 @@ All findings are **Open**, based on static inspection. Paths are relative to the
 | U-24 | High | Keyboard and focus treatment | Web `src/components/ui/input.tsx` and `src/app/globals.css`, admin `components/ui/Button.tsx` and `app/globals.css`, mobile `lib/app/theme/app_theme.dart` | Web uses a translucent teal outline and separate input rings. Admin buttons remove the native outline and use different semi-transparent rings. Mobile applies independent focus borders. Indicators need approved contrast on their adjacent surfaces. |
 | U-25 | Medium | Response contract drift | Backend `src/modules/auth/auth.controller.ts`, `src/common/utils/envelope.util.ts`, `src/modules/consent/consent.repository.ts` and `src/modules/phr/phr.repository.ts` | Auth returns direct DTOs while standard lists use the envelope helper. Empty lists vary between zero and one total pages. Preserve current endpoint contracts while documenting the standard shape. |
 
+### 2.3 CI/CD & Dependency Audit Findings (2026-12-06)
+
+Recorded during the Phase 2 cross-repo CI/CD readiness audit (`fix/s2-2-ci`); **not implemented** in this branch unless noted.
+
+| ID | Severity | Repo(s) | File(s) | Status | Finding |
+|---|---|---|---|---|---|
+| **`CI-01`** | **Medium** | `healthdastaanmobileapp` *(and stale `origin/stagging` across all 4 repos)* | `.github/workflows/staging-deploy.yml:6`, `lint-and-analyze.yml:49`, `unit-and-widget-tests.yml:49`, `build-android.yml:49`, `build-web.yml:49` | **Open** | `staging-deploy.yml` triggers on `push` to `staging`, whereas all four repositories only have a stale `origin/stagging` branch (misspelled, Oct 2026) and no `staging` branch. Flutter workflows also run `dart run build_runner build` without `--delete-conflicting-outputs`. |
+| **`CI-02`** | **High** | `healthdastaanbackend` | `.github/workflows/container-scan.yml:44-48`, `dependency-audit.yml:40`, `codeql.yml:9`, `secret-scan.yml:9` | **Open** | Trivy container scan sets `exit-code: '0'` (non-blocking on CRITICAL/HIGH CVEs), pins mutable `@master`, and omits `ai-service/Dockerfile`. `npm audit --audit-level=critical` ignores `16` High and `29` Moderate advisories (`48` total locally). Security workflows also list non-existent `develop` in branch triggers. |
+| **`CI-03`** | **High** | `healthdastaanweb`, `healthdastaanadmin` | `package-lock.json`, `.github/workflows/` | **Open** | Web and Admin have no dependency-audit, secret-scan, CodeQL, or container-scan CI workflows. Local `npm audit --audit-level=critical` fails (exit `1`) with `1` Critical (`cross-spawn`) in both (`9` total in Web incl. `1` High `zod`, `8` total in Admin). |
+| **`CI-04`** | **Medium** | `healthdastaanweb`, `healthdastaanadmin` | `healthdastaanweb/.dockerignore`, `healthdastaanadmin/.dockerignore` | **Open** | `healthdastaanweb/.dockerignore` omits `.env` and `env`; `healthdastaanadmin/.dockerignore` omits `env` (untracked `env` files exist locally in both repos). |
+| **`CI-05`** | **Medium** | `healthdastaanadmin`, `all` | `e2e/identity.spec.ts:70-73`, `e2e/smoke.spec.ts:102-105`, `.github/workflows/ci.yml` | **Open** | `8` of `14` Admin Playwright E2E tests silently skip when `TEST_ADMIN_EMAIL`/`TEST_ADMIN_PASSWORD` are unset (as in `ci.yml`), leaving synthetic mocks in `identity.spec.ts:76-262` unreachable. Live GitHub Actions runs (`gh` unavailable), local Docker builds (`docker` unavailable), `lychee` anchor checks, `ai-service` (`ruff`/`pytest`), and local Android APK builds (`No Android SDK found`) also remain unverified locally. |
+
 
 ---
 
