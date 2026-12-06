@@ -1,5 +1,5 @@
 import { GlobalExceptionFilter } from './global-exception.filter';
-import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 describe('GlobalExceptionFilter', () => {
@@ -36,6 +36,22 @@ describe('GlobalExceptionFilter', () => {
 
   it('should be defined', () => {
     expect(filter).toBeDefined();
+  });
+
+  it.each([
+    ['/v1/auth/login', 'FORBIDDEN', 'mobile'],
+    ['/v1/auth/login', 'WRONG_PORTAL', 'https://example.test'],
+    ['/v1/auth/logout', 'WRONG_PORTAL', 'admin'],
+  ])('omits the destination for %s with %s and %s', (path, errorCode, destination) => {
+    mockRequest.path = path;
+    mockRequest.method = 'POST';
+    filter.catch(new ForbiddenException({ errorCode, destination, message: 'Denied' }), mockArgumentsHost);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 403,
+      errorCode,
+      message: 'Denied',
+      requestId: 'test-request-id-123',
+    });
   });
 
   it('should catch HttpException and return standard error format', () => {

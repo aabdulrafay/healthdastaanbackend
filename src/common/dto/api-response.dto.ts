@@ -1,5 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+export const WRONG_PORTAL_DESTINATIONS = ['mobile', 'admin'] as const;
+
 export class ErrorResponseDto {
   @ApiProperty({ example: 400, description: 'HTTP status code' })
   statusCode: number;

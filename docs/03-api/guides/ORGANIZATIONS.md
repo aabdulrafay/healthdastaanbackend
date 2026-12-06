@@ -32,7 +32,7 @@ Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modu
 
 - **Role Naming**: Backend uses `org_staff` (with membership sub-roles `org_owner`, `org_admin`, `org_staff`), not `org_owner` as a top-level `UserRole` or `hospital_admin`.
 - **Solo Practitioner Org**: Independent practitioners receive a `pending` solo `Organization` (`isIndividual: true`) activated atomically upon admin practitioner approval.
-- **Organization OTP verification (`S2-06`)**: Registration stages a challenge. Successful `POST /v1/auth/verify-otp` creates the pending organization, its owner account, and the membership. The top-level `200` body includes `message`, `userId`, `roles`, and `organizationId`. See the [auth guide](AUTH.md#practitioner-application-responses) for practitioner application credentials.
+- **Organization OTP verification (`S2-06`)**: The registration `201` returns a top-level `challengeId`, `channel: email`, `expiresIn` (600 seconds), and `retryAfterSeconds` (60 seconds). The compatibility `userId` repeats the challenge ID. The `organization` and `admin` objects summarize the staged submission. Use `challengeId`, the emailed code and `purpose: verify_account` with `POST /v1/auth/verify-otp`. Successful verification creates the pending organization, its owner account, and the membership. The top-level `200` body includes `message`, `userId`, `roles`, and `organizationId`. See the [auth guide](AUTH.md#practitioner-application-responses) for practitioner application credentials.
 
 ## Integration credentials
 
