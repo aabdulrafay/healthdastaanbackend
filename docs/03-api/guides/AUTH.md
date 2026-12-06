@@ -44,4 +44,14 @@ Controller: `src/modules/auth/auth.controller.ts` · Guard: `FeatureFlagsGuard` 
 - For recovery, submit the identifier to `forgot-password` and show the same confirmation regardless of account existence. Submit the identifier, six-digit `code` and strong `newPassword` to `reset-password`. Treat reset success as a fresh sign-in because prior refresh sessions are revoked.
 - When a refresh succeeds, replace both credentials from the same response. Coalesce refreshes so concurrent unauthorized requests do not reuse a rotated token. Web and Admin use their BFF session paths. Mobile stores the pair in secure storage and clears the local session when refresh fails.
 
+### Practitioner application responses
+
+| Request and outcome | Top-level JSON fields |
+|---|---|
+| Login, pending application (`403`) | `statusCode: 403`, `errorCode: PRACTITIONER_NOT_APPROVED`, `message`, `requestId`, `applicationToken`, `practitionerStatus: pending` |
+| Login, rejected application (`403`) | `statusCode: 403`, `errorCode: PRACTITIONER_REJECTED`, `message`, `requestId`, `applicationToken`, `practitionerStatus: rejected`, and `rejectionReason` when available |
+| OTP verification with application access (`200`) | `message`, `userId`, `roles` when available, `applicationToken`, and `practitionerStatus` (`pending` for a new application, current status for legacy verification) |
+
+Branch on login's HTTP status and `errorCode`. Ordinary `403` denials use the standard error envelope. Ordinary OTP success returns `message`, `userId`, and, where applicable, `roles` and `organizationId`. Both application outcomes issue only the scoped application credential. Keep it separate from access and refresh tokens and out of logs and telemetry. The browser BFF exposes only application state to JavaScript, and mobile keeps the credential in secure storage.
+
 See the [validation specification](../../05-quality/VALIDATION_SPEC.md) for field constraints and the [priority use cases](../../01-requirements/USE_CASES.md) for required rejections.

@@ -1,0 +1,21 @@
+# S2-2 practitioner authentication contract verification
+
+> **Last updated:** 2026-12-06
+
+Branch `fix/s2-2-auth-contract` starts at `ca75325` from `origin/development`. The checks cover `UC-03-MF3` and `UC-03-MR2`.
+
+| Verification | Result |
+| --- | --- |
+| `npm run lint` | PASS |
+| `npx tsc --noEmit` | PASS |
+| `npm test -- --runInBand` | PASS, 267 tests in 29 suites |
+| `npm run test:e2e` | PASS, 254 tests in 15 suites, including all 14 database RLS tests |
+| `npm run build` | PASS |
+| `npm run openapi:export` | PASS, two byte-identical exports. Only the login and OTP verification operations differ semantically from development. |
+| `git diff --check` | PASS |
+
+`auth-contract.spec.ts` checks the generated response schemas, including the ordinary responses and the pending and rejected practitioner variants. `s2-2-security.e2e-spec.ts` asserts the top-level OTP, pending login, and rejected login bodies and exercises the application credential's authorization limits.
+
+The E2E environment used isolated PostgreSQL 18.4 with pgvector, all 19 repository migrations, seeded synthetic data, and the repository's `NOSUPERUSER`/`NOBYPASSRLS` application role. `RUN_DB_TESTS=true` enabled the database RLS suite.
+
+The first native PostgreSQL run passed 253 tests and failed the readiness assertion with FHIR unavailable. The rerun used a loopback fixture for `GET /fhir/metadata`.

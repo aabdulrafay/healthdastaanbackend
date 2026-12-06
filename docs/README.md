@@ -85,13 +85,13 @@
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-06 |
 | [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-06 |
 | [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-06 |
-| [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | `/v1/auth/*` registration, OTP, MFA, login, refresh, logout, role switching | Current | 2026-12-06 |
+| [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | `/v1/auth/*` registration, OTP and login response variants, MFA, refresh, logout, role switching | Current | 2026-12-06 |
 | [03-api/guides/CONSENT.md](03-api/guides/CONSENT.md) | `/v1/consents/*` and `/v1/access-log/me` read/write consent lifecycle | Current | 2026-12-05 |
 | [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, emergency contacts, R2 document uploads | Current | 2026-12-05 |
 | [03-api/guides/SHARED.md](03-api/guides/SHARED.md) | `/v1/shared/patients/*` practitioner/org consent-gated clinical read & write APIs | Current | 2026-12-05 |
 | [03-api/guides/FHIR.md](03-api/guides/FHIR.md) | `/v1/fhir/*` health probe, `$everything` export, single resource read, outbox sync | Current | 2026-12-05 |
 | [03-api/guides/IDENTITY.md](03-api/guides/IDENTITY.md) | `/v1/identity/*` MPI duplicate scoring, review tasks, merge, undo, record move | Current | 2026-12-05 |
-| [03-api/guides/ORGANIZATIONS.md](03-api/guides/ORGANIZATIONS.md) | `/v1/organizations/*` and `/v1/directory/practitioners*` & `/v1/practitioners/me` | Current | 2026-12-05 |
+| [03-api/guides/ORGANIZATIONS.md](03-api/guides/ORGANIZATIONS.md) | `/v1/organizations/*` and `/v1/directory/practitioners*` & `/v1/practitioners/me` | Current | 2026-12-06 |
 | [03-api/guides/ADMIN.md](03-api/guides/ADMIN.md) | `/v1/admin/*` user management, MFA reset, practitioner/org verification & revocation, feature flags, audit logs | Current | 2026-12-06 |
 | `03-api/guides/APPOINTMENTS.md` | `/v1/appointments/*` scheduling & booking endpoints | **Planned** *(M7-1)* | — |
 
@@ -106,11 +106,12 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-06 |
-| [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, `UC-01..UC-12`, deferred modules) — moved unchanged | Current | 2026-12-05 |
+| [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, `UC-01..UC-12`, deferred modules) | Current | 2026-12-06 |
 | [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions + Open and closed defects ledger, including closed backend auth flow mismatches | Current | 2026-12-06 |
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, clinical enums, files) from source code | Current | 2026-12-06 |
 | [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |
 | [05-quality/reports/TEST_REPORT_2026-12-05.md](05-quality/reports/TEST_REPORT_2026-12-05.md) | P8 verification report across all 4 repos (`2026-12-05`) | Historical Report | 2026-12-05 |
+| [05-quality/reports/TEST_REPORT_2026-12-06.md](05-quality/reports/TEST_REPORT_2026-12-06.md) | S2-2 practitioner authentication contract verification | Verification Report | 2026-12-06 |
 | [05-quality/reports/M3_ENGINEERING_AUDIT.md](05-quality/reports/M3_ENGINEERING_AUDIT.md) | M3 Identity audit findings (`M3-AUD-001..015`) | Historical Report | 2026-11-17 |
 | [05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md](05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md) | M3 hardening chronological progress log | Historical Report | 2026-11-17 |
 | [05-quality/reports/M3_TEST_REPORT.md](05-quality/reports/M3_TEST_REPORT.md) | M3 post-hardening verification report | Historical Report | 2026-11-17 |
