@@ -139,6 +139,25 @@ describe('Practitioner application OpenAPI contract', () => {
     });
   });
 
+  it.each(['setup', 'setup/verify', 'challenge', 'recovery-codes/regenerate'])(
+    'documents RATE_LIMITED with retry timing for MFA %s',
+    (route) => {
+      const response = document.paths[`/v1/auth/mfa/${route}`].post!.responses['429'] as ResponseObject;
+      expect(response.content?.['application/json'].schema).toEqual({
+        $ref: '#/components/schemas/RateLimitedResponseDto',
+      });
+      expect(response.headers?.['Retry-After']).toMatchObject({
+        schema: { type: 'integer', minimum: 1 },
+      });
+      const schema = document.components?.schemas?.RateLimitedResponseDto as SchemaObject;
+      expect(schema.properties).toMatchObject({
+        statusCode: { enum: [429] },
+        errorCode: { enum: ['RATE_LIMITED'] },
+        retryAfterSeconds: { type: 'integer', minimum: 1 },
+      });
+    },
+  );
+
   it('requires application fields together on the top-level verification 200 response', () => {
     const response = document.paths['/v1/auth/verify-otp'].post!.responses['200'] as ResponseObject;
     const fields = {

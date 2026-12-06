@@ -38,9 +38,21 @@ import { MfaVerifiedGuard } from 'src/common/guards/mfa-verified.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { AllowApplicationSession } from 'src/common/decorators/allow-application-session.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
-import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
+import { ErrorResponseDto, RateLimitedResponseDto } from 'src/common/dto/api-response.dto';
 import { FeatureFlagsGuard, RequireFeatureFlag } from 'src/modules/feature-flags';
 import { loginForbiddenSchema, verifyOtpSuccessSchema } from './dto/auth-response.schemas';
+
+const mfaRateLimitedResponse = {
+  status: HttpStatus.TOO_MANY_REQUESTS,
+  description: 'MFA attempt limit or route throttle reached',
+  type: RateLimitedResponseDto,
+  headers: {
+    'Retry-After': {
+      description: 'Seconds to wait before retrying, when available',
+      schema: { type: 'integer', minimum: 1 },
+    },
+  },
+};
 
 @ApiTags('Auth')
 @UseGuards(FeatureFlagsGuard)
@@ -174,6 +186,7 @@ export class AuthController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Returns otpauth URI for TOTP authenticator', type: MfaSetupResponseDto })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid or expired MFA token', type: ErrorResponseDto })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'MFA token required or wrong purpose', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
   async setupMfa(@Body() dto: MfaSetupDto, @Req() req: Request): Promise<MfaSetupResponseDto> {
     const authHeader = req.headers?.authorization;
     const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
@@ -187,7 +200,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify first TOTP code to activate admin MFA and receive recovery codes and tokens' })
   @ApiResponse({ status: HttpStatus.OK, description: 'MFA enrolled and verified session issued', type: MfaSetupVerifyResponseDto })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid TOTP or MFA token', type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, description: 'MFA attempt rate limit reached', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
   async verifyMfaSetup(
     @Body() dto: MfaSetupVerifyDto,
     @Req() req: Request,
@@ -203,7 +216,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify TOTP code or one-time recovery code to complete admin login' })
   @ApiResponse({ status: HttpStatus.OK, description: 'MFA verified; returns access/refresh tokens with mfaVerified=true', type: AuthResponseDto })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid, expired, or reused MFA factor', type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, description: 'MFA attempt rate limit reached', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
   async verifyMfaChallenge(
     @Body() dto: MfaChallengeDto,
     @Req() req: Request,
@@ -222,6 +235,7 @@ export class AuthController {
   @ApiResponse({ status: HttpStatus.OK, description: 'New recovery codes issued once', type: MfaRecoveryCodesResponseDto })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid fresh TOTP code', type: ErrorResponseDto })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Admin MFA session required', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
   async regenerateMfaRecoveryCodes(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: MfaRegenerateRecoveryCodesDto,

@@ -86,6 +86,8 @@ Web implementation commit: `f0c1ccc8c2d4b5fcb9838ec230a4510a7abe5117`.
 
 The web gate recorded clean lint and typecheck, 79 Vitest tests, 16 Playwright tests, and a passing production build.
 
+S2-01 contract follow-up (`fix/s2-2-mfa-replay`): made the TOTP step claim conditional in the database transaction used for sign-in and recovery-code rotation, and documented recovery-code regeneration throttling.
+
 ### 2.2 Cross-client UI audit
 
 All findings are **Open**, based on static inspection. Paths are relative to the named sibling repositories. See the [design system](../02-architecture/DESIGN_SYSTEM.md), [UX standards](../01-requirements/UX_STANDARDS.md) and [error catalogue](../03-api/ERROR_CATALOGUE.md) for the shared standards.
