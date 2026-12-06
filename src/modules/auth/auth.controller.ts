@@ -40,6 +40,7 @@ import { AllowApplicationSession } from 'src/common/decorators/allow-application
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { FeatureFlagsGuard, RequireFeatureFlag } from 'src/modules/feature-flags';
+import { loginForbiddenSchema, verifyOtpSuccessSchema } from './dto/auth-response.schemas';
 
 @ApiTags('Auth')
 @UseGuards(FeatureFlagsGuard)
@@ -154,8 +155,8 @@ export class AuthController {
   })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
-    description: 'Account locked, suspended, unverified, or PRACTITIONER_NOT_APPROVED',
-    type: ErrorResponseDto,
+    description: 'Sign-in denied, or practitioner application access issued after credential verification',
+    schema: loginForbiddenSchema,
   })
   async login(@Body() dto: LoginDto, @Req() req: Request): Promise<AuthResponseDto> {
     const ip = req.ip || (req.socket?.remoteAddress as string);
@@ -238,8 +239,8 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify 6-digit OTP code to activate pending registration or verify account' })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: 'Verification successful',
-    type: MessageResponseDto,
+    description: 'Verification successful. Practitioner applicants may receive limited application access.',
+    schema: verifyOtpSuccessSchema,
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,

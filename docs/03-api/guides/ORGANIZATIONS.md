@@ -1,6 +1,6 @@
 # Organizations & Practitioner Directory API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/organizations/*`, `/v1/practitioners/me`, and `/v1/directory/practitioners*` endpoints
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/organizations/*`, `/v1/practitioners/me`, and `/v1/directory/practitioners*` endpoints
 
 Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modules/practitioners/practitioners.controller.ts` · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -32,7 +32,7 @@ Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modu
 
 - **Role Naming**: Backend uses `org_staff` (with membership sub-roles `org_owner`, `org_admin`, `org_staff`), not `org_owner` as a top-level `UserRole` or `hospital_admin`.
 - **Solo Practitioner Org**: Independent practitioners receive a `pending` solo `Organization` (`isIndividual: true`) activated atomically upon admin practitioner approval.
-- **Open Defect `S2-06`**: `POST /v1/organizations/register` still creates `Organization` and `User` (`pending_verification`) before OTP verification; migration to `pending_registrations` is scheduled in `S2-2`.
+- **Organization OTP verification (`S2-06`)**: Registration stages a challenge. Successful `POST /v1/auth/verify-otp` creates the pending organization, its owner account, and the membership. The top-level `200` body includes `message`, `userId`, `roles`, and `organizationId`. See the [auth guide](AUTH.md#practitioner-application-responses) for practitioner application credentials.
 
 ## Integration credentials
 
