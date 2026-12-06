@@ -135,6 +135,7 @@ describe('AuthService', () => {
       setMfaChallengePendingSecret: jest.fn(),
       incrementMfaChallengeAttempts: jest.fn(),
       consumeMfaChallenge: jest.fn().mockResolvedValue(true),
+      consumeMfaTotpStep: jest.fn().mockResolvedValue(false),
       replaceMfaRecoveryCodes: jest.fn(),
       consumeMfaRecoveryCode: jest.fn(),
       createApplicationSession: jest.fn().mockResolvedValue({ id: 'app-sess-1' } as any),
@@ -670,6 +671,10 @@ describe('AuthService', () => {
       await expect(
         service.verifyMfaChallenge({ mfaToken: 'mfa-jwt', code: validTotp }),
       ).rejects.toThrow(UnauthorizedException);
+      expect(repository.consumeMfaTotpStep).toHaveBeenCalledWith(
+        'admin-user-1', encrypted, expect.any(Number), expect.anything(),
+      );
+      expect(repository.consumeMfaChallenge).not.toHaveBeenCalled();
 
       // Recovery code works once
       (repository.consumeMfaRecoveryCode as jest.Mock).mockResolvedValueOnce(true);
@@ -683,6 +688,32 @@ describe('AuthService', () => {
       expect(res.accessToken).toBeDefined();
       expect(res.refreshToken).toBeDefined();
       expect(repository.consumeMfaRecoveryCode).toHaveBeenCalledTimes(1);
+    });
+
+    it('replaces recovery codes in the step-claim transaction and rejects an unclaimed step', async () => {
+      const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+      const encrypted = encryptSecret(secret, '12345678901234567890123456789012');
+      const userId = 'admin-user-1';
+      repository.findUserById.mockResolvedValue({
+        ...mockUser,
+        id: userId,
+        role: UserRole.admin,
+        mfaEnabled: true,
+        mfaSecretEncrypted: encrypted,
+        adminProfile: { id: 'ap-1', adminRole: 'super_admin' },
+      } as any);
+      repository.consumeMfaTotpStep.mockResolvedValueOnce(true);
+      const dto = { code: generateSync({ secret }) };
+
+      const result = await service.regenerateMfaRecoveryCodes(userId, dto);
+      expect(result.recoveryCodes).toHaveLength(10);
+      const tx = repository.consumeMfaTotpStep.mock.calls[0][3];
+      expect(repository.replaceMfaRecoveryCodes).toHaveBeenCalledWith(userId, expect.any(Array), tx);
+
+      await expect(service.regenerateMfaRecoveryCodes(userId, dto)).rejects.toMatchObject({
+        response: { errorCode: 'MFA_INVALID' },
+      });
+      expect(repository.replaceMfaRecoveryCodes).toHaveBeenCalledTimes(1);
     });
 
     it('issues limited applicationToken in 403 error when pending practitioner logs in with valid password', async () => {

@@ -3968,6 +3968,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
+                }
+              }
+            }
           }
         },
         "summary": "Begin TOTP MFA enrollment using an mfaToken of purpose \"enroll\"",
@@ -4012,11 +4031,20 @@
             }
           },
           "429": {
-            "description": "MFA attempt rate limit reached",
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
                 }
               }
             }
@@ -4064,11 +4092,20 @@
             }
           },
           "429": {
-            "description": "MFA attempt rate limit reached",
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
                 }
               }
             }
@@ -4121,6 +4158,25 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
                 }
               }
             }
@@ -9432,6 +9488,49 @@
         "required": [
           "otpauthUri",
           "expiresAt"
+        ]
+      },
+      "RateLimitedResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "example": 429,
+            "description": "HTTP status code",
+            "enum": [
+              429
+            ]
+          },
+          "errorCode": {
+            "type": "string",
+            "example": "RATE_LIMITED",
+            "description": "Machine-readable error identifier",
+            "enum": [
+              "RATE_LIMITED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "Too many failed MFA attempts. Please wait and try again.",
+            "description": "Human-readable error description"
+          },
+          "requestId": {
+            "type": "string",
+            "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
+            "description": "Unique request tracing UUID"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 300,
+            "description": "Seconds to wait when the MFA attempt limit supplies a retry delay"
+          }
+        },
+        "required": [
+          "statusCode",
+          "errorCode",
+          "message",
+          "requestId"
         ]
       },
       "MfaSetupVerifyDto": {
