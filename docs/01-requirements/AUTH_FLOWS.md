@@ -161,7 +161,7 @@ Use the backend response envelope and request ID. Handle by `errorCode` and HTTP
 | `OTP_INVALID` | 400 | Wrong, unknown or already consumed code or invalid challenge binding. |
 | `OTP_EXPIRED` | 400 | Challenge expired; restart or resend if eligible. |
 | `RATE_LIMITED` | 429 | Throttle, 60s resend cooldown, or MFA factor attempt limit reached (`Retry-After` + `retryAfterSeconds`). |
-| `WRONG_PORTAL` | 403 | Valid credentials, no eligible role for requested portal (`mobile` \| `doctor` \| `org` \| `admin`). |
+| `WRONG_PORTAL` | 403 | Valid credentials for an active account with no eligible role for the requested portal. Optional top-level `destination` is `mobile` when the only effective role is patient or `admin` for a platform administrator. Other mismatches omit the field. |
 | `CONFLICT` | 409 | Generic duplicate or concurrent conflict; deterministic response for parallel same-CNIC registrations. |
 | `REGISTRATION_CONFLICT`, `ACCOUNT_EXISTS` | 409 | Existing signup conflict variants maintained for client compatibility. |
 | `DUPLICATE_REGISTRATION_NUMBER` | 409 | Existing practitioner license duplicate. |

@@ -10,6 +10,13 @@
 
 ---
 
+## S2-2 organization OTP and portal contract verification
+
+| Requirement ID | Use Case ID | Scenario ID | Repository | Commit | Code reference | Implementation status | Test ID | Expected | Actual | Test status | Evidence | Defect | Priority |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `FR-081`, `BR-M1-01` | `UC-M8-01` | `M8-R001..M8-R006` (backend challenge response) | backend | `fix/s2-2-remaining-contracts` | `organizations.service.ts`, `organization-registration-response.dto.ts` | COMPLETE | `T-M8-01` (backend retest) | Return an email OTP challenge and stage records until verification | `201` returns challenge ID, channel, expiry, and cooldown. Invalid OTP creates no user or organization records. | PASS | `auth-contract.spec.ts`, `s2-2-security.e2e-spec.ts` | S2-06 | High |
+| `FR-002`, `FR-097` | `UC-M1-04`, `UC-02` | `UC-02-MR6` (portal routing) | backend | `fix/s2-2-remaining-contracts` | `auth.service.ts`, `global-exception.filter.ts` | COMPLETE | `T-M1-04`, `T-ADM-GUARD` (backend portal retest) | Deny ineligible portal access and provide routing after credential and account-state checks | Active patient and admin mismatches return the scoped routing hint. Invalid credentials and suspension responses omit it. | PASS | `auth-contract.spec.ts`, `global-exception.filter.spec.ts`, `s2-2-security.e2e-spec.ts` | S2-16 | High |
+
 ## 1. Summary Counts (146 `UC-Mx-yy` Module Use Cases)
 
 | Module | Total UCs | Grouped Scenarios | `COMPLETE` | `PARTIAL` | `INCORRECT` | `MISSING` | `BLOCKED` | `DEFERRED` |

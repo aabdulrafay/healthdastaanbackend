@@ -27,6 +27,7 @@ import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
 import {
   RegisterOrganizationDto,
+  OrganizationRegistrationResponseDto,
   UpdateOrganizationStatusDto,
   CreateApiClientDto,
   ListOrganizationsQueryDto,
@@ -52,7 +53,10 @@ export class OrganizationsService {
   // 1. Organization Registration (S2-06: OTP-First Staging)
   // ============================================================================
 
-  async registerOrganization(dto: RegisterOrganizationDto, ipAddress?: string) {
+  async registerOrganization(
+    dto: RegisterOrganizationDto,
+    ipAddress?: string,
+  ): Promise<OrganizationRegistrationResponseDto> {
     const adminEmail = dto.admin_email.trim().toLowerCase();
     const officialEmail = dto.official_email.trim().toLowerCase();
     const adminPhone = dto.admin_phone ? dto.admin_phone.trim() : null;

@@ -222,13 +222,60 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         .post('/v1/auth/login')
         .send({ identifier: adminEmail, password, portal: 'mobile' })
         .expect(403);
-      expect(adminWrongPortal.body.errorCode).toBe('WRONG_PORTAL');
+      expect(adminWrongPortal.body).toEqual({
+        statusCode: 403,
+        errorCode: 'WRONG_PORTAL',
+        destination: 'admin',
+        message: expect.any(String),
+        requestId: expect.any(String),
+      });
 
-      const patWrongPortal = await request(app.getHttpServer())
-        .post('/v1/auth/login')
-        .send({ identifier: patientEmail, password, portal: 'admin' })
-        .expect(403);
-      expect(patWrongPortal.body.errorCode).toBe('WRONG_PORTAL');
+      for (const portal of ['doctor', 'org', 'admin']) {
+        const patWrongPortal = await request(app.getHttpServer())
+          .post('/v1/auth/login')
+          .send({ identifier: patientEmail, password, portal })
+          .expect(403);
+        expect(patWrongPortal.body).toEqual({
+          statusCode: 403,
+          errorCode: 'WRONG_PORTAL',
+          destination: 'mobile',
+          message: expect.any(String),
+          requestId: expect.any(String),
+        });
+      }
+    });
+
+    it('keeps destination and account information out of invalid credential responses', async () => {
+      for (const identifier of [adminEmail, patientEmail, `unknown_${runId}@test.local`]) {
+        const denied = await request(app.getHttpServer())
+          .post('/v1/auth/login')
+          .send({ identifier, password: 'IncorrectPassword123!', portal: 'doctor' })
+          .expect(401);
+        expect(denied.body).toEqual({
+          statusCode: 401,
+          errorCode: 'INVALID_CREDENTIALS',
+          message: 'Invalid email or password',
+          requestId: expect.any(String),
+        });
+      }
+    });
+
+    it('keeps the account-state denial ahead of destination routing', async () => {
+      await prisma.user.update({ where: { id: patientUserId }, data: { status: 'suspended' } });
+      try {
+        const denied = await request(app.getHttpServer())
+          .post('/v1/auth/login')
+          .send({ identifier: patientEmail, password, portal: 'doctor' })
+          .expect(403);
+        expect(denied.body).toEqual({
+          statusCode: 403,
+          errorCode: 'ACCOUNT_SUSPENDED',
+          message: expect.any(String),
+          requestId: expect.any(String),
+        });
+      } finally {
+        await prisma.user.update({ where: { id: patientUserId }, data: { status: 'active' } });
+      }
     });
 
     it('denies /v1/admin/users and /v1/identity/review-tasks when admin JWT lacks mfaVerified=true', async () => {
@@ -749,6 +796,15 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         })
         .expect(201);
 
+      expect(regRes.body).toMatchObject({
+        challengeId: expect.any(String),
+        userId: regRes.body.challengeId,
+        channel: 'email',
+        expiresIn: 600,
+        retryAfterSeconds: 60,
+      });
+      expect(regRes.body).not.toHaveProperty('code');
+      expect(regRes.body).not.toHaveProperty('otp');
       expect(await prisma.user.findFirst({ where: { email: orgAdminEmail } })).toBeNull();
       expect(await prisma.organization.findFirst({ where: { contactEmail: orgEmail } })).toBeNull();
 
@@ -757,6 +813,13 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         where: { id: regRes.body.challengeId },
         data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
       });
+      const denied = await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ challengeId: regRes.body.challengeId, code: '111111', purpose: 'verify_account' })
+        .expect(400);
+      expect(denied.body.errorCode).toBe('OTP_INVALID');
+      expect(await prisma.user.findFirst({ where: { email: orgAdminEmail } })).toBeNull();
+      expect(await prisma.organization.findFirst({ where: { contactEmail: orgEmail } })).toBeNull();
       await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
         .send({ userId: regRes.body.challengeId, code: otp, purpose: 'verify_account' })

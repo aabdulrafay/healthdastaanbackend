@@ -3683,7 +3683,7 @@
             }
           },
           "403": {
-            "description": "Sign-in denied, or practitioner application access issued after credential verification",
+            "description": "Sign-in denied, including wrong portal, or limited practitioner application access issued",
             "content": {
               "application/json": {
                 "schema": {
@@ -3702,7 +3702,8 @@
                                   "errorCode": {
                                     "enum": [
                                       "PRACTITIONER_NOT_APPROVED",
-                                      "PRACTITIONER_REJECTED"
+                                      "PRACTITIONER_REJECTED",
+                                      "WRONG_PORTAL"
                                     ]
                                   }
                                 }
@@ -3720,6 +3721,67 @@
                               {
                                 "required": [
                                   "rejectionReason"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "destination"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "enum": [
+                                403
+                              ]
+                            },
+                            "errorCode": {
+                              "type": "string",
+                              "enum": [
+                                "WRONG_PORTAL"
+                              ]
+                            },
+                            "destination": {
+                              "type": "string",
+                              "enum": [
+                                "mobile",
+                                "admin"
+                              ],
+                              "description": "Optional client routing hint after valid credentials and active account checks"
+                            }
+                          },
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "accessToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "refreshToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "applicationToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "mfaToken"
                                 ]
                               }
                             ]
@@ -3772,6 +3834,11 @@
                               {
                                 "required": [
                                   "refreshToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "destination"
                                 ]
                               },
                               {
@@ -3833,6 +3900,11 @@
                               {
                                 "required": [
                                   "refreshToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "destination"
                                 ]
                               }
                             ]
@@ -4968,7 +5040,14 @@
         },
         "responses": {
           "201": {
-            "description": "Organization successfully registered"
+            "description": "Organization registration staged and email OTP challenge issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationRegistrationResponseDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -9920,6 +9999,110 @@
           "admin_email",
           "admin_password",
           "nationality_code"
+        ]
+      },
+      "StagedOrganizationDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          },
+          "official_email": {
+            "type": "string",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type_code",
+          "status",
+          "official_email",
+          "phone"
+        ]
+      },
+      "StagedOrganizationOwnerDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "full_name",
+          "role"
+        ]
+      },
+      "OrganizationRegistrationResponseDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque reference to the staged OTP challenge"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Compatibility alias for challengeId"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "email"
+            ]
+          },
+          "expiresIn": {
+            "type": "integer",
+            "example": 600,
+            "description": "Challenge lifetime in seconds"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "example": 60,
+            "description": "Resend cooldown in seconds"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/StagedOrganizationDto"
+          },
+          "admin": {
+            "$ref": "#/components/schemas/StagedOrganizationOwnerDto"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "challengeId",
+          "userId",
+          "channel",
+          "expiresIn",
+          "retryAfterSeconds",
+          "organization",
+          "admin",
+          "message"
         ]
       },
       "CreateApiClientDto": {

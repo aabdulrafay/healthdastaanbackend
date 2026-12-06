@@ -1,8 +1,9 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { ResponseObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
+import type { ResponseObject, SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { buildOpenApiDocument } from 'src/swagger.config';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { OrganizationsController } from '../organizations/organizations.controller';
 import { FeatureFlagsGuard } from '../feature-flags';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -16,7 +17,7 @@ describe('Practitioner application OpenAPI contract', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [AuthController],
+      controllers: [AuthController, OrganizationsController],
       providers: [
         { provide: AuthService, useValue: {} },
         { provide: OrganizationsService, useValue: {} },
@@ -57,15 +58,31 @@ describe('Practitioner application OpenAPI contract', () => {
                 anyOf: [
                   {
                     properties: {
-                      errorCode: { enum: ['PRACTITIONER_NOT_APPROVED', 'PRACTITIONER_REJECTED'] },
+                      errorCode: {
+                        enum: ['PRACTITIONER_NOT_APPROVED', 'PRACTITIONER_REJECTED', 'WRONG_PORTAL'],
+                      },
                     },
                   },
                   { required: ['applicationToken'] },
                   { required: ['practitionerStatus'] },
                   { required: ['rejectionReason'] },
+                  { required: ['destination'] },
                 ],
               },
             },
+          ],
+        },
+        {
+          allOf: [
+            envelope,
+            expect.objectContaining({
+              properties: {
+                statusCode: { type: 'integer', enum: [403] },
+                errorCode: { type: 'string', enum: ['WRONG_PORTAL'] },
+                destination: expect.objectContaining({ type: 'string', enum: ['mobile', 'admin'] }),
+              },
+              not: { anyOf: [...sessionFields, { required: ['applicationToken'] }, { required: ['mfaToken'] }] },
+            }),
           ],
         },
         {
@@ -78,7 +95,7 @@ describe('Practitioner application OpenAPI contract', () => {
                 applicationToken: expect.objectContaining({ type: 'string' }),
                 practitionerStatus: { type: 'string', enum: ['pending'] },
               }),
-              not: { anyOf: [...sessionFields, { required: ['rejectionReason'] }] },
+              not: { anyOf: [...sessionFields, { required: ['destination'] }, { required: ['rejectionReason'] }] },
             }),
           ],
         },
@@ -93,7 +110,7 @@ describe('Practitioner application OpenAPI contract', () => {
                 practitionerStatus: { type: 'string', enum: ['rejected'] },
                 rejectionReason: expect.objectContaining({ type: 'string' }),
               }),
-              not: { anyOf: sessionFields },
+              not: { anyOf: [...sessionFields, { required: ['destination'] }] },
             }),
           ],
         },
@@ -101,6 +118,24 @@ describe('Practitioner application OpenAPI contract', () => {
     });
     expect((login.responses['200'] as ResponseObject).content?.['application/json'].schema).toEqual({
       $ref: '#/components/schemas/AuthResponseDto',
+    });
+  });
+
+  it('documents the required organization OTP challenge fields on the 201 response', () => {
+    const registration = document.paths['/v1/organizations/register'].post!;
+    const response = registration.responses['201'] as ResponseObject;
+    expect(response.content?.['application/json'].schema).toEqual({
+      $ref: '#/components/schemas/OrganizationRegistrationResponseDto',
+    });
+    const schema = document.components?.schemas?.OrganizationRegistrationResponseDto as SchemaObject;
+    expect(schema.required).toEqual(expect.arrayContaining([
+      'challengeId', 'channel', 'expiresIn', 'retryAfterSeconds',
+    ]));
+    expect(schema.properties).toMatchObject({
+      challengeId: { type: 'string', format: 'uuid' },
+      channel: { type: 'string', enum: ['email'] },
+      expiresIn: { type: 'integer' },
+      retryAfterSeconds: { type: 'integer' },
     });
   });
 

@@ -1,6 +1,6 @@
 import { getSchemaPath } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
-import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
+import { ErrorResponseDto, WRONG_PORTAL_DESTINATIONS } from 'src/common/dto/api-response.dto';
 
 const applicationToken: SchemaObject = {
   type: 'string',
@@ -22,10 +22,38 @@ export const loginForbiddenSchema: SchemaObject = {
           type: 'object',
           not: {
             anyOf: [
-              { properties: { errorCode: { enum: Object.values(applicationErrorCodes) } } },
+              {
+                properties: { errorCode: { enum: [...Object.values(applicationErrorCodes), 'WRONG_PORTAL'] } },
+              },
               { required: ['applicationToken'] },
               { required: ['practitionerStatus'] },
               { required: ['rejectionReason'] },
+              { required: ['destination'] },
+            ],
+          },
+        },
+      ],
+    },
+    {
+      allOf: [
+        errorEnvelope,
+        {
+          type: 'object',
+          properties: {
+            statusCode: { type: 'integer', enum: [403] },
+            errorCode: { type: 'string', enum: ['WRONG_PORTAL'] },
+            destination: {
+              type: 'string',
+              enum: [...WRONG_PORTAL_DESTINATIONS],
+              description: 'Optional client routing hint after valid credentials and active account checks',
+            },
+          },
+          not: {
+            anyOf: [
+              { required: ['accessToken'] },
+              { required: ['refreshToken'] },
+              { required: ['applicationToken'] },
+              { required: ['mfaToken'] },
             ],
           },
         },
@@ -55,6 +83,7 @@ export const loginForbiddenSchema: SchemaObject = {
             anyOf: [
               { required: ['accessToken'] },
               { required: ['refreshToken'] },
+              { required: ['destination'] },
               ...(status === 'pending' ? [{ required: ['rejectionReason'] }] : []),
             ],
           },

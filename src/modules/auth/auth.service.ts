@@ -601,12 +601,7 @@ export class AuthService {
       throw new ForbiddenException({
         errorCode: 'WRONG_PORTAL',
         message: 'Administrator accounts must sign in through the admin portal.',
-      });
-    }
-    if (dto.portal === 'admin' && !isAdminAccount) {
-      throw new ForbiddenException({
-        errorCode: 'WRONG_PORTAL',
-        message: 'This account is not eligible for the admin portal.',
+        destination: 'admin',
       });
     }
 
@@ -645,6 +640,17 @@ export class AuthService {
 
     // Evaluate portal intent and practitioner/organization eligibility (S2-05, S2-16)
     const effectiveRoles = this.getUserRoles(user);
+    const patientDestination =
+      effectiveRoles.length === 1 && effectiveRoles[0] === 'patient'
+        ? { destination: 'mobile' }
+        : {};
+    if (dto.portal === 'admin') {
+      throw new ForbiddenException({
+        errorCode: 'WRONG_PORTAL',
+        message: 'This account is not eligible for the admin portal.',
+        ...patientDestination,
+      });
+    }
     let selectedActiveRole: string | undefined;
 
     if (dto.portal) {
@@ -657,6 +663,7 @@ export class AuthService {
           throw new ForbiddenException({
             errorCode: 'WRONG_PORTAL',
             message: 'No practitioner profile is associated with this account.',
+            ...patientDestination,
           });
         }
       } else if (dto.portal === 'org') {
@@ -683,6 +690,7 @@ export class AuthService {
           throw new ForbiddenException({
             errorCode: 'WRONG_PORTAL',
             message: 'This account does not have an eligible organization membership.',
+            ...patientDestination,
           });
         }
       } else if (dto.portal === 'mobile') {
