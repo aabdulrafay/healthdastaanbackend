@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsOptional,
   IsEnum,
+  IsIn,
   IsNumber,
   IsString,
   IsBoolean,
@@ -10,6 +11,7 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ObservationStatus } from '@prisma/client';
+import { ALLOWED_UCUM_UNIT_CODES } from './create-observation.dto';
 
 export class UpdateObservationDto {
   @ApiPropertyOptional({
@@ -38,6 +40,17 @@ export class UpdateObservationDto {
   @IsString()
   @MaxLength(50)
   unit?: string;
+
+  @ApiPropertyOptional({
+    enum: ALLOWED_UCUM_UNIT_CODES,
+    example: 'mm[Hg]',
+    description: 'Updated UCUM standard unit code',
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(ALLOWED_UCUM_UNIT_CODES)
+  @MaxLength(64)
+  unitCode?: string;
 
   @ApiPropertyOptional({ description: 'Updated multi-component JSON object' })
   @IsOptional()

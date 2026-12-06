@@ -24,6 +24,7 @@ import { FhirService } from '../src/modules/fhir/fhir.service';
 import { HapiFhirClient } from '../src/modules/fhir/hapi-fhir.client';
 import { SharedService } from '../src/modules/shared/shared.service';
 import { ConsentService } from '../src/modules/consent/consent.service';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(180000);
 
@@ -304,7 +305,7 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
     patientBToken = await login(emails.patientB);
     doctorApprovedToken = await login(emails.docApproved);
     orgStaffToken = await login(emails.orgStaff);
-    adminToken = await login(emails.admin);
+    adminToken = (await loginAdminWithMfa(app, emails.admin, password, { prisma })).accessToken;
   });
 
   afterAll(async () => {

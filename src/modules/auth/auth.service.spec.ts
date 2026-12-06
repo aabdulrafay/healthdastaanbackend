@@ -8,6 +8,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import { generateSync } from 'otplib';
+import { encryptSecret } from 'src/common/utils/cnic-crypto.util';
 import * as crypto from 'crypto';
 import { IdentifierType, UserRole } from '@prisma/client';
 import { AuthService } from './auth.service';
@@ -128,6 +130,17 @@ describe('AuthService', () => {
         .fn()
         .mockResolvedValue('00000000-0000-4000-8000-000000000001'),
       saveDeviceToken: jest.fn(),
+      createMfaChallenge: jest.fn(),
+      findMfaChallengeById: jest.fn(),
+      setMfaChallengePendingSecret: jest.fn(),
+      incrementMfaChallengeAttempts: jest.fn(),
+      consumeMfaChallenge: jest.fn().mockResolvedValue(true),
+      replaceMfaRecoveryCodes: jest.fn(),
+      consumeMfaRecoveryCode: jest.fn(),
+      createApplicationSession: jest.fn().mockResolvedValue({ id: 'app-sess-1' } as any),
+      findActiveApplicationSession: jest.fn(),
+      revokeApplicationSession: jest.fn(),
+      revokeAllUserApplicationSessions: jest.fn(),
     };
 
     const mockJwt: Partial<jest.Mocked<JwtService>> = {
@@ -180,6 +193,9 @@ describe('AuthService', () => {
       await expect(
         service.registerPatient({
           email: 'test@example.com',
+          phone: '03001234560',
+          gender: 'male',
+          dob: '1990-01-01',
           password: 'Password123!',
           nationality_code: 'PK',
           givenName: 'Test',
@@ -192,6 +208,9 @@ describe('AuthService', () => {
       await expect(
         service.registerPatient({
           email: 'invalid_cnic@example.com',
+          phone: '03001234561',
+          gender: 'male',
+          dob: '1990-01-01',
           password: 'Password123!',
           nationality_code: 'PK',
           nationalId: '12345',
@@ -211,6 +230,8 @@ describe('AuthService', () => {
       const result = await service.registerPatient({
         email: 'new@example.com',
         phone: '03001234567',
+        gender: 'female',
+        dob: '1995-05-15',
         password: 'Password123!',
         nationality_code: 'PK',
         fullName: 'Ayesha Khan',
@@ -249,6 +270,9 @@ describe('AuthService', () => {
       await expect(
         service.registerPatient({
           email: 'duplicate_cnic@example.com',
+          phone: '03001234562',
+          gender: 'male',
+          dob: '1992-03-10',
           password: 'Password123!',
           nationality_code: 'PK',
           fullName: 'Duplicate User',
@@ -532,10 +556,10 @@ describe('AuthService', () => {
         password: 'CorrectPassword123!',
       });
 
-      expect(result.user.roles).toContain('practitioner');
-      expect(result.user.roles).toContain('org_owner');
-      expect(result.user.practitioner?.verificationStatus).toBe('approved');
-      expect((result.user.practitioner as any)?.verified).toBeUndefined();
+      expect(result.user!.roles).toContain('practitioner');
+      expect(result.user!.roles).toContain('org_owner');
+      expect(result.user!.practitioner?.verificationStatus).toBe('approved');
+      expect((result.user!.practitioner as any)?.verified).toBeUndefined();
     });
 
     it('should reject switchRole to practitioner before approval with PRACTITIONER_NOT_APPROVED', async () => {
@@ -577,6 +601,113 @@ describe('AuthService', () => {
       const res = await service.logout('raw-refresh');
       expect(res.message).toBe('Logged out successfully');
       expect(repository.revokeTokenFamily).toHaveBeenCalledWith('family-xyz');
+    });
+  });
+
+  describe('S2-01 Admin MFA & S2-05 Practitioner Application Session', () => {
+    it('returns mfaRequired=true and NO access/refresh tokens for admin password login', async () => {
+      const adminUser: any = {
+        ...mockUser,
+        id: 'admin-user-1',
+        email: 'admin@healthdastaan.pk',
+        role: UserRole.admin,
+        mfaEnabled: true,
+        mfaSecretEncrypted: encryptSecret('JBSWY3DPEHPK3PXP', '12345678901234567890123456789012'),
+        adminProfile: { id: 'admin-prof-1', adminRole: 'super_admin' },
+      };
+      repository.findUserByEmail.mockResolvedValueOnce(adminUser);
+      (repository.createMfaChallenge as jest.Mock).mockResolvedValueOnce({
+        id: 'mfa-chal-1',
+        userId: 'admin-user-1',
+        purpose: 'challenge',
+      });
+
+      const res: any = await service.login({
+        identifier: 'admin@healthdastaan.pk',
+        password: 'CorrectPassword123!',
+      });
+
+      expect(res.mfaRequired).toBe(true);
+      expect(res.enrolled).toBe(true);
+      expect(res.mfaToken).toBeDefined();
+      expect(res.accessToken).toBeUndefined();
+      expect(res.refreshToken).toBeUndefined();
+      expect(repository.createRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('rejects TOTP code reuse in same step and allows single-use recovery code once', async () => {
+      const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+      const encrypted = encryptSecret(secret, '12345678901234567890123456789012');
+      const currentStep = Math.floor(Date.now() / 30000);
+      const validTotp = generateSync({ secret });
+
+      const jwtMock = (service as any).jwtService;
+      jwtMock.verify = jest.fn().mockReturnValue({
+        sub: 'admin-user-1',
+        jti: 'mfa-chal-2',
+        purpose: 'challenge',
+        type: 'mfa_challenge',
+      });
+
+      (repository.findMfaChallengeById as jest.Mock).mockResolvedValue({
+        id: 'mfa-chal-2',
+        userId: 'admin-user-1',
+        purpose: 'challenge',
+        consumedAt: null,
+        expiresAt: new Date(Date.now() + 60000),
+      });
+      repository.findUserById.mockResolvedValue({
+        ...mockUser,
+        id: 'admin-user-1',
+        role: UserRole.admin,
+        mfaEnabled: true,
+        mfaSecretEncrypted: encrypted,
+        mfaLastUsedStep: currentStep,
+        adminProfile: { id: 'ap-1', adminRole: 'super_admin' },
+      } as any);
+
+      // Reused step should be rejected
+      await expect(
+        service.verifyMfaChallenge({ mfaToken: 'mfa-jwt', code: validTotp }),
+      ).rejects.toThrow(UnauthorizedException);
+
+      // Recovery code works once
+      (repository.consumeMfaRecoveryCode as jest.Mock).mockResolvedValueOnce(true);
+      repository.createRefreshToken.mockResolvedValueOnce({} as any);
+
+      const res = await service.verifyMfaChallenge({
+        mfaToken: 'mfa-jwt',
+        recoveryCode: 'ABCD-EF12',
+      });
+
+      expect(res.accessToken).toBeDefined();
+      expect(res.refreshToken).toBeDefined();
+      expect(repository.consumeMfaRecoveryCode).toHaveBeenCalledTimes(1);
+    });
+
+    it('issues limited applicationToken in 403 error when pending practitioner logs in with valid password', async () => {
+      const pendingDoc: any = {
+        ...mockPractitionerUser,
+        practitioner: { id: 'prac-1', verificationStatus: 'pending' },
+      };
+      repository.findUserByEmail.mockResolvedValueOnce(pendingDoc);
+
+      let caught: any;
+      try {
+        await service.login({
+          identifier: 'doctor@example.com',
+          password: 'CorrectPassword123!',
+          portal: 'doctor',
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(ForbiddenException);
+      const resp = caught.getResponse();
+      expect(resp.errorCode).toBe('PRACTITIONER_NOT_APPROVED');
+      expect(resp.applicationToken).toBeDefined();
+      expect(repository.createApplicationSession).toHaveBeenCalled();
     });
   });
 });

@@ -124,11 +124,29 @@ export class ObservationMapper {
         {
           low:
             obs.referenceLow !== null && obs.referenceLow !== undefined
-              ? { value: Number(obs.referenceLow), unit: obs.unit || undefined }
+              ? {
+                  value: Number(obs.referenceLow),
+                  unit: obs.unit || undefined,
+                  ...(obs.unitCode || obs.unit
+                    ? {
+                        system: 'http://unitsofmeasure.org',
+                        code: obs.unitCode || obs.unit || undefined,
+                      }
+                    : {}),
+                }
               : undefined,
           high:
             obs.referenceHigh !== null && obs.referenceHigh !== undefined
-              ? { value: Number(obs.referenceHigh), unit: obs.unit || undefined }
+              ? {
+                  value: Number(obs.referenceHigh),
+                  unit: obs.unit || undefined,
+                  ...(obs.unitCode || obs.unit
+                    ? {
+                        system: 'http://unitsofmeasure.org',
+                        code: obs.unitCode || obs.unit || undefined,
+                      }
+                    : {}),
+                }
               : undefined,
         },
       ];

@@ -107,4 +107,56 @@ describe('PrismaService.withContext (Unit)', () => {
     expect(executedCalls[1].length).toBe(1);
     expect(executedCalls[1][0].values).toContain(validUuid2);
   });
+
+  describe('S2-08 Production RLS Role Enforcement', () => {
+    const originalEnv = process.env.NODE_ENV;
+    const originalAppUrl = process.env.DATABASE_URL_APP;
+
+    afterEach(() => {
+      process.env.NODE_ENV = originalEnv;
+      if (originalAppUrl === undefined) {
+        delete process.env.DATABASE_URL_APP;
+      } else {
+        process.env.DATABASE_URL_APP = originalAppUrl;
+      }
+      jest.restoreAllMocks();
+    });
+
+    it('refuses startup in production when DATABASE_URL_APP is missing', async () => {
+      process.env.NODE_ENV = 'production';
+      delete process.env.DATABASE_URL_APP;
+
+      await expect(prismaService.onModuleInit()).rejects.toThrow('DATABASE_URL_APP must be configured');
+    });
+
+    it('refuses startup in production if connected DB role is superuser or has BYPASSRLS', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.DATABASE_URL_APP = 'postgresql://neondb_owner:pass@localhost/db';
+      jest.spyOn(prismaService, '$connect').mockResolvedValue(undefined);
+      jest
+        .spyOn(prismaService, '$queryRaw')
+        .mockResolvedValue([{ rolname: 'neondb_owner', rolsuper: false, rolbypassrls: true }] as any);
+
+      await expect(prismaService.onModuleInit()).rejects.toThrow('BYPASSRLS');
+    });
+
+    it('allows startup in production when connected role has neither superuser nor BYPASSRLS', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.DATABASE_URL_APP = 'postgresql://healthdastaan_app:pass@localhost/db';
+      jest.spyOn(prismaService, '$connect').mockResolvedValue(undefined);
+      jest
+        .spyOn(prismaService, '$queryRaw')
+        .mockResolvedValue([{ rolname: 'healthdastaan_app', rolsuper: false, rolbypassrls: false }] as any);
+
+      await expect(prismaService.onModuleInit()).resolves.toBeUndefined();
+      const status = await prismaService.checkRlsRoleCompliance();
+      expect(status).toEqual({
+        enforced: true,
+        role: 'healthdastaan_app',
+        isSuperuser: false,
+        bypassRls: false,
+        appUrlConfigured: true,
+      });
+    });
+  });
 });

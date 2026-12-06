@@ -660,7 +660,6 @@ export class PhrController {
         },
         description: { type: 'string', example: 'CBC Blood Test Report' },
         encounterId: { type: 'string', format: 'uuid' },
-        organizationId: { type: 'string', format: 'uuid' },
       },
     },
   })

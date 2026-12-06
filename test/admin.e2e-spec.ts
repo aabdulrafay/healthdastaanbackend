@@ -5,6 +5,7 @@ import * as bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { UserRole, UserStatus, AdminRole } from '@prisma/client';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(60000);
 
@@ -79,15 +80,11 @@ describe('Admin & Feature Flags System (e2e)', () => {
     });
     targetUserId = targetUser.id;
 
-    // Login as Super Admin
-    const loginRes = await request(app.getHttpServer()).post('/v1/auth/login').send({
-      identifier: superAdminEmail,
-      password,
-    });
+    // Login as Super Admin (S2-01 MFA flow)
+    const loginRes = await loginAdminWithMfa(app, superAdminEmail, password, { prisma });
 
-    expect(loginRes.status).toBe(200);
-    expect(loginRes.body.user.roles).toContain('super_admin');
-    superAdminToken = loginRes.body.accessToken;
+    expect(loginRes.user.roles).toContain('super_admin');
+    superAdminToken = loginRes.accessToken;
   });
 
   afterAll(async () => {
@@ -278,14 +275,9 @@ describe('Admin & Feature Flags System (e2e)', () => {
     });
 
     it('Non-super admin cannot access /v1/admin/admins', async () => {
-      // Login as support admin
-      const loginRes = await request(app.getHttpServer()).post('/v1/auth/login').send({
-        identifier: supportAdminEmail,
-        password,
-      });
-
-      expect(loginRes.status).toBe(200);
-      supportAdminToken = loginRes.body.accessToken;
+      // Login as support admin (S2-01 MFA flow)
+      const loginRes = await loginAdminWithMfa(app, supportAdminEmail, password, { prisma });
+      supportAdminToken = loginRes.accessToken;
 
       // Try creating another admin with support_admin token
       const res = await request(app.getHttpServer())
@@ -320,14 +312,10 @@ describe('Admin & Feature Flags System (e2e)', () => {
     });
 
     it('Deactivation lifecycle: immediate token revocation, access denial, refresh denial, and login block', async () => {
-      // 1. Authenticate the support admin
-      const authRes = await request(app.getHttpServer()).post('/v1/auth/login').send({
-        identifier: supportAdminEmail,
-        password,
-      });
-      expect(authRes.status).toBe(200);
-      const activeAccessToken = authRes.body.accessToken;
-      const activeRefreshToken = authRes.body.refreshToken;
+      // 1. Authenticate the support admin (S2-01 MFA flow)
+      const authRes = await loginAdminWithMfa(app, supportAdminEmail, password, { prisma });
+      const activeAccessToken = authRes.accessToken;
+      const activeRefreshToken = authRes.refreshToken;
 
       // Verify active access token works
       const testReq1 = await request(app.getHttpServer())

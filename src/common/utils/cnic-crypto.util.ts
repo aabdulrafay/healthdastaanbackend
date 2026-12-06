@@ -152,3 +152,55 @@ export function maskCnic(cnic: string): string {
   // Generic fallback if not 13 digits
   return cnic.replace(/^(\d{5}).*(\d)$/, '$1-*******-$2');
 }
+
+/**
+ * Encrypts an arbitrary secret string (e.g. TOTP seed) using AES-256-GCM
+ * with a fresh 12-byte random nonce and the same versioned format as CNIC encryption.
+ */
+export function encryptSecret(plaintext: string, key: string | Buffer): string {
+  if (!plaintext || typeof plaintext !== 'string') {
+    throw new Error('Secret to encrypt must be a non-empty string');
+  }
+
+  const keyBuf = parseEncryptionKey(key);
+  const nonce = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', keyBuf, nonce);
+
+  const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+
+  return `${CNIC_ENCRYPTION_VERSION}:${nonce.toString('hex')}:${authTag.toString('hex')}:${ciphertext.toString('hex')}`;
+}
+
+/**
+ * Decrypts a versioned AES-256-GCM encrypted secret string.
+ */
+export function decryptSecret(payload: string, key: string | Buffer): string {
+  if (!payload || typeof payload !== 'string') {
+    throw new Error('Encrypted secret payload must be a non-empty string');
+  }
+
+  const parts = payload.split(':');
+  if (parts.length !== 4 || parts[0] !== CNIC_ENCRYPTION_VERSION) {
+    throw new Error('Invalid or unsupported encrypted secret payload format');
+  }
+
+  const [, nonceHex, tagHex, ciphertextHex] = parts;
+  if (nonceHex.length !== 24 || tagHex.length !== 32 || ciphertextHex.length === 0) {
+    throw new Error('Corrupted or malformed encrypted secret components');
+  }
+
+  const keyBuf = parseEncryptionKey(key);
+  const nonce = Buffer.from(nonceHex, 'hex');
+  const authTag = Buffer.from(tagHex, 'hex');
+  const ciphertext = Buffer.from(ciphertextHex, 'hex');
+
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', keyBuf, nonce);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    throw new Error('Secret decryption failed: ciphertext or authentication tag is invalid');
+  }
+}

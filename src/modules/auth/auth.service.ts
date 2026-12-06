@@ -6,6 +6,8 @@ import {
   ForbiddenException,
   NotFoundException,
   InternalServerErrorException,
+  HttpException,
+  HttpStatus,
   Logger,
   Optional,
 } from '@nestjs/common';
@@ -14,14 +16,18 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { generateSecret, generateURI, verifySync } from 'otplib';
 import { MailService } from '../mail/mail.service';
 import { AuditService } from '../audit/audit.service';
 import { IdentityService } from '../identity/identity.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   encryptCnic,
   decryptCnic,
   hashCnicHmac,
   isEncryptedCnic,
+  encryptSecret,
+  decryptSecret,
 } from '../../common/utils/cnic-crypto.util';
 import {
   VerificationChannel,
@@ -32,8 +38,11 @@ import {
   IdentifierType,
   AuditOutcome,
   UserRole,
+  PendingRegistrationType,
   IdentityReviewStatus,
   PendingRegistration,
+  OrganizationStatus,
+  OrgStaffRole,
   Prisma,
 } from '@prisma/client';
 import { AuthRepository, UserWithProfiles } from './auth.repository';
@@ -49,6 +58,7 @@ import {
   ForgotPasswordDto,
   ResetPasswordDto,
   RefreshTokenDto,
+  LogoutDto,
   AuthResponseDto,
   RegisterResponseDto,
   TokenRefreshResponseDto,
@@ -56,17 +66,29 @@ import {
   UserProfileSummaryDto,
   SwitchRoleResponseDto,
   AddPractitionerRoleResponseDto,
+  MfaSetupVerifyDto,
+  MfaChallengeDto,
+  MfaRegenerateRecoveryCodesDto,
+  MfaSetupResponseDto,
+  MfaSetupVerifyResponseDto,
+  MfaRecoveryCodesResponseDto,
 } from './dto';
 
 // Precomputed valid bcrypt hash for constant-time comparison when user does not exist (ADR-BE-004)
 const DUMMY_BCRYPT_HASH = '$2b$10$APkl1P680V3.8zX8heHQYeyo8hKqy.EYDOeWvkUanHx1FqRRWZ3QC';
 const CNIC_REGEX = /^\d{5}-?\d{7}-?\d{1}$/;
 const FOREIGN_ID_REGEX = /^[A-Za-z0-9-]{4,30}$/;
+const OTP_COOLDOWN_MS = 60 * 1000;
+const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const MFA_RATE_WINDOW_MS = 5 * 60 * 1000;
+const MFA_RATE_MAX_ATTEMPTS = 5;
+const APPLICATION_SESSION_TTL_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly saltRounds = 12;
+  private readonly mfaFailureWindows = new Map<string, number[]>();
 
   constructor(
     private readonly authRepository: AuthRepository,
@@ -75,14 +97,18 @@ export class AuthService {
     @Optional() private readonly mailService?: MailService,
     @Optional() private readonly auditService?: AuditService,
     @Optional() private readonly identityService?: IdentityService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   // ============================================================================
   // 1. PATIENT REGISTRATION (OTP-FIRST: Stage challenge only, NO permanent rows)
   // ============================================================================
   async registerPatient(dto: RegisterPatientDto): Promise<RegisterResponseDto> {
-    if (!dto.email && !dto.phone) {
-      throw new BadRequestException('Either email or phone number must be provided');
+    if (!dto.phone) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Phone number is required for patient registration',
+      });
     }
 
     await this.cleanupExpiredChallengesSafe();
@@ -94,6 +120,12 @@ export class AuthService {
     const isPk = nationalityCode === 'PK';
 
     this.validateNationalIdentifier(nationalityCode, nationalId);
+
+    const normalizedPhone = this.normalizeAndValidatePhone(dto.phone, nationalityCode);
+    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
+    const names = this.parseNames(dto);
+    const dobRaw = dto.dateOfBirth || dto.dob;
+    const dob = dobRaw ? new Date(dobRaw) : null;
 
     let cnicLookupHash: string | null = null;
     let encryptedCnic: string | null = null;
@@ -107,16 +139,11 @@ export class AuthService {
         await this.authRepository.findPatientIdentifierByLookupHash(cnicLookupHash);
       if (existingCnic && (!existingCnic.patient || existingCnic.patient.userId !== null)) {
         throw new ConflictException({
-          errorCode: 'REGISTRATION_CONFLICT',
+          errorCode: 'CONFLICT',
           message: 'Unable to complete registration with the provided details.',
         });
       }
     }
-
-    const normalizedPhone = dto.phone ? this.normalizePhone(dto.phone, nationalityCode) : null;
-    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
-    const names = this.parseNames(dto);
-    const dob = dto.dateOfBirth ? new Date(dto.dateOfBirth) : dto.dob ? new Date(dto.dob) : null;
 
     const existingUser = await this.findExistingUserByContact(
       normalizedEmail,
@@ -132,7 +159,8 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
     const { code, codeHash } = this.generateOtp();
-    const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
+    // FR-001: Phone OTP is mandatory for patient registration
+    const channel: VerificationChannel = VerificationChannel.phone;
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     const payloadJson = {
@@ -158,7 +186,7 @@ export class AuthService {
 
       return this.authRepository.createPendingRegistration(
         {
-          registrationType: UserRole.patient,
+          registrationType: PendingRegistrationType.patient,
           email: normalizedEmail,
           phone: normalizedPhone,
           cnicLookupHash,
@@ -171,17 +199,8 @@ export class AuthService {
       );
     });
 
-    this.logDevOtp(
-      `[DEV OTP] Patient verification OTP for ${normalizedEmail || normalizedPhone} (challenge ${challenge.id}): ${code}`,
-    );
-
-    if (normalizedEmail) {
-      void this.mailService?.sendOtpEmail(
-        normalizedEmail,
-        names.givenName || 'Valued Patient',
-        code,
-        'verify_account',
-      );
+    if (normalizedPhone) {
+      void this.notificationsService?.sendSmsOtp(normalizedPhone, code, 'verify_account');
     }
 
     void this.auditService?.log({
@@ -195,8 +214,10 @@ export class AuthService {
       userId: challenge.id,
       challengeId: challenge.id,
       roles: ['patient'],
+      channel: 'phone',
+      retryAfterSeconds: 60,
       message:
-        'Verification code sent. Please verify the 6-digit code sent to your email/phone to complete registration.',
+        'Verification code sent to your phone number. Please verify the 6-digit code to complete registration.',
       email: normalizedEmail || undefined,
       phone: normalizedPhone || undefined,
     };
@@ -207,7 +228,10 @@ export class AuthService {
   // ============================================================================
   async registerPractitioner(dto: RegisterPractitionerDto): Promise<RegisterResponseDto> {
     if (!dto.email && !dto.phone) {
-      throw new BadRequestException('Either email or phone number must be provided');
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Either email or phone number must be provided',
+      });
     }
 
     await this.cleanupExpiredChallengesSafe();
@@ -240,7 +264,9 @@ export class AuthService {
       encryptedCnic = encryptCnic(nationalId, this.getCnicEncryptionKey());
     }
 
-    const normalizedPhone = dto.phone ? this.normalizePhone(dto.phone, nationalityCode) : null;
+    const normalizedPhone = dto.phone
+      ? this.normalizeAndValidatePhone(dto.phone, nationalityCode)
+      : null;
     const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
     const names = this.parseNames(dto);
     const dob = dto.dateOfBirth ? new Date(dto.dateOfBirth) : dto.dob ? new Date(dto.dob) : null;
@@ -293,7 +319,7 @@ export class AuthService {
 
       return this.authRepository.createPendingRegistration(
         {
-          registrationType: UserRole.practitioner,
+          registrationType: PendingRegistrationType.practitioner,
           email: normalizedEmail,
           phone: normalizedPhone,
           cnicLookupHash,
@@ -307,17 +333,15 @@ export class AuthService {
       );
     });
 
-    this.logDevOtp(
-      `[DEV OTP] Practitioner verification OTP for ${normalizedEmail || normalizedPhone} (challenge ${challenge.id}): ${code}`,
-    );
-
-    if (normalizedEmail) {
+    if (channel === 'email' && normalizedEmail) {
       void this.mailService?.sendOtpEmail(
         normalizedEmail,
         names.givenName || 'Doctor',
         code,
         'verify_account',
       );
+    } else if (normalizedPhone) {
+      void this.notificationsService?.sendSmsOtp(normalizedPhone, code, 'verify_account');
     }
 
     void this.auditService?.log({
@@ -328,6 +352,7 @@ export class AuthService {
         role: 'practitioner',
         category: dto.category,
         registrationNumber: regNumber,
+        channel,
       },
     });
 
@@ -335,6 +360,8 @@ export class AuthService {
       userId: challenge.id,
       challengeId: challenge.id,
       roles: [],
+      channel,
+      retryAfterSeconds: 60,
       message:
         'Verification code sent. Please verify your OTP. Administrator verification and approval are required before portal access is granted.',
       email: normalizedEmail || undefined,
@@ -351,13 +378,22 @@ export class AuthService {
   ): Promise<AddPractitionerRoleResponseDto> {
     const existingUser = await this.authRepository.findUserById(userId);
     if (!existingUser || existingUser.status !== 'active') {
-      throw new ForbiddenException('Account must be active and verified to add a practitioner role');
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Account must be active and verified to add a practitioner role',
+      });
     }
     if (!existingUser.patient) {
-      throw new ForbiddenException('Only verified patient accounts can request practitioner role addition');
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Only verified patient accounts can request practitioner role addition',
+      });
     }
     if (existingUser.practitioner) {
-      throw new ConflictException('A practitioner profile is already linked to this account');
+      throw new ConflictException({
+        errorCode: 'CONFLICT',
+        message: 'A practitioner profile is already linked to this account',
+      });
     }
 
     const regNumber = dto.registrationNumber.trim();
@@ -464,11 +500,9 @@ export class AuthService {
   }
 
   // ============================================================================
-  // 3. LOGIN (Email, Phone, or CNIC)
+  // 3. LOGIN (Email, Phone, or CNIC) — Admin MFA, Portal Intent, App Session
   // ============================================================================
   async login(dto: LoginDto, ipAddress?: string, userAgent?: string): Promise<AuthResponseDto> {
-    // CRITICAL SECURITY BLOCKER (UC-M1-19 / FR-097): Admin MFA verification is NOT yet implemented
-    // and must be completed before admin production acceptance.
     const trimmedIdentifier = dto.identifier.trim();
     const isEmail = trimmedIdentifier.includes('@');
     const isCnic = !isEmail && CNIC_REGEX.test(trimmedIdentifier);
@@ -491,40 +525,18 @@ export class AuthService {
     if (!user) {
       // Timing equalization against user enumeration (ADR-BE-004)
       await bcrypt.compare(dto.password, DUMMY_BCRYPT_HASH);
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException({
+        errorCode: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password',
+      });
     }
 
-    // Check account lockout
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const remainingMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / (60 * 1000));
-      throw new ForbiddenException(
-        `Account is temporarily locked due to multiple failed login attempts. Try again in ${remainingMinutes} minute(s).`,
-      );
-    }
-
-    // Check account status
-    if (user.status === 'suspended') {
-      throw new ForbiddenException(
-        user.blockedReason
-          ? `Account has been suspended: ${user.blockedReason}`
-          : 'Account has been suspended. Please contact support.',
-      );
-    }
-    if (user.status === 'blocked') {
-      throw new ForbiddenException(
-        user.blockedReason
-          ? `Account has been blocked: ${user.blockedReason}`
-          : 'Account has been blocked. Please contact support.',
-      );
-    }
-    if (user.status === 'locked') {
-      throw new ForbiddenException('Account is administratively locked.');
-    }
-
-    // Validate password
+    // S2-15: Verify password BEFORE revealing account lock, suspension, or pending status
     const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isPasswordValid) {
-      await this.authRepository.incrementFailedLogin(user.id);
+      if (!(user.lockedUntil && user.lockedUntil > new Date())) {
+        await this.authRepository.incrementFailedLogin(user.id);
+      }
       void this.auditService?.log({
         actorUserId: user.id,
         actionCode: 'AUTH_LOGIN_FAILED',
@@ -535,31 +547,161 @@ export class AuthService {
         userAgent,
         metadata: { reason: 'invalid_password' },
       });
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException({
+        errorCode: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password',
+      });
+    }
+
+    // Check account lockout (after credential verification)
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      const remainingMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / (60 * 1000));
+      throw new ForbiddenException({
+        errorCode: 'ACCOUNT_LOCKED',
+        message: `Account is temporarily locked due to multiple failed login attempts. Try again in ${remainingMinutes} minute(s).`,
+      });
+    }
+    if (user.status === 'locked') {
+      throw new ForbiddenException({
+        errorCode: 'ACCOUNT_LOCKED',
+        message: 'Account is administratively locked.',
+      });
+    }
+
+    // Check account suspension / block
+    if (user.status === 'suspended' || user.status === 'blocked') {
+      throw new ForbiddenException({
+        errorCode: 'ACCOUNT_SUSPENDED',
+        message: user.blockedReason
+          ? `Account has been ${user.status}: ${user.blockedReason}`
+          : `Account has been ${user.status}. Please contact support.`,
+      });
     }
 
     // Check pending verification
     if (user.status === 'pending_verification') {
-      throw new ForbiddenException(
-        'Account is pending verification. Please verify the OTP code sent to your registered contact.',
-      );
+      throw new ForbiddenException({
+        errorCode: 'PENDING_VERIFICATION',
+        message:
+          'Account is pending verification. Please verify the OTP code sent to your registered contact.',
+      });
     }
 
     if (user.status !== 'active') {
-      throw new ForbiddenException('Account is not active. Please contact support.');
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Account is not active. Please contact support.',
+      });
     }
 
-    // Enforce administrator approval for professional/organization accounts
+    const isAdminAccount = Boolean(user.adminProfile) || user.role === UserRole.admin;
+
+    // S2-16: Portal eligibility check for admin portal
+    if (dto.portal && dto.portal !== 'admin' && isAdminAccount) {
+      throw new ForbiddenException({
+        errorCode: 'WRONG_PORTAL',
+        message: 'Administrator accounts must sign in through the admin portal.',
+      });
+    }
+    if (dto.portal === 'admin' && !isAdminAccount) {
+      throw new ForbiddenException({
+        errorCode: 'WRONG_PORTAL',
+        message: 'This account is not eligible for the admin portal.',
+      });
+    }
+
+    // S2-01: Platform admin accounts ALWAYS require TOTP MFA before any session tokens are issued
+    if (isAdminAccount) {
+      await this.authRepository.resetFailedLogin(user.id);
+      const enrolled = Boolean(user.mfaEnabled && user.mfaSecretEncrypted);
+      const purpose: 'enroll' | 'challenge' = enrolled ? 'challenge' : 'enroll';
+      const expiresAt = new Date(Date.now() + MFA_CHALLENGE_TTL_MS);
+
+      const challenge = await this.authRepository.createMfaChallenge({
+        userId: user.id,
+        purpose,
+        expiresAt,
+        ipAddress,
+      });
+
+      const mfaToken = this.signMfaChallengeToken(user.id, challenge.id, purpose);
+
+      void this.auditService?.log({
+        actorUserId: user.id,
+        actionCode: 'MFA_CHALLENGE_ISSUED',
+        resourceType: 'MfaChallenge',
+        resourceId: challenge.id,
+        ipAddress,
+        userAgent,
+        metadata: { enrolled, purpose },
+      });
+
+      return {
+        mfaRequired: true,
+        mfaToken,
+        enrolled,
+      };
+    }
+
+    // Evaluate portal intent and practitioner/organization eligibility (S2-05, S2-16)
     const effectiveRoles = this.getUserRoles(user);
-    if (effectiveRoles.length === 0) {
+    let selectedActiveRole: string | undefined;
+
+    if (dto.portal) {
+      if (dto.portal === 'doctor') {
+        if (user.practitioner?.verificationStatus === 'approved') {
+          selectedActiveRole = 'practitioner';
+        } else if (user.practitioner) {
+          await this.throwPractitionerApplicationOutcome(user);
+        } else {
+          throw new ForbiddenException({
+            errorCode: 'WRONG_PORTAL',
+            message: 'No practitioner profile is associated with this account.',
+          });
+        }
+      } else if (dto.portal === 'org') {
+        const orgMemberships = (user.organizationMembers || []).filter(
+          (m: any) => m.status === 'active' && !m.organization?.isIndividual,
+        );
+        const verifiedOrg = orgMemberships.find(
+          (m: any) => m.organization?.status === 'verified',
+        );
+        if (verifiedOrg) {
+          selectedActiveRole = 'org_staff';
+        } else if (orgMemberships.some((m: any) => m.organization?.status === 'pending')) {
+          throw new ForbiddenException({
+            errorCode: 'ORGANIZATION_PENDING',
+            message: 'Your healthcare organization is pending administrator verification and approval.',
+          });
+        } else if (orgMemberships.length > 0) {
+          throw new ForbiddenException({
+            errorCode: 'FORBIDDEN',
+            message:
+              'Your healthcare organization access has been suspended or rejected by an administrator.',
+          });
+        } else {
+          throw new ForbiddenException({
+            errorCode: 'WRONG_PORTAL',
+            message: 'This account does not have an eligible organization membership.',
+          });
+        }
+      } else if (dto.portal === 'mobile') {
+        if (effectiveRoles.includes('patient')) {
+          selectedActiveRole = 'patient';
+        } else if (effectiveRoles.includes('practitioner')) {
+          selectedActiveRole = 'practitioner';
+        } else if (user.practitioner && user.practitioner.verificationStatus !== 'approved') {
+          await this.throwPractitionerApplicationOutcome(user);
+        } else {
+          throw new ForbiddenException({
+            errorCode: 'WRONG_PORTAL',
+            message: 'Use the organization portal to sign in with this account.',
+          });
+        }
+      }
+    } else if (effectiveRoles.length === 0) {
       if (user.practitioner && user.practitioner.verificationStatus !== 'approved') {
-        throw new ForbiddenException({
-          errorCode: 'PRACTITIONER_NOT_APPROVED',
-          message:
-            user.practitioner.verificationStatus === 'rejected'
-              ? 'Your practitioner application was rejected by an administrator.'
-              : 'Your practitioner account is pending administrator verification and approval.',
-        });
+        await this.throwPractitionerApplicationOutcome(user);
       }
 
       if (user.organizationMembers && user.organizationMembers.length > 0) {
@@ -567,16 +709,23 @@ export class AuthService {
           (m: any) => m.organization?.status === 'pending',
         );
         if (hasPendingOrg) {
-          throw new ForbiddenException(
-            'Your healthcare organization is pending administrator verification and approval.',
-          );
+          throw new ForbiddenException({
+            errorCode: 'ORGANIZATION_PENDING',
+            message:
+              'Your healthcare organization is pending administrator verification and approval.',
+          });
         }
-        throw new ForbiddenException(
-          'Your healthcare organization access has been suspended or rejected by an administrator.',
-        );
+        throw new ForbiddenException({
+          errorCode: 'FORBIDDEN',
+          message:
+            'Your healthcare organization access has been suspended or rejected by an administrator.',
+        });
       }
 
-      throw new ForbiddenException('Account does not have an approved active role.');
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Account does not have an approved active role.',
+      });
     }
 
     // Reset failed login counter and update last login
@@ -599,8 +748,10 @@ export class AuthService {
       }
     }
 
-    // Issue tokens bound to session family
-    const tokens = await this.issueTokenPair(user, ipAddress, userAgent);
+    const tokens = await this.issueTokenPair(user, ipAddress, userAgent, {
+      activeRole: selectedActiveRole,
+      mfaVerified: false,
+    });
 
     void this.auditService?.log({
       actorUserId: user.id,
@@ -609,7 +760,7 @@ export class AuthService {
       resourceId: user.id,
       ipAddress,
       userAgent,
-      metadata: { platform: dto.platform || 'web' },
+      metadata: { platform: dto.platform || 'web', portal: dto.portal || null },
     });
 
     return {
@@ -617,6 +768,585 @@ export class AuthService {
       refreshToken: tokens.refreshToken,
       user: this.formatUserProfileSummary(user),
     };
+  }
+
+  private async throwPractitionerApplicationOutcome(user: UserWithProfiles): Promise<never> {
+    const applicationToken = await this.issueApplicationToken(user.id);
+    const status = user.practitioner?.verificationStatus;
+    if (status === 'rejected') {
+      throw new ForbiddenException({
+        errorCode: 'PRACTITIONER_REJECTED',
+        message: 'Your practitioner application was rejected by an administrator.',
+        applicationToken,
+        practitionerStatus: 'rejected',
+        rejectionReason: user.practitioner?.rejectionReason || null,
+      });
+    }
+    throw new ForbiddenException({
+      errorCode: 'PRACTITIONER_NOT_APPROVED',
+      message: 'Your practitioner account is pending administrator verification and approval.',
+      applicationToken,
+      practitionerStatus: 'pending',
+    });
+  }
+
+  // ============================================================================
+  // 3B. ADMIN TOTP MFA ENDPOINTS (S2-01)
+  // ============================================================================
+
+  async setupMfa(
+    mfaToken: string | undefined,
+    ipAddress?: string,
+  ): Promise<MfaSetupResponseDto> {
+    if (!mfaToken) {
+      throw new ForbiddenException({
+        errorCode: 'MFA_REQUIRED',
+        message: 'A valid MFA enrollment token is required.',
+      });
+    }
+
+    const { payload, challenge, user } = await this.validateMfaChallengeToken(
+      mfaToken,
+      'enroll',
+      ipAddress,
+    );
+
+    if (user.mfaEnabled && user.mfaSecretEncrypted) {
+      throw new ConflictException({
+        errorCode: 'CONFLICT',
+        message: 'MFA is already enrolled for this administrator account.',
+      });
+    }
+
+    const secret = generateSecret();
+    const encryptedSecret = encryptSecret(secret, this.getCnicEncryptionKey());
+    await this.authRepository.setMfaChallengePendingSecret(challenge.id, encryptedSecret);
+
+    const otpauthUri = generateURI({
+      issuer: 'HealthDastaan',
+      label: user.email || user.id,
+      secret,
+    });
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'MFA_SETUP_STARTED',
+      resourceType: 'MfaChallenge',
+      resourceId: payload.jti,
+      ipAddress,
+    });
+
+    return {
+      otpauthUri,
+      expiresAt: challenge.expiresAt.toISOString(),
+    };
+  }
+
+  async verifyMfaSetup(
+    dto: MfaSetupVerifyDto,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<MfaSetupVerifyResponseDto> {
+    const { challenge, user } = await this.validateMfaChallengeToken(
+      dto.mfaToken,
+      'enroll',
+      ipAddress,
+    );
+
+    this.assertMfaRateLimit(user.id, ipAddress);
+
+    if (!challenge.pendingSecretEncrypted) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'MFA setup has not been initiated for this challenge. Call /v1/auth/mfa/setup first.',
+      });
+    }
+
+    const secret = decryptSecret(challenge.pendingSecretEncrypted, this.getCnicEncryptionKey());
+    const verifyResult = verifySync({
+      token: dto.code,
+      secret,
+      epochTolerance: 30,
+    });
+
+    if (!verifyResult.valid) {
+      await this.handleMfaVerificationFailure(challenge.id, user.id, ipAddress, 'invalid_totp_enroll');
+      throw new UnauthorizedException({
+        errorCode: 'MFA_INVALID',
+        message: 'Invalid or expired verification code.',
+      });
+    }
+
+    const now = new Date();
+    const matchedStep = Math.floor(now.getTime() / 30000) + (verifyResult.delta ?? 0);
+    const { rawCodes, hashedCodes } = this.generateRecoveryCodes();
+
+    await this.authRepository.transaction(async (tx) => {
+      const consumed = await this.authRepository.consumeMfaChallenge(challenge.id, now, tx);
+      if (!consumed) {
+        throw new UnauthorizedException({
+          errorCode: 'MFA_INVALID',
+          message: 'MFA enrollment challenge has already been used or expired.',
+        });
+      }
+
+      await this.authRepository.updateUser(
+        user.id,
+        {
+          mfaEnabled: true,
+          mfaSecretEncrypted: challenge.pendingSecretEncrypted,
+          mfaLastUsedStep: matchedStep,
+          mfaEnrolledAt: now,
+        },
+        tx,
+      );
+
+      await this.authRepository.replaceMfaRecoveryCodes(user.id, hashedCodes, tx);
+    });
+
+    this.clearMfaFailureWindow(user.id, ipAddress);
+    const updatedUser = (await this.authRepository.findUserById(user.id)) || user;
+    const tokens = await this.issueTokenPair(updatedUser, ipAddress, userAgent, {
+      mfaVerified: true,
+    });
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'MFA_ENROLLED',
+      resourceType: 'User',
+      resourceId: user.id,
+      ipAddress,
+      userAgent,
+    });
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'MFA_CHALLENGE_SUCCESS',
+      resourceType: 'MfaChallenge',
+      resourceId: challenge.id,
+      ipAddress,
+      userAgent,
+      metadata: { method: 'totp_enroll' },
+    });
+
+    return {
+      enrolled: true,
+      recoveryCodes: rawCodes,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      user: this.formatUserProfileSummary(updatedUser),
+    };
+  }
+
+  async verifyMfaChallenge(
+    dto: MfaChallengeDto,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<AuthResponseDto> {
+    if (dto.code && dto.recoveryCode) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Provide either a TOTP code or a recoveryCode, not both.',
+      });
+    }
+    if (!dto.code && !dto.recoveryCode) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Either code or recoveryCode must be provided.',
+      });
+    }
+
+    const { challenge, user } = await this.validateMfaChallengeToken(
+      dto.mfaToken,
+      'challenge',
+      ipAddress,
+    );
+
+    this.assertMfaRateLimit(user.id, ipAddress);
+
+    if (!user.mfaEnabled || !user.mfaSecretEncrypted) {
+      throw new ForbiddenException({
+        errorCode: 'MFA_REQUIRED',
+        message: 'MFA enrollment is required before completing a challenge.',
+      });
+    }
+
+    const now = new Date();
+    let method: 'totp' | 'recovery_code' = 'totp';
+    let matchedTimeStep: number | null = null;
+
+    if (dto.code) {
+      const secret = decryptSecret(user.mfaSecretEncrypted, this.getCnicEncryptionKey());
+      const verifyResult = verifySync({
+        token: dto.code,
+        secret,
+        epochTolerance: 30,
+      });
+
+      const candidateStep = verifyResult.valid
+        ? Math.floor(now.getTime() / 30000) + (verifyResult.delta ?? 0)
+        : -1;
+
+      if (
+        !verifyResult.valid ||
+        (user.mfaLastUsedStep !== null &&
+          user.mfaLastUsedStep !== undefined &&
+          candidateStep <= user.mfaLastUsedStep)
+      ) {
+        await this.handleMfaVerificationFailure(challenge.id, user.id, ipAddress, 'invalid_or_reused_totp');
+        throw new UnauthorizedException({
+          errorCode: 'MFA_INVALID',
+          message: 'Invalid or already-used verification code.',
+        });
+      }
+
+      matchedTimeStep = candidateStep;
+      await this.authRepository.transaction(async (tx) => {
+        const consumed = await this.authRepository.consumeMfaChallenge(challenge.id, now, tx);
+        if (!consumed) {
+          throw new UnauthorizedException({
+            errorCode: 'MFA_INVALID',
+            message: 'MFA challenge has already been consumed or expired.',
+          });
+        }
+        await this.authRepository.updateUser(
+          user.id,
+          { mfaLastUsedStep: matchedTimeStep! },
+          tx,
+        );
+      });
+    } else if (dto.recoveryCode) {
+      method = 'recovery_code';
+      const normalized = this.normalizeRecoveryCode(dto.recoveryCode);
+      const codeHash = this.sha256(normalized);
+
+      const ok = await this.authRepository.transaction(async (tx) => {
+        const used = await this.authRepository.consumeMfaRecoveryCode(user.id, codeHash, now, tx);
+        if (!used) {
+          return false;
+        }
+        const consumed = await this.authRepository.consumeMfaChallenge(challenge.id, now, tx);
+        if (!consumed) {
+          throw new UnauthorizedException({
+            errorCode: 'MFA_INVALID',
+            message: 'MFA challenge has already been consumed or expired.',
+          });
+        }
+        return true;
+      });
+
+      if (!ok) {
+        await this.handleMfaVerificationFailure(challenge.id, user.id, ipAddress, 'invalid_recovery_code');
+        throw new UnauthorizedException({
+          errorCode: 'MFA_INVALID',
+          message: 'Invalid or already-used recovery code.',
+        });
+      }
+
+      void this.auditService?.log({
+        actorUserId: user.id,
+        actionCode: 'MFA_RECOVERY_USED',
+        resourceType: 'MfaChallenge',
+        resourceId: challenge.id,
+        ipAddress,
+        userAgent,
+      });
+    }
+
+    this.clearMfaFailureWindow(user.id, ipAddress);
+    await this.authRepository.resetFailedLogin(user.id);
+    const tokens = await this.issueTokenPair(user, ipAddress, userAgent, {
+      mfaVerified: true,
+    });
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'MFA_CHALLENGE_SUCCESS',
+      resourceType: 'MfaChallenge',
+      resourceId: challenge.id,
+      ipAddress,
+      userAgent,
+      metadata: { method },
+    });
+
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      user: this.formatUserProfileSummary(user),
+    };
+  }
+
+  async regenerateMfaRecoveryCodes(
+    userId: string,
+    dto: MfaRegenerateRecoveryCodesDto,
+    ipAddress?: string,
+  ): Promise<MfaRecoveryCodesResponseDto> {
+    const user = await this.authRepository.findUserById(userId);
+    if (!user || !user.adminProfile || user.status !== 'active') {
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Administrator account required.',
+      });
+    }
+    if (!user.mfaEnabled || !user.mfaSecretEncrypted) {
+      throw new ForbiddenException({
+        errorCode: 'MFA_REQUIRED',
+        message: 'MFA must be enrolled before regenerating recovery codes.',
+      });
+    }
+
+    this.assertMfaRateLimit(user.id, ipAddress);
+
+    const secret = decryptSecret(user.mfaSecretEncrypted, this.getCnicEncryptionKey());
+    const verifyResult = verifySync({
+      token: dto.code,
+      secret,
+      epochTolerance: 30,
+    });
+
+    const candidateStep = verifyResult.valid
+      ? Math.floor(Date.now() / 30000) + (verifyResult.delta ?? 0)
+      : -1;
+
+    if (
+      !verifyResult.valid ||
+      (user.mfaLastUsedStep !== null &&
+        user.mfaLastUsedStep !== undefined &&
+        candidateStep <= user.mfaLastUsedStep)
+    ) {
+      this.recordMfaRateFailure(user.id, ipAddress);
+      void this.auditService?.log({
+        actorUserId: user.id,
+        actionCode: 'MFA_CHALLENGE_FAILED',
+        outcome: AuditOutcome.failure,
+        resourceType: 'User',
+        resourceId: user.id,
+        ipAddress,
+        metadata: { reason: 'regenerate_recovery_codes_invalid_totp' },
+      });
+      throw new UnauthorizedException({
+        errorCode: 'MFA_INVALID',
+        message: 'Fresh TOTP verification failed.',
+      });
+    }
+
+    const { rawCodes, hashedCodes } = this.generateRecoveryCodes();
+    await this.authRepository.transaction(async (tx) => {
+      await this.authRepository.updateUser(
+        user.id,
+        { mfaLastUsedStep: candidateStep },
+        tx,
+      );
+      await this.authRepository.replaceMfaRecoveryCodes(user.id, hashedCodes, tx);
+    });
+
+    this.clearMfaFailureWindow(user.id, ipAddress);
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'MFA_RECOVERY_CODES_REGENERATED',
+      resourceType: 'User',
+      resourceId: user.id,
+      ipAddress,
+    });
+
+    return { recoveryCodes: rawCodes };
+  }
+
+  private async validateMfaChallengeToken(
+    mfaToken: string,
+    expectedPurpose: 'enroll' | 'challenge',
+    ipAddress?: string,
+  ) {
+    const secret =
+      this.configService.get<string>('app.jwt.accessSecret') ||
+      process.env.JWT_ACCESS_SECRET;
+    if (!secret) {
+      throw new InternalServerErrorException('JWT_ACCESS_SECRET is not configured');
+    }
+
+    let payload: any;
+    try {
+      payload = this.jwtService.verify(mfaToken, { secret });
+    } catch {
+      throw new UnauthorizedException({
+        errorCode: 'MFA_INVALID',
+        message: 'MFA challenge token is invalid or has expired.',
+      });
+    }
+
+    if (
+      !payload?.sub ||
+      !payload?.jti ||
+      payload?.type !== 'mfa_challenge' ||
+      (payload?.purpose !== 'enroll' && payload?.purpose !== 'challenge')
+    ) {
+      throw new UnauthorizedException({
+        errorCode: 'MFA_INVALID',
+        message: 'Invalid MFA challenge token.',
+      });
+    }
+
+    if (payload.purpose !== expectedPurpose) {
+      throw new ForbiddenException({
+        errorCode: 'MFA_REQUIRED',
+        message:
+          expectedPurpose === 'enroll'
+            ? 'MFA is already enrolled for this account.'
+            : 'MFA enrollment must be completed before challenge verification.',
+      });
+    }
+
+    const challenge = await this.authRepository.findMfaChallengeById(payload.jti);
+    const now = new Date();
+    if (!challenge || challenge.userId !== payload.sub || challenge.consumedAt || challenge.expiresAt <= now) {
+      throw new UnauthorizedException({
+        errorCode: 'MFA_INVALID',
+        message: 'MFA challenge has expired or already been used.',
+      });
+    }
+
+    if (challenge.attempts >= MFA_RATE_MAX_ATTEMPTS) {
+      void this.auditService?.log({
+        actorUserId: payload.sub,
+        actionCode: 'MFA_CHALLENGE_FAILED',
+        outcome: AuditOutcome.failure,
+        resourceType: 'MfaChallenge',
+        resourceId: challenge.id,
+        ipAddress,
+        metadata: { reason: 'max_attempts_exceeded' },
+      });
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          errorCode: 'RATE_LIMITED',
+          message: 'Maximum MFA verification attempts exceeded. Please sign in again.',
+          retryAfterSeconds: 300,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const user = await this.authRepository.findUserById(payload.sub);
+    if (!user || !user.adminProfile || user.status !== 'active') {
+      throw new UnauthorizedException({
+        errorCode: 'MFA_INVALID',
+        message: 'Administrator account is unavailable.',
+      });
+    }
+
+    return { payload, challenge, user };
+  }
+
+  private assertMfaRateLimit(userId: string, ipAddress?: string): void {
+    const now = Date.now();
+    const keys = [`user:${userId}`, ...(ipAddress ? [`ip:${ipAddress}`] : [])];
+    for (const key of keys) {
+      const timestamps = (this.mfaFailureWindows.get(key) || []).filter(
+        (ts) => now - ts < MFA_RATE_WINDOW_MS,
+      );
+      this.mfaFailureWindows.set(key, timestamps);
+      if (timestamps.length >= MFA_RATE_MAX_ATTEMPTS) {
+        const oldest = timestamps[0];
+        const retryAfterSeconds = Math.max(1, Math.ceil((MFA_RATE_WINDOW_MS - (now - oldest)) / 1000));
+        void this.auditService?.log({
+          actorUserId: userId,
+          actionCode: 'MFA_RATE_LIMITED',
+          outcome: AuditOutcome.denied,
+          resourceType: 'User',
+          resourceId: userId,
+          ipAddress,
+        });
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            errorCode: 'RATE_LIMITED',
+            message: 'Too many failed MFA attempts. Please wait and try again.',
+            retryAfterSeconds,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+  }
+
+  private recordMfaRateFailure(userId: string, ipAddress?: string): void {
+    const now = Date.now();
+    const keys = [`user:${userId}`, ...(ipAddress ? [`ip:${ipAddress}`] : [])];
+    for (const key of keys) {
+      const timestamps = (this.mfaFailureWindows.get(key) || []).filter(
+        (ts) => now - ts < MFA_RATE_WINDOW_MS,
+      );
+      timestamps.push(now);
+      this.mfaFailureWindows.set(key, timestamps);
+    }
+  }
+
+  private clearMfaFailureWindow(userId: string, ipAddress?: string): void {
+    this.mfaFailureWindows.delete(`user:${userId}`);
+    if (ipAddress) {
+      this.mfaFailureWindows.delete(`ip:${ipAddress}`);
+    }
+  }
+
+  private async handleMfaVerificationFailure(
+    challengeId: string,
+    userId: string,
+    ipAddress: string | undefined,
+    reason: string,
+  ): Promise<void> {
+    await this.authRepository.incrementMfaChallengeAttempts(challengeId);
+    this.recordMfaRateFailure(userId, ipAddress);
+    void this.auditService?.log({
+      actorUserId: userId,
+      actionCode: 'MFA_CHALLENGE_FAILED',
+      outcome: AuditOutcome.failure,
+      resourceType: 'MfaChallenge',
+      resourceId: challengeId,
+      ipAddress,
+      metadata: { reason },
+    });
+  }
+
+  private signMfaChallengeToken(
+    userId: string,
+    challengeId: string,
+    purpose: 'enroll' | 'challenge',
+  ): string {
+    const secret =
+      this.configService.get<string>('app.jwt.accessSecret') ||
+      process.env.JWT_ACCESS_SECRET;
+    if (!secret) {
+      throw new InternalServerErrorException('JWT_ACCESS_SECRET is not configured');
+    }
+
+    return this.jwtService.sign(
+      {
+        sub: userId,
+        jti: challengeId,
+        type: 'mfa_challenge',
+        purpose,
+      },
+      {
+        secret,
+        expiresIn: '5m',
+      },
+    );
+  }
+
+  private generateRecoveryCodes(): { rawCodes: string[]; hashedCodes: string[] } {
+    const rawCodes: string[] = [];
+    const hashedCodes: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const raw = crypto.randomBytes(5).toString('hex').toUpperCase();
+      const formatted = `${raw.slice(0, 5)}-${raw.slice(5)}`;
+      rawCodes.push(formatted);
+      hashedCodes.push(this.sha256(this.normalizeRecoveryCode(formatted)));
+    }
+    return { rawCodes, hashedCodes };
+  }
+
+  private normalizeRecoveryCode(code: string): string {
+    return code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
 
   // ============================================================================
@@ -652,28 +1382,44 @@ export class AuthService {
     }
 
     if (!targetUserId) {
-      throw new BadRequestException('Verification code is invalid or has expired');
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Verification code is invalid or has expired',
+      });
     }
 
     const activeCode = await this.authRepository.findActiveVerificationCode(targetUserId, purpose);
     if (!activeCode) {
-      throw new BadRequestException('Verification code is invalid or has expired');
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Verification code is invalid or has expired',
+      });
     }
 
     if (activeCode.attempts >= 5) {
-      throw new BadRequestException(
-        'Verification code has exceeded the maximum allowed attempts. Please request a new one.',
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          errorCode: 'RATE_LIMITED',
+          message: 'Verification code has exceeded the maximum allowed attempts. Please request a new one.',
+          retryAfterSeconds: 60,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
     const inputHash = this.sha256(dto.code);
     if (inputHash !== activeCode.codeHash) {
       await this.authRepository.incrementVerificationCodeAttempts(activeCode.id);
-      throw new BadRequestException('Invalid verification code');
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Invalid verification code',
+      });
     }
 
     await this.authRepository.consumeVerificationCode(activeCode.id);
 
+    let applicationToken: string | undefined;
     if (purpose === 'verify_account') {
       const now = new Date();
       const updateData: Prisma.UserUpdateInput = { status: 'active' };
@@ -685,6 +1431,9 @@ export class AuthService {
       await this.authRepository.updateUser(targetUserId, updateData);
 
       const verifiedUser = await this.authRepository.findUserById(targetUserId);
+      if (verifiedUser?.practitioner && verifiedUser.practitioner.verificationStatus !== 'approved') {
+        applicationToken = await this.issueApplicationToken(verifiedUser.id);
+      }
       if (verifiedUser?.email) {
         const recipientName =
           verifiedUser.patient?.givenName ||
@@ -710,6 +1459,12 @@ export class AuthService {
     return {
       userId: targetUserId,
       roles: userAfter ? this.getUserRoles(userAfter) : undefined,
+      ...(applicationToken
+        ? {
+            applicationToken,
+            practitionerStatus: userAfter?.practitioner?.verificationStatus || 'pending',
+          }
+        : {}),
       message:
         purpose === 'verify_account'
           ? 'Account verified successfully. Note: practitioner and organization accounts still require administrator approval before portal login.'
@@ -723,22 +1478,39 @@ export class AuthService {
   ): Promise<MessageResponseDto> {
     const now = new Date();
 
-    if (!challenge || challenge.consumedAt || challenge.expiresAt <= now) {
-      if (challenge && !challenge.consumedAt && challenge.expiresAt <= now) {
-        await this.authRepository.cleanupExpiredPendingRegistrations(now);
-      }
-      throw new BadRequestException('Verification code is invalid or has expired');
+    if (!challenge || challenge.consumedAt) {
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Verification code is invalid or has expired',
+      });
+    }
+
+    if (challenge.expiresAt <= now) {
+      await this.authRepository.cleanupExpiredPendingRegistrations(now);
+      throw new BadRequestException({
+        errorCode: 'OTP_EXPIRED',
+        message: 'Verification code has expired. Please request a new one.',
+      });
     }
 
     if (challenge.attempts >= 5) {
-      throw new BadRequestException(
-        'Verification code has exceeded the maximum allowed attempts. Please request a new one.',
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          errorCode: 'RATE_LIMITED',
+          message: 'Verification code has exceeded the maximum allowed attempts. Please request a new one.',
+          retryAfterSeconds: 60,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
     if (this.sha256(otpCode) !== challenge.codeHash) {
       await this.authRepository.incrementPendingRegistrationAttempts(challenge.id);
-      throw new BadRequestException('Invalid verification code');
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Invalid verification code',
+      });
     }
 
     const payload = (challenge.payloadJson || {}) as Record<string, any>;
@@ -748,14 +1520,34 @@ export class AuthService {
       if (typeof (tx as any).$executeRaw === 'function') {
         await (tx as any).$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
         const lockKeys = [
-          challenge.email ? `email:${challenge.email}` : null,
+          challenge.email ? `email:${challenge.email.toLowerCase()}` : null,
           challenge.phone ? `phone:${challenge.phone}` : null,
           challenge.cnicLookupHash ? `cnic:${challenge.cnicLookupHash}` : null,
           challenge.registrationNumber ? `reg:${challenge.registrationNumber.toLowerCase()}` : null,
+          payload.officialEmail ? `org:${String(payload.officialEmail).toLowerCase()}` : null,
         ].filter(Boolean) as string[];
 
         for (const key of lockKeys) {
           await (tx as any).$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+        }
+      }
+
+      // Re-check challenge inside serialized transaction for same-challenge replay vs expiry
+      if (tx.pendingRegistration?.findUnique) {
+        const freshChallenge = await tx.pendingRegistration.findUnique({
+          where: { id: challenge.id },
+        });
+        if (!freshChallenge || freshChallenge.consumedAt) {
+          throw new BadRequestException({
+            errorCode: 'OTP_INVALID',
+            message: 'Verification code is invalid or has expired',
+          });
+        }
+        if (freshChallenge.expiresAt <= now) {
+          throw new BadRequestException({
+            errorCode: 'OTP_EXPIRED',
+            message: 'Verification code has expired. Please request a new one.',
+          });
         }
       }
 
@@ -767,7 +1559,7 @@ export class AuthService {
         });
         if (dupEmail) {
           throw new ConflictException({
-            errorCode: 'REGISTRATION_CONFLICT',
+            errorCode: 'CONFLICT',
             message: 'Unable to complete registration with the provided details.',
           });
         }
@@ -779,30 +1571,102 @@ export class AuthService {
         });
         if (dupPhone) {
           throw new ConflictException({
-            errorCode: 'REGISTRATION_CONFLICT',
+            errorCode: 'CONFLICT',
             message: 'Unable to complete registration with the provided details.',
           });
         }
       }
-      if (challenge.registrationType === UserRole.patient && challenge.cnicLookupHash) {
+      if (challenge.registrationType === PendingRegistrationType.patient && challenge.cnicLookupHash) {
         const dupCnic = await this.authRepository.findPatientIdentifierByLookupHash(
           challenge.cnicLookupHash,
           tx,
         );
         if (dupCnic && (!dupCnic.patient || dupCnic.patient.userId !== null)) {
           throw new ConflictException({
-            errorCode: 'REGISTRATION_CONFLICT',
-            message: 'Unable to complete registration with the provided details.',
+            errorCode: 'CONFLICT',
+            message: 'A record with this identifier already exists',
+          });
+        }
+      }
+
+      if (challenge.registrationType === PendingRegistrationType.organization && payload.officialEmail && tx.organization?.findFirst) {
+        const dupOrg = await tx.organization.findFirst({
+          where: {
+            contactEmail: {
+              equals: String(payload.officialEmail).trim().toLowerCase(),
+              mode: 'insensitive',
+            },
+          },
+          select: { id: true },
+        });
+        if (dupOrg) {
+          throw new ConflictException({
+            errorCode: 'CONFLICT',
+            message: 'An organization with this official email already exists',
           });
         }
       }
 
       const claimed = await this.authRepository.claimPendingRegistration(challenge.id, now, tx);
       if (!claimed) {
-        throw new BadRequestException('Verification code is invalid or has expired');
+        throw new BadRequestException({
+          errorCode: 'OTP_INVALID',
+          message: 'Verification code is invalid or has expired',
+        });
       }
 
-      if (challenge.registrationType === UserRole.practitioner) {
+      // Branch 1: Organization registration completion (S2-06)
+      if (challenge.registrationType === PendingRegistrationType.organization) {
+        const org = await tx.organization.create({
+          data: {
+            name: String(payload.name || '').trim(),
+            typeCode: String(payload.typeCode || 'clinic').toLowerCase(),
+            status: OrganizationStatus.pending,
+            contactEmail: String(payload.officialEmail || '').trim().toLowerCase(),
+            contactPhone: payload.phone ? String(payload.phone).trim() : null,
+            address: payload.address ? String(payload.address).trim() : null,
+            registrationNumber: payload.registrationNumber ? String(payload.registrationNumber).trim() : null,
+            country: String(payload.country || 'PK').toUpperCase().slice(0, 2),
+            isIndividual: false,
+          },
+        });
+
+        const newUser = await this.authRepository.createUser(
+          {
+            id: challenge.id,
+            role: UserRole.org_staff,
+            email: challenge.email,
+            phone: challenge.phone,
+            nationalityCode: payload.nationalityCode || 'PK',
+            passwordHash: payload.passwordHash,
+            status: 'active',
+            emailVerifiedAt: challenge.channel === 'email' ? now : null,
+            phoneVerifiedAt: challenge.channel === 'phone' ? now : null,
+          },
+          tx,
+        );
+
+        await tx.organizationMember.create({
+          data: {
+            organizationId: org.id,
+            userId: newUser.id,
+            staffRole: OrgStaffRole.owner,
+            status: 'active',
+          },
+        });
+
+        return {
+          user: newUser,
+          roles: [] as string[],
+          givenName: String(payload.adminFullName || 'Administrator'),
+          organizationId: org.id,
+          organizationName: org.name,
+          officialEmail: org.contactEmail,
+        };
+      }
+
+      // Branch 2: Practitioner registration completion (S2-05)
+      if (challenge.registrationType === PendingRegistrationType.practitioner) {
         const regNum = String(challenge.registrationNumber || payload.registrationNumber || '').trim();
         if (regNum && tx.practitioner?.findFirst) {
           const dupPract = await tx.practitioner.findFirst({
@@ -886,20 +1750,26 @@ export class AuthService {
           }
         }
 
+        const applicationToken = await this.issueApplicationToken(newUser.id, tx);
+
         await this.authRepository.deleteStalePendingRegistrationsForIdentity(
           {
             email: challenge.email,
             phone: challenge.phone,
-            cnicLookupHash: challenge.cnicLookupHash,
             registrationNumber: regNum,
           },
           tx,
         );
 
-        return { user: newUser, roles: [] as string[], givenName: payload.givenName as string };
+        return {
+          user: newUser,
+          roles: [] as string[],
+          givenName: payload.givenName as string,
+          applicationToken,
+        };
       }
 
-      // Patient MPI identity resolution & atomic permanent record creation
+      // Branch 3: Patient MPI identity resolution & atomic permanent record creation
       let unclaimedMpiPatientId: string | null = null;
       if (challenge.cnicLookupHash) {
         const existingIdentifier = await this.authRepository.findPatientIdentifierByLookupHash(
@@ -909,8 +1779,8 @@ export class AuthService {
         if (existingIdentifier) {
           if (!existingIdentifier.patient || existingIdentifier.patient.userId !== null) {
             throw new ConflictException({
-              errorCode: 'REGISTRATION_CONFLICT',
-              message: 'Unable to complete registration with the provided details.',
+              errorCode: 'CONFLICT',
+              message: 'A record with this identifier already exists',
             });
           }
           unclaimedMpiPatientId = existingIdentifier.patient.id;
@@ -1013,7 +1883,7 @@ export class AuthService {
         newIdentifiersForMpi.push({ idType: IdentifierType.phone, value: challenge.phone });
       }
 
-      // MPI candidate matching via IdentityService for non-CNIC collisions (walk-in phone / demographics)
+      // MPI candidate matching via IdentityService for non-CNIC collisions
       if (!unclaimedMpiPatientId && this.identityService && tx.patient?.findMany && tx.identityReviewTask?.create) {
         const candidatePatients = await tx.patient.findMany({
           where: {
@@ -1058,11 +1928,11 @@ export class AuthService {
         }
       }
 
+      // Keep other unexpired challenges with same CNIC intact so parallel verify calls get 409 CONFLICT
       await this.authRepository.deleteStalePendingRegistrationsForIdentity(
         {
           email: challenge.email,
           phone: challenge.phone,
-          cnicLookupHash: challenge.cnicLookupHash,
         },
         tx,
       );
@@ -1070,7 +1940,34 @@ export class AuthService {
       return { user: newUser, roles: ['patient'], givenName: payload.givenName as string };
     });
 
-    if (result.user.email) {
+    if (challenge.registrationType === PendingRegistrationType.organization) {
+      if (result.officialEmail) {
+        void this.mailService?.sendOrganizationStatusEmail(
+          result.officialEmail,
+          result.givenName,
+          result.organizationName || 'Organization',
+          'pending',
+        );
+      }
+      if (result.user.email) {
+        void this.mailService?.sendWelcomeEmail(
+          result.user.email,
+          result.givenName,
+          result.user.role,
+        );
+      }
+      void this.auditService?.log({
+        actorUserId: result.user.id,
+        actionCode: 'ORGANIZATION_REGISTERED',
+        resourceType: 'organizations',
+        resourceId: result.organizationId,
+        metadata: {
+          organizationId: result.organizationId,
+          organizationName: result.organizationName,
+          adminEmail: result.user.email,
+        },
+      });
+    } else if (result.user.email) {
       void this.mailService?.sendWelcomeEmail(
         result.user.email,
         result.givenName || 'Valued User',
@@ -1089,15 +1986,21 @@ export class AuthService {
     return {
       userId: result.user.id,
       roles: result.roles,
+      ...(result.organizationId ? { organizationId: result.organizationId } : {}),
+      ...(result.applicationToken
+        ? { applicationToken: result.applicationToken, practitionerStatus: 'pending' }
+        : {}),
       message:
-        challenge.registrationType === UserRole.practitioner
+        challenge.registrationType === PendingRegistrationType.practitioner
           ? 'Account verified successfully. Your practitioner application is pending administrator verification and approval.'
-          : 'Account verified and activated successfully.',
+          : challenge.registrationType === PendingRegistrationType.organization
+            ? 'Account verified successfully. Your healthcare organization is pending administrator approval.'
+            : 'Account verified and activated successfully.',
     };
   }
 
   // ============================================================================
-  // 4B. RESEND OTP (Anti-enumeration, rate-limited, invalidates prior code)
+  // 4B. RESEND OTP (Anti-enumeration, 60s cooldown, invalidates prior code)
   // ============================================================================
   async resendOtp(dto: ResendOtpDto): Promise<MessageResponseDto> {
     await this.cleanupExpiredChallengesSafe();
@@ -1105,6 +2008,7 @@ export class AuthService {
     const genericResponse: MessageResponseDto = {
       message:
         'If a pending verification or eligible account matches this identifier, a new verification code has been sent.',
+      retryAfterSeconds: 60,
     };
 
     const purpose: VerificationPurpose =
@@ -1113,19 +2017,33 @@ export class AuthService {
     if (purpose === 'verify_account') {
       const pending = await this.findPendingRegistrationByIdentifierString(dto.identifier);
       if (pending) {
+        if (pending.lastSentAt) {
+          const elapsed = Date.now() - new Date(pending.lastSentAt).getTime();
+          if (elapsed < OTP_COOLDOWN_MS) {
+            const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000));
+            throw new HttpException(
+              {
+                statusCode: HttpStatus.TOO_MANY_REQUESTS,
+                errorCode: 'RATE_LIMITED',
+                message: `Please wait ${retryAfterSeconds} second(s) before requesting another verification code.`,
+                retryAfterSeconds,
+              },
+              HttpStatus.TOO_MANY_REQUESTS,
+            );
+          }
+        }
+
         const { code, codeHash } = this.generateOtp();
         const newExpiry = new Date(Date.now() + 10 * 60 * 1000);
         await this.authRepository.rotatePendingRegistrationOtp(pending.id, codeHash, newExpiry);
 
-        this.logDevOtp(
-          `[DEV OTP] Resent verification OTP for ${pending.email || pending.phone} (challenge ${pending.id}): ${code}`,
-        );
-
-        if (pending.email) {
+        if (pending.channel === 'phone' && pending.phone) {
+          void this.notificationsService?.sendSmsOtp(pending.phone, code, 'verify_account');
+        } else if (pending.email) {
           const payload = (pending.payloadJson || {}) as Record<string, any>;
           void this.mailService?.sendOtpEmail(
             pending.email,
-            payload.givenName || 'Valued User',
+            payload.givenName || payload.adminFullName || 'Valued User',
             code,
             'verify_account',
           );
@@ -1144,12 +2062,32 @@ export class AuthService {
     if (purpose === 'verify_account' && user.status !== 'pending_verification') {
       return genericResponse;
     }
-    if (purpose === 'reset_password' && user.status !== 'active') {
+    if (purpose === 'reset_password' && (user.status !== 'active' || Boolean(user.adminProfile) || user.role === 'admin')) {
       return genericResponse;
     }
 
+    const activeExisting = await this.authRepository.findActiveVerificationCode(user.id, purpose);
+    if (activeExisting?.createdAt) {
+      const elapsed = Date.now() - new Date(activeExisting.createdAt).getTime();
+      if (elapsed < OTP_COOLDOWN_MS) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000));
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            errorCode: 'RATE_LIMITED',
+            message: `Please wait ${retryAfterSeconds} second(s) before requesting another verification code.`,
+            retryAfterSeconds,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+
     const { code, codeHash } = this.generateOtp();
-    const channel: VerificationChannel = user.email ? 'email' : 'phone';
+    const channel: VerificationChannel = this.selectVerifiedChannel(
+      user,
+      dto.identifier.includes('@'),
+    );
 
     await this.authRepository.transaction(async (tx) => {
       await this.authRepository.invalidateActiveVerificationCodes(user.id, purpose, tx);
@@ -1165,60 +2103,64 @@ export class AuthService {
       );
     });
 
-    this.logDevOtp(`[DEV OTP] Resent ${purpose} OTP for ${dto.identifier} (${user.id}): ${code}`);
-
-    if (user.email) {
+    if (channel === 'email' && user.email) {
       const recipientName =
         user.patient?.givenName || user.practitioner?.givenName || 'Valued User';
       void this.mailService?.sendOtpEmail(user.email, recipientName, code, purpose);
+    } else if (user.phone) {
+      void this.notificationsService?.sendSmsOtp(user.phone, code, purpose);
     }
 
     return genericResponse;
   }
 
   // ============================================================================
-  // 5. FORGOT PASSWORD (Generate Reset OTP)
+  // 5. FORGOT PASSWORD (Verified Channel, Non-Admin, Atomic Rotation)
   // ============================================================================
   async forgotPassword(dto: ForgotPasswordDto): Promise<MessageResponseDto> {
-    const user = await this.resolveUserByIdentifier(dto.identifier);
-
-    // Prevent account enumeration: return success even if user does not exist
-    if (!user) {
-      return {
-        message:
-          'If an account exists with this email or phone, a password reset code has been sent.',
-      };
-    }
-
-    const isEmail = dto.identifier.includes('@');
-    const { code, codeHash } = this.generateOtp();
-    const channel: VerificationChannel = isEmail || user.email ? 'email' : 'phone';
-
-    await this.authRepository.createVerificationCode({
-      userId: user.id,
-      channel,
-      purpose: 'reset_password',
-      codeHash,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-    });
-
-    this.logDevOtp(`[DEV OTP] Password reset OTP for ${dto.identifier} (${user.id}): ${code}`);
-
-    const recipientEmail = user.email || (isEmail ? dto.identifier.trim().toLowerCase() : null);
-    if (recipientEmail) {
-      const recipientName =
-        user.patient?.givenName || user.practitioner?.givenName || 'User';
-      void this.mailService?.sendOtpEmail(recipientEmail, recipientName, code, 'reset_password');
-    }
-
-    return {
+    const genericAck: MessageResponseDto = {
       message:
         'If an account exists with this email or phone, a password reset code has been sent.',
     };
+
+    const user = await this.resolveUserByIdentifier(dto.identifier);
+
+    // S2-20: Reject unknown, inactive, and platform admin accounts with indistinguishable ack
+    if (!user || user.status !== 'active' || Boolean(user.adminProfile) || user.role === UserRole.admin) {
+      return genericAck;
+    }
+
+    const isEmail = dto.identifier.includes('@');
+    const channel = this.selectVerifiedChannel(user, isEmail);
+    const { code, codeHash } = this.generateOtp();
+
+    await this.authRepository.transaction(async (tx) => {
+      await this.authRepository.invalidateActiveVerificationCodes(user.id, 'reset_password', tx);
+      await this.authRepository.createVerificationCode(
+        {
+          userId: user.id,
+          channel,
+          purpose: 'reset_password',
+          codeHash,
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        },
+        tx,
+      );
+    });
+
+    if (channel === 'email' && user.email) {
+      const recipientName =
+        user.patient?.givenName || user.practitioner?.givenName || 'User';
+      void this.mailService?.sendOtpEmail(user.email, recipientName, code, 'reset_password');
+    } else if (user.phone) {
+      void this.notificationsService?.sendSmsOtp(user.phone, code, 'reset_password');
+    }
+
+    return genericAck;
   }
 
   // ============================================================================
-  // 6. RESET PASSWORD (Verify OTP & Set New Password)
+  // 6. RESET PASSWORD (Atomic OTP Verification & Session Revocation)
   // ============================================================================
   async resetPassword(dto: ResetPasswordDto): Promise<MessageResponseDto> {
     let targetUserId = dto.userId;
@@ -1230,7 +2172,18 @@ export class AuthService {
     }
 
     if (!targetUserId) {
-      throw new BadRequestException('Reset code is invalid or has expired');
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Reset code is invalid or has expired',
+      });
+    }
+
+    const userCheck = await this.authRepository.findUserById(targetUserId);
+    if (!userCheck || userCheck.status !== 'active' || Boolean(userCheck.adminProfile) || userCheck.role === UserRole.admin) {
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Reset code is invalid or has expired',
+      });
     }
 
     const activeCode = await this.authRepository.findActiveVerificationCode(
@@ -1239,25 +2192,55 @@ export class AuthService {
     );
 
     if (!activeCode) {
-      throw new BadRequestException('Reset code is invalid or has expired');
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Reset code is invalid or has expired',
+      });
     }
 
     if (activeCode.attempts >= 5) {
-      throw new BadRequestException(
-        'Reset code has exceeded maximum allowed attempts. Please request a new one.',
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          errorCode: 'RATE_LIMITED',
+          message: 'Reset code has exceeded maximum allowed attempts. Please request a new one.',
+          retryAfterSeconds: 60,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
     const inputHash = this.sha256(dto.code);
     if (inputHash !== activeCode.codeHash) {
       await this.authRepository.incrementVerificationCodeAttempts(activeCode.id);
-      throw new BadRequestException('Invalid reset code');
+      throw new BadRequestException({
+        errorCode: 'OTP_INVALID',
+        message: 'Invalid reset code',
+      });
     }
 
     const newPasswordHash = await bcrypt.hash(dto.newPassword, this.saltRounds);
 
     await this.authRepository.transaction(async (tx) => {
-      await this.authRepository.consumeVerificationCode(activeCode.id, tx);
+      if (tx.verificationCode?.updateMany) {
+        const claimed = await tx.verificationCode.updateMany({
+          where: {
+            id: activeCode.id,
+            consumedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          data: { consumedAt: new Date() },
+        });
+        if (claimed.count !== 1) {
+          throw new BadRequestException({
+            errorCode: 'OTP_INVALID',
+            message: 'Reset code is invalid or has expired',
+          });
+        }
+      } else {
+        await this.authRepository.consumeVerificationCode(activeCode.id, tx);
+      }
+
       await this.authRepository.updateUser(
         targetUserId!,
         {
@@ -1268,6 +2251,7 @@ export class AuthService {
         tx,
       );
       await this.authRepository.revokeAllUserTokens(targetUserId!, tx);
+      await this.authRepository.revokeAllUserApplicationSessions?.(targetUserId!, tx);
     });
 
     try {
@@ -1303,7 +2287,7 @@ export class AuthService {
   }
 
   // ============================================================================
-  // 7. TOKEN REFRESH (Rotation & Stolen Token Detection)
+  // 7. TOKEN REFRESH (Rotation & Stolen Token Detection + MFA Preservation)
   // ============================================================================
   async refreshTokens(
     dto: RefreshTokenDto,
@@ -1314,7 +2298,10 @@ export class AuthService {
     const existingToken = await this.authRepository.findRefreshTokenByHash(tokenHash);
 
     if (!existingToken) {
-      throw new UnauthorizedException('Invalid refresh token');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Invalid refresh token',
+      });
     }
 
     if (existingToken.revokedAt) {
@@ -1322,26 +2309,52 @@ export class AuthService {
         `[SECURITY] Replay attack detected for family ${existingToken.familyId}! Revoking entire token lineage.`,
       );
       await this.authRepository.revokeTokenFamily(existingToken.familyId);
-      throw new UnauthorizedException(
-        'Refresh token reuse detected. All sessions in this family have been terminated for security.',
-      );
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message:
+          'Refresh token reuse detected. All sessions in this family have been terminated for security.',
+      });
     }
 
     if (existingToken.expiresAt < new Date()) {
-      throw new UnauthorizedException('Refresh token has expired. Please log in again.');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Refresh token has expired. Please log in again.',
+      });
     }
 
     const user = await this.authRepository.findUserById(existingToken.userId);
     if (!user || user.status !== 'active') {
-      throw new UnauthorizedException('User account is no longer active');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'User account is no longer active',
+      });
     }
 
     if (user.lockedUntil && user.lockedUntil > new Date()) {
-      throw new UnauthorizedException('User account is temporarily locked');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'User account is temporarily locked',
+      });
     }
 
     if (this.getUserRoles(user).length === 0) {
-      throw new UnauthorizedException('Account does not have an approved active role');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Account does not have an approved active role',
+      });
+    }
+
+    // Preserve MFA verification state ONLY if session was MFA-verified AND enrollment remains active
+    const preserveMfa = Boolean(
+      (existingToken as any).mfaVerified && user.adminProfile && user.mfaEnabled,
+    );
+
+    if (user.adminProfile && !preserveMfa) {
+      throw new ForbiddenException({
+        errorCode: 'MFA_REQUIRED',
+        message: 'Multi-factor authentication verification is required for administrative sessions.',
+      });
     }
 
     const newRawRefreshToken = uuidv4();
@@ -1357,13 +2370,16 @@ export class AuthService {
         expiresAt: newExpiresAt,
         userAgent: userAgent || existingToken.userAgent || undefined,
         ipAddress: ipAddress || existingToken.ipAddress || undefined,
+        mfaVerified: preserveMfa,
       });
 
       if (!rotation.rotated) {
         await this.authRepository.revokeTokenFamily(existingToken.familyId);
-        throw new UnauthorizedException(
-          'Refresh token reuse detected. All sessions in this family have been terminated for security.',
-        );
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message:
+            'Refresh token reuse detected. All sessions in this family have been terminated for security.',
+        });
       }
     } else {
       const newRecord = await this.authRepository.createRefreshToken({
@@ -1373,11 +2389,17 @@ export class AuthService {
         expiresAt: newExpiresAt,
         userAgent: userAgent || existingToken.userAgent || undefined,
         ipAddress: ipAddress || existingToken.ipAddress || undefined,
+        mfaVerified: preserveMfa,
       });
       await this.authRepository.revokeRefreshToken(existingToken.id, newRecord.id);
     }
 
-    const accessToken = this.generateAccessToken(user, undefined, existingToken.familyId);
+    const accessToken = this.generateAccessToken(
+      user,
+      undefined,
+      existingToken.familyId,
+      preserveMfa,
+    );
 
     return {
       accessToken,
@@ -1388,24 +2410,41 @@ export class AuthService {
   // ============================================================================
   // 7B. ROLE SWITCHING (Dual-Role Approved Role Switching)
   // ============================================================================
-  async switchRole(userId: string, dto: SwitchRoleDto): Promise<SwitchRoleResponseDto> {
+  async switchRole(
+    userId: string,
+    dto: SwitchRoleDto,
+    currentFamilyId?: string,
+    currentMfaVerified = false,
+  ): Promise<SwitchRoleResponseDto> {
     const targetRole = dto.role || dto.targetRole;
     if (!targetRole) {
-      throw new BadRequestException('Target role is required');
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Target role is required',
+      });
     }
 
     const user = await this.authRepository.findUserById(userId);
     if (!user || user.status !== 'active') {
-      throw new UnauthorizedException('User account is not active');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'User account is not active',
+      });
     }
 
     if (targetRole === UserRole.practitioner) {
       if (!user.practitioner) {
-        throw new ForbiddenException('You do not have a practitioner profile on this account');
+        throw new ForbiddenException({
+          errorCode: 'FORBIDDEN',
+          message: 'You do not have a practitioner profile on this account',
+        });
       }
       if (user.practitioner.verificationStatus !== 'approved') {
         throw new ForbiddenException({
-          errorCode: 'PRACTITIONER_NOT_APPROVED',
+          errorCode:
+            user.practitioner.verificationStatus === 'rejected'
+              ? 'PRACTITIONER_REJECTED'
+              : 'PRACTITIONER_NOT_APPROVED',
           message:
             user.practitioner.verificationStatus === 'rejected'
               ? 'Your practitioner application was rejected by an administrator.'
@@ -1416,12 +2455,18 @@ export class AuthService {
 
     const approvedRoles = this.getUserRoles(user);
     if (!approvedRoles.includes(targetRole)) {
-      throw new ForbiddenException(
-        `Role '${targetRole}' is not approved or active on this account`,
-      );
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: `Role '${targetRole}' is not approved or active on this account`,
+      });
     }
 
-    const accessToken = this.generateAccessToken(user, targetRole);
+    const accessToken = this.generateAccessToken(
+      user,
+      targetRole,
+      currentFamilyId,
+      currentMfaVerified,
+    );
 
     void this.auditService?.log({
       actorUserId: user.id,
@@ -1440,23 +2485,84 @@ export class AuthService {
   }
 
   // ============================================================================
-  // 8. LOGOUT (Revokes the whole session family)
+  // 8. LOGOUT (Revokes session family or application session, even after access expiry)
   // ============================================================================
-  async logout(refreshToken: string): Promise<MessageResponseDto> {
-    const tokenHash = this.sha256(refreshToken);
-    const existingToken = await this.authRepository.findRefreshTokenByHash(tokenHash);
+  async logout(
+    input: string | LogoutDto,
+    bearerToken?: string,
+  ): Promise<MessageResponseDto> {
+    const refreshToken = typeof input === 'string' ? input : input?.refreshToken;
+    const applicationToken = typeof input === 'string' ? undefined : input?.applicationToken;
 
-    if (existingToken) {
-      if (existingToken.familyId && typeof this.authRepository.revokeTokenFamily === 'function') {
-        await this.authRepository.revokeTokenFamily(existingToken.familyId);
-      } else if (!existingToken.revokedAt) {
-        await this.authRepository.revokeRefreshToken(existingToken.id);
+    let revokedSomething = false;
+
+    if (refreshToken) {
+      const tokenHash = this.sha256(refreshToken);
+      const existingToken = await this.authRepository.findRefreshTokenByHash(tokenHash);
+
+      if (existingToken) {
+        if (existingToken.familyId && typeof this.authRepository.revokeTokenFamily === 'function') {
+          await this.authRepository.revokeTokenFamily(existingToken.familyId);
+        } else if (!existingToken.revokedAt) {
+          await this.authRepository.revokeRefreshToken(existingToken.id);
+        }
+        revokedSomething = true;
+        void this.auditService?.log({
+          actorUserId: existingToken.userId,
+          actionCode: 'AUTH_LOGOUT',
+          resourceType: 'RefreshToken',
+          resourceId: existingToken.id,
+        });
       }
-      void this.auditService?.log({
-        actorUserId: existingToken.userId,
-        actionCode: 'AUTH_LOGOUT',
-        resourceType: 'RefreshToken',
-        resourceId: existingToken.id,
+    }
+
+    const tokenToInspect = applicationToken || bearerToken;
+    if (tokenToInspect) {
+      const secret =
+        this.configService.get<string>('app.jwt.accessSecret') ||
+        process.env.JWT_ACCESS_SECRET;
+      if (secret) {
+        try {
+          const decoded = this.jwtService.verify(tokenToInspect, {
+            secret,
+            ignoreExpiration: true,
+          }) as any;
+
+          if (decoded?.type === 'practitioner_application' && decoded?.jti) {
+            await this.authRepository.revokeApplicationSession?.(decoded.jti);
+            revokedSomething = true;
+            void this.auditService?.log({
+              actorUserId: decoded.sub,
+              actionCode: 'AUTH_LOGOUT',
+              resourceType: 'ApplicationSession',
+              resourceId: decoded.jti,
+            });
+          } else if (decoded?.fid && !revokedSomething) {
+            await this.authRepository.revokeTokenFamily(decoded.fid);
+            revokedSomething = true;
+            void this.auditService?.log({
+              actorUserId: decoded.sub,
+              actionCode: 'AUTH_LOGOUT',
+              resourceType: 'RefreshToken',
+              resourceId: decoded.fid,
+            });
+          }
+        } catch {
+          // If bearer token was malformed/tampered and no refreshToken was given, reject cleanly
+          if (!refreshToken) {
+            throw new UnauthorizedException({
+              errorCode: 'UNAUTHORIZED',
+              message: 'Invalid session credential for logout',
+            });
+          }
+        }
+      }
+    }
+
+    if (!refreshToken && !tokenToInspect) {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'A session credential is required for logout',
       });
     }
 
@@ -1471,7 +2577,10 @@ export class AuthService {
   async getProfile(userId: string): Promise<UserProfileSummaryDto> {
     const user = await this.authRepository.findUserById(userId);
     if (!user) {
-      throw new NotFoundException('User profile not found');
+      throw new NotFoundException({
+        errorCode: 'NOT_FOUND',
+        message: 'User profile not found',
+      });
     }
     return this.formatUserProfileSummary(user);
   }
@@ -1540,19 +2649,35 @@ export class AuthService {
     return parts.length > 0 ? parts.join(' ').trim() : null;
   }
 
+  private selectVerifiedChannel(user: UserWithProfiles, prefersEmail: boolean): VerificationChannel {
+    if (user.emailVerifiedAt && (prefersEmail || !user.phoneVerifiedAt)) {
+      return VerificationChannel.email;
+    }
+    if (user.phoneVerifiedAt) {
+      return VerificationChannel.phone;
+    }
+    // Legacy active user without verified_at timestamps
+    if (prefersEmail && user.email) {
+      return VerificationChannel.email;
+    }
+    return user.phone ? VerificationChannel.phone : VerificationChannel.email;
+  }
+
   private validateNationalIdentifier(nationalityCode: string, nationalId?: string | null): void {
     if (!nationalId) return;
     const trimmed = nationalId.trim();
     if (nationalityCode === 'PK') {
       if (!CNIC_REGEX.test(trimmed)) {
-        throw new BadRequestException(
-          'Invalid Pakistani CNIC format. Expected format: 12345-1234567-1',
-        );
+        throw new BadRequestException({
+          errorCode: 'BAD_REQUEST',
+          message: 'Invalid Pakistani CNIC format. Expected format: 12345-1234567-1',
+        });
       }
     } else if (!FOREIGN_ID_REGEX.test(trimmed)) {
-      throw new BadRequestException(
-        'Invalid national identifier format for selected nationality.',
-      );
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Invalid national identifier format for selected nationality.',
+      });
     }
   }
 
@@ -1646,30 +2771,54 @@ export class AuthService {
     return { givenName, familyName, fullName };
   }
 
+  private normalizeAndValidatePhone(phone: string, nationalityCode = 'PK'): string {
+    const normalized = this.normalizePhone(phone, nationalityCode);
+    if (!normalized) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'A valid phone number is required.',
+      });
+    }
+    if (nationalityCode.toUpperCase() === 'PK') {
+      if (!/^\+923\d{9}$/.test(normalized)) {
+        throw new BadRequestException({
+          errorCode: 'BAD_REQUEST',
+          message: 'Invalid Pakistani mobile number. Expected 03XXXXXXXXX, 923XXXXXXXXX, or +923XXXXXXXXX.',
+        });
+      }
+    } else if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Invalid international E.164 phone number.',
+      });
+    }
+    return normalized;
+  }
+
   private normalizePhone(phone?: string | null, nationalityCode = 'PK'): string | null {
     if (!phone) return null;
-    const trimmed = phone.trim();
-    if (!trimmed) return null;
+    const stripped = phone.trim().replace(/[\s()-]/g, '');
+    if (!stripped) return null;
 
-    if (trimmed.startsWith('+')) {
-      const clean = '+' + trimmed.slice(1).replace(/\D/g, '');
-      return clean.length >= 8 ? clean : trimmed;
+    if (stripped.startsWith('+')) {
+      const clean = '+' + stripped.slice(1).replace(/\D/g, '');
+      return clean.length >= 8 ? clean : stripped;
     }
 
-    if (trimmed.startsWith('00')) {
-      const clean = '+' + trimmed.slice(2).replace(/\D/g, '');
-      return clean.length >= 8 ? clean : trimmed;
+    if (stripped.startsWith('00')) {
+      const clean = '+' + stripped.slice(2).replace(/\D/g, '');
+      return clean.length >= 8 ? clean : stripped;
     }
 
-    const digits = trimmed.replace(/\D/g, '');
+    const digits = stripped.replace(/\D/g, '');
     if (nationalityCode.toUpperCase() === 'PK') {
       if (digits.startsWith('0') && digits.length === 11) {
         return '+92' + digits.slice(1);
       }
-      if (digits.startsWith('92') && (digits.length === 12 || digits.length === 11)) {
+      if (digits.startsWith('92') && digits.length === 12) {
         return '+' + digits;
       }
-      if (digits.length === 10) {
+      if (digits.length === 10 && digits.startsWith('3')) {
         return '+92' + digits;
       }
     }
@@ -1724,6 +2873,39 @@ export class AuthService {
     return decryptCnic(identifier.value, key);
   }
 
+  private async issueApplicationToken(
+    userId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<string> {
+    const expiresAt = new Date(Date.now() + APPLICATION_SESSION_TTL_MS);
+    const session =
+      typeof this.authRepository.createApplicationSession === 'function'
+        ? await this.authRepository.createApplicationSession(userId, expiresAt, tx)
+        : { id: uuidv4() };
+
+    const secret =
+      this.configService.get<string>('app.jwt.accessSecret') ||
+      process.env.JWT_ACCESS_SECRET;
+
+    if (!secret) {
+      throw new Error('JWT_ACCESS_SECRET is not configured');
+    }
+
+    return this.jwtService.sign(
+      {
+        sub: userId,
+        type: 'practitioner_application',
+        scope: 'practitioner_application',
+        jti: session.id,
+      },
+      {
+        secret,
+        audience: 'practitioner_application',
+        expiresIn: '10m',
+      },
+    );
+  }
+
   private generateAccessToken(
     user:
       | UserWithProfiles
@@ -1737,6 +2919,7 @@ export class AuthService {
         },
     activeRole?: string,
     familyId?: string,
+    mfaVerified = false,
   ): string {
     const roles = this.getUserRoles(user as any);
     const resolvedRole = activeRole || roles[0] || 'unverified';
@@ -1750,6 +2933,9 @@ export class AuthService {
     };
     if (familyId) {
       payload.fid = familyId;
+    }
+    if (mfaVerified) {
+      payload.mfaVerified = true;
     }
 
     const secret =
@@ -1775,9 +2961,16 @@ export class AuthService {
     user: UserWithProfiles,
     ipAddress?: string,
     userAgent?: string,
+    options?: { activeRole?: string; mfaVerified?: boolean },
   ): Promise<{ accessToken: string; refreshToken: string }> {
     const familyId = uuidv4();
-    const accessToken = this.generateAccessToken(user, undefined, familyId);
+    const mfaVerified = Boolean(options?.mfaVerified);
+    const accessToken = this.generateAccessToken(
+      user,
+      options?.activeRole,
+      familyId,
+      mfaVerified,
+    );
 
     const rawRefreshToken = uuidv4();
     const tokenHash = this.sha256(rawRefreshToken);
@@ -1790,6 +2983,7 @@ export class AuthService {
       expiresAt,
       userAgent,
       ipAddress,
+      mfaVerified,
     });
 
     return { accessToken, refreshToken: rawRefreshToken };
@@ -1799,14 +2993,6 @@ export class AuthService {
     const code = crypto.randomInt(100000, 1000000).toString();
     const codeHash = this.sha256(code);
     return { code, codeHash };
-  }
-
-  private logDevOtp(message: string): void {
-    const nodeEnv =
-      this.configService.get<string>('app.nodeEnv') || process.env.NODE_ENV || 'development';
-    if (nodeEnv !== 'production') {
-      this.logger.log(message);
-    }
   }
 
   private sha256(input: string): string {

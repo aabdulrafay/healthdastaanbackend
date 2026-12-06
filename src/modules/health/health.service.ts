@@ -67,8 +67,32 @@ export class HealthService {
   async checkReadiness(): Promise<ReadinessResponseDto> {
     const version = this.configService.get<string>('app.appVersion', '1.0.0');
     const time = new Date().toISOString();
+    const isProduction =
+      this.configService.get<string>('app.nodeEnv') === 'production' ||
+      process.env.NODE_ENV === 'production';
 
-    const [dbResult, hapiResult] = await Promise.all([
+    const rlsCheckPromise =
+      typeof (this.prisma as any).checkRlsRoleCompliance === 'function'
+        ? this.prisma.checkRlsRoleCompliance().catch((err) => {
+            this.logger.warn('Readiness check RLS role probe failed', err);
+            return {
+              enforced: false,
+              role: null,
+              isSuperuser: false,
+              bypassRls: false,
+              appUrlConfigured: Boolean(process.env.DATABASE_URL_APP?.trim()),
+              reason: 'RLS role check failed',
+            };
+          })
+        : Promise.resolve({
+            enforced: false,
+            role: null,
+            isSuperuser: false,
+            bypassRls: false,
+            appUrlConfigured: Boolean(process.env.DATABASE_URL_APP?.trim()),
+          });
+
+    const [dbResult, hapiResult, rlsResult] = await Promise.all([
       this.prisma.isHealthy().catch((err) => {
         this.logger.warn('Readiness check DB probe failed', err);
         return false;
@@ -77,11 +101,13 @@ export class HealthService {
         this.logger.warn('Readiness check HAPI probe failed', err);
         return { status: 'down' as const, latencyMs: 0 };
       }),
+      rlsCheckPromise,
     ]);
 
     const db: 'ok' | 'down' = dbResult ? 'ok' : 'down';
     const hapi: 'ok' | 'down' = hapiResult.status === 'up' ? 'ok' : 'down';
-    const ready = db === 'ok' && hapi === 'ok';
+    const rlsReady = isProduction ? rlsResult.enforced : true;
+    const ready = db === 'ok' && hapi === 'ok' && rlsReady;
 
     const payload: ReadinessResponseDto = {
       status: ready ? 'ready' : 'not_ready',
@@ -89,6 +115,7 @@ export class HealthService {
       time,
       db,
       hapi,
+      rls: rlsResult,
     };
 
     if (!ready) {

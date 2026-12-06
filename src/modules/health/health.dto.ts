@@ -17,6 +17,26 @@ export class HealthResponseDto {
   ai: 'ok' | 'down' | 'unconfigured';
 }
 
+export class RlsHealthDto {
+  @ApiProperty({ example: true })
+  enforced: boolean;
+
+  @ApiProperty({ example: 'healthdastaan_app', nullable: true })
+  role: string | null;
+
+  @ApiProperty({ example: false })
+  isSuperuser: boolean;
+
+  @ApiProperty({ example: false })
+  bypassRls: boolean;
+
+  @ApiProperty({ example: true })
+  appUrlConfigured: boolean;
+
+  @ApiProperty({ required: false })
+  reason?: string;
+}
+
 export class ReadinessResponseDto {
   @ApiProperty({ example: 'ready', enum: ['ready', 'not_ready'] })
   status: 'ready' | 'not_ready';
@@ -32,4 +52,7 @@ export class ReadinessResponseDto {
 
   @ApiProperty({ example: 'ok', enum: ['ok', 'down'] })
   hapi: 'ok' | 'down';
+
+  @ApiProperty({ type: RlsHealthDto })
+  rls: RlsHealthDto;
 }
