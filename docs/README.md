@@ -105,7 +105,7 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-05 |
+| [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-06 |
 | [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, `UC-01..UC-12`, deferred modules) — moved unchanged | Current | 2026-12-05 |
 | [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions + Open and closed defects ledger, including closed backend auth flow mismatches | Current | 2026-12-06 |
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, clinical enums, files) from source code | Current | 2026-12-06 |
@@ -119,7 +119,7 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (9 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-05 |
+| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (9 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-06 |
 | [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-05 |
 | [06-operations/RUNBOOK.md](06-operations/RUNBOOK.md) | `create_app_role.sql` `NOBYPASSRLS` setup, Prisma migrate/seed, Super Admin MFA enrollment, production RLS startup gate | Current | 2026-12-06 |
 

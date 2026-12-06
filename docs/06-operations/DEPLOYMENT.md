@@ -1,6 +1,6 @@
 # Deployment & CI/CD Pipelines
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
 
 > **Release Status Notice:** Environments currently operate on **synthetic data only**. Pre-release gates (`G3` Admin MFA / acceptance gate and `G5` release gate) are **not yet passed** — do not deploy for real patient data.
 
@@ -31,10 +31,10 @@ flowchart TD
 
 | Workflow File | Trigger | Verified Steps |
 |---|---|---|
-| [`backend-ci.yml`](../../.github/workflows/backend-ci.yml) | Push & PR (all branches), manual | PostgreSQL 16 (`pgvector`) service → `npm ci` → `prisma generate` → `npm run lint` → `npm test` → `prisma migrate deploy` → `prisma db seed` → `npm run build` → `npm run openapi:export` + `git diff --exit-code docs/03-api/openapi.json` → `npm run test:e2e` |
+| [`backend-ci.yml`](../../.github/workflows/backend-ci.yml) | Push & PR (all branches), manual | PostgreSQL 16 (`pgvector`) service → `npm ci` → `prisma generate` → `npm run lint` → `npm test` → `prisma migrate deploy` → `prisma db seed` → provision & assert `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) via `prisma/sql/create_app_role.sql` → `npm run build` → `npm run openapi:export` + `git diff --exit-code docs/03-api/openapi.json` → `RUN_DB_TESTS=true npm run test:e2e` (`254` tests incl. `14` RLS tests) |
 | [`ai-service-ci.yml`](../../.github/workflows/ai-service-ci.yml) | Push & PR | Python 3.12 → `pip install -r requirements.txt` → `ruff check` → `pytest` |
 | [`docker-build.yml`](../../.github/workflows/docker-build.yml) | Push & PR | Verifies multi-stage `Dockerfile` and `ai-service/Dockerfile` builds |
-| [`deploy.yml`](../../.github/workflows/deploy.yml) | Push to `main`, `v*` tags, manual | Runs `verify-build` (lint, unit tests, migrate, seed, build, E2E) → builds & pushes image to `ghcr.io/<repo>/backend` → optional `DEPLOY_WEBHOOK_URL` trigger |
+| [`deploy.yml`](../../.github/workflows/deploy.yml) | Push to `main`, `v*` tags, manual | Runs `verify-build` (lint, unit tests, migrate, seed, provision `healthdastaan_app` `NOBYPASSRLS`, build, `RUN_DB_TESTS=true` E2E) → builds & pushes image to `ghcr.io/<repo>/backend` → optional `DEPLOY_WEBHOOK_URL` trigger |
 | [`codeql.yml`](../../.github/workflows/codeql.yml) | Push, PR, schedule | GitHub CodeQL SAST for TypeScript/JS & Python |
 | [`secret-scan.yml`](../../.github/workflows/secret-scan.yml) | Push & PR | Gitleaks secret detection across git history (`.gitleaks.toml`) |
 | [`dependency-audit.yml`](../../.github/workflows/dependency-audit.yml) | Push, PR, schedule | `npm audit` and `pip-audit` CVE checks |
@@ -86,4 +86,4 @@ The `Documentation` workflow runs `Markdown internal links` (`markdown-links`) o
 
 ## CI isolation
 
-Backend CI and the deployment verification job use a loopback HAPI FHIR address and a disposable PostgreSQL service. This configuration applies to verification. The deployment webhook and real-patient release gates are governed by the release policy above.
+Backend CI and the deployment verification job use a loopback HAPI FHIR address, a disposable PostgreSQL service, an explicit `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) application role provisioned after migrations and seeding, and `RUN_DB_TESTS=true` so all 14 RLS integration tests execute on every CI run. This configuration applies to verification. The deployment webhook and real-patient release gates are governed by the release policy above.
