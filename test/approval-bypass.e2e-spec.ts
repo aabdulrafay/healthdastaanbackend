@@ -14,6 +14,7 @@ import {
   UserRole,
   UserStatus,
 } from '@prisma/client';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(90000);
 
@@ -103,11 +104,8 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     targetPatientUserId = targetPatientUser.id;
     targetPatientId = targetPatientUser.patient!.id;
 
-    const adminLogin = await request(app.getHttpServer())
-      .post('/v1/auth/login')
-      .send({ identifier: adminEmail, password })
-      .expect(200);
-    adminToken = adminLogin.body.accessToken;
+    const adminLogin = await loginAdminWithMfa(app, adminEmail, password, { prisma });
+    adminToken = adminLogin.accessToken;
 
     const targetLogin = await request(app.getHttpServer())
       .post('/v1/auth/login')
@@ -145,6 +143,9 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       });
       await prisma.organization.deleteMany({
         where: { contactEmail: { in: [doctorEmail, orgEmail, dualEmail] } },
+      });
+      await prisma.practitionerCredential.deleteMany({
+        where: { practitioner: { userId: { in: userIds } } },
       });
       await prisma.practitioner.deleteMany({
         where: { userId: { in: userIds } },
@@ -247,12 +248,37 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .expect(400);
   });
 
-  it('2. Approves practitioner via Admin API -> unlocks login, refresh, consent, and PHR access -> then revokes on rejection', async () => {
+  it('2. Approves practitioner via Admin API -> unlocks login, refresh, consent, and PHR access -> then revokes via POST /revoke', async () => {
     const listRes = await request(app.getHttpServer())
       .get('/v1/admin/practitioners?verificationStatus=pending')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     expect(listRes.body.items.some((p: any) => p.id === doctorPractitionerId)).toBe(true);
+
+    // Approving without credential evidence fails (S2-05)
+    await request(app.getHttpServer())
+      .post(`/v1/admin/practitioners/${doctorPractitionerId}/approve`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'PMDC registry verified' })
+      .expect(400);
+
+    // Upload credential via limited applicationToken
+    const loginForApp = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({ identifier: doctorEmail, password })
+      .expect(403);
+    const applicationToken = loginForApp.body.applicationToken;
+    expect(applicationToken).toBeDefined();
+
+    await request(app.getHttpServer())
+      .post('/v1/practitioners/me/credentials')
+      .set('Authorization', `Bearer ${applicationToken}`)
+      .field('docType', 'pmdc_license')
+      .attach('file', Buffer.from('%PDF-1.4\n%MockPMDC\n'), {
+        filename: 'pmdc.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(201);
 
     // Admin approves practitioner via POST /v1/admin/practitioners/:id/approve
     const approveRes = await request(app.getHttpServer())
@@ -299,11 +325,18 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .set('Authorization', `Bearer ${docAccessToken}`)
       .expect(200);
 
-    // Admin rejects / revokes practitioner -> immediate revocation of JWT, refresh token, and login
+    // S2-04: Old PATCH /verification route is removed (404)
     await request(app.getHttpServer())
       .patch(`/v1/admin/practitioners/${doctorPractitionerId}/verification`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ status: 'rejected', reason: 'License suspended' })
+      .expect(404);
+
+    // S2-04: Admin revokes practitioner via explicit audited POST /revoke -> immediate revocation
+    await request(app.getHttpServer())
+      .post(`/v1/admin/practitioners/${doctorPractitionerId}/revoke`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'License suspended' })
       .expect(200);
 
     await request(app.getHttpServer())
@@ -332,6 +365,9 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .post('/v1/auth/register/patient')
       .send({
         email: dualEmail,
+        phone: `+92304${runId.slice(-6)}1`,
+        dob: '1993-08-20',
+        gender: 'female',
         password,
         fullName: 'Dual Role Patient',
         nationality_code: 'PK',
@@ -430,24 +466,26 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         nationality_code: 'PK',
       })
       .expect(201);
-    orgId = regOrg.body.organization.id;
-    orgAdminUserId = regOrg.body.admin.id;
+    orgAdminUserId = regOrg.body.challengeId;
 
-    // Verify OTP for org admin
+    // S2-06: Organization and user do not exist before OTP verification
+    expect(await prisma.user.findUnique({ where: { id: orgAdminUserId } })).toBeNull();
+    expect(await prisma.organization.findFirst({ where: { contactEmail: orgEmail } })).toBeNull();
+
+    // Verify OTP for org admin via pending_registrations
     const otp = '334455';
-    await prisma.verificationCode.create({
-      data: {
-        userId: orgAdminUserId,
-        channel: 'email',
-        purpose: 'verify_account',
-        codeHash: crypto.createHash('sha256').update(otp).digest('hex'),
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-      },
+    await prisma.pendingRegistration.update({
+      where: { id: orgAdminUserId },
+      data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
     });
     await request(app.getHttpServer())
       .post('/v1/auth/verify-otp')
       .send({ userId: orgAdminUserId, code: otp, purpose: 'verify_account' })
       .expect(200);
+
+    const createdOrg = await prisma.organization.findFirst({ where: { contactEmail: orgEmail } });
+    expect(createdOrg).toBeDefined();
+    orgId = createdOrg!.id;
 
     // Pending org login blocked even after OTP
     await request(app.getHttpServer())

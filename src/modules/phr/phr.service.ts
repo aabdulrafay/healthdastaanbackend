@@ -23,6 +23,8 @@ import {
   ConsentGranteeType,
   ConsentPurpose,
   IdentifierType,
+  OrganizationStatus,
+  VerifiedStatus,
 } from '@prisma/client';
 import {
   encryptCnic,
@@ -298,14 +300,38 @@ export class PhrService {
       dto.system === 'https://healthdastaan.com/fhir/sid/pk-cnic';
 
     let canonicalSystem = dto.system.trim();
+    let resolvedOrganizationId = SYSTEM_ORGANIZATION_ID;
+    let verifiedStatus: VerifiedStatus | undefined;
+
     if (isCnic) {
       canonicalSystem = 'https://healthdastaan.com/fhir/sid/pk-cnic';
     } else if (idTypeStr === 'passport') {
       canonicalSystem = 'https://healthdastaan.com/fhir/sid/passport';
     } else if (idTypeStr === 'phone') {
       canonicalSystem = 'https://healthdastaan.com/fhir/sid/phone';
-    } else if (idTypeStr === 'hospital_mrn' && dto.organizationId) {
-      canonicalSystem = `https://healthdastaan.com/fhir/sid/org/${dto.organizationId}/mrn`;
+    } else if (idTypeStr === 'hospital_mrn') {
+      if (!dto.organizationId) {
+        throw new BadRequestException({
+          errorCode: 'BAD_REQUEST',
+          message: 'organizationId is required when adding a hospital MRN identifier',
+        });
+      }
+      const org = await this.phrRepository.findOrganizationById(dto.organizationId);
+      if (!org) {
+        throw new NotFoundException({
+          errorCode: 'NOT_FOUND',
+          message: `Hospital/organization '${dto.organizationId}' not found`,
+        });
+      }
+      if (org.status !== OrganizationStatus.verified) {
+        throw new BadRequestException({
+          errorCode: 'BAD_REQUEST',
+          message: 'Hospital/organization must be verified and active to add an MRN identifier',
+        });
+      }
+      resolvedOrganizationId = org.id;
+      verifiedStatus = VerifiedStatus.unverified;
+      canonicalSystem = `https://healthdastaan.com/fhir/sid/org/${org.id}/mrn`;
     }
 
     if (isCnic) {
@@ -370,7 +396,8 @@ export class PhrService {
         system: canonicalSystem,
         value: finalValue,
         lookupHash,
-        organizationId: dto.organizationId || null,
+        organizationId: resolvedOrganizationId,
+        ...(verifiedStatus !== undefined ? { verifiedStatus, verifiedAt: null } : {}),
       },
       ctx,
     );
@@ -468,10 +495,13 @@ export class PhrService {
       }
     }
 
+    const isPatientWrite = (user.activeRole || user.role) === 'patient';
     return this.phrRepository.createEncounter(
       {
         patientId,
-        organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
+        organizationId: isPatientWrite
+          ? SYSTEM_ORGANIZATION_ID
+          : dto.organizationId || user.organizationIds?.[0] || SYSTEM_ORGANIZATION_ID,
         status: dto.status,
         encounterClass: dto.encounterClass || 'ambulatory',
         reason: dto.reason?.trim() || null,
@@ -592,15 +622,17 @@ export class PhrService {
     const obs = await this.phrRepository.createObservation(
       {
         patientId,
-        organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
+        organizationId: SYSTEM_ORGANIZATION_ID,
         encounterId: dto.encounterId || null,
         category: dto.category.trim(),
+        codeSystem: dto.codeSystem?.trim() || 'http://loinc.org',
         code: dto.code.trim(),
         codeDisplay: dto.codeDisplay?.trim() || null,
         status: dto.status || 'final',
         valueNumeric: dto.valueNumeric !== undefined ? dto.valueNumeric : null,
         valueString: dto.valueString?.trim() || null,
         unit: dto.unit?.trim() || null,
+        unitCode: dto.unitCode?.trim() || null,
         components: dto.components || null,
         referenceLow: dto.referenceLow !== undefined ? dto.referenceLow : null,
         referenceHigh: dto.referenceHigh !== undefined ? dto.referenceHigh : null,
@@ -651,6 +683,7 @@ export class PhrService {
     if (dto.valueNumeric !== undefined) updateData.valueNumeric = dto.valueNumeric;
     if (dto.valueString !== undefined) updateData.valueString = dto.valueString.trim();
     if (dto.unit !== undefined) updateData.unit = dto.unit.trim();
+    if (dto.unitCode !== undefined) updateData.unitCode = dto.unitCode.trim();
     if (dto.components !== undefined) updateData.components = dto.components;
     if (dto.referenceLow !== undefined) updateData.referenceLow = dto.referenceLow;
     if (dto.referenceHigh !== undefined) updateData.referenceHigh = dto.referenceHigh;
@@ -677,7 +710,7 @@ export class PhrService {
     const cond = await this.phrRepository.createCondition(
       {
         patientId,
-        organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
+        organizationId: SYSTEM_ORGANIZATION_ID,
         encounterId: dto.encounterId || null,
         code: dto.code.trim(),
         codeDisplay: dto.codeDisplay?.trim() || null,
@@ -754,10 +787,13 @@ export class PhrService {
   async createMedicationRequest(user: AuthenticatedUser, dto: CreateMedicationRequestDto) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
 
+    const isPatientWrite = (user.activeRole || user.role) === 'patient';
     const med = await this.phrRepository.createMedicationRequest(
       {
         patientId,
-        organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
+        organizationId: isPatientWrite
+          ? SYSTEM_ORGANIZATION_ID
+          : dto.organizationId || user.organizationIds?.[0] || SYSTEM_ORGANIZATION_ID,
         encounterId: dto.encounterId || null,
         code: dto.code.trim(),
         codeDisplay: dto.codeDisplay.trim(),
@@ -836,7 +872,7 @@ export class PhrService {
     const medStatement = await this.phrRepository.createMedicationStatement(
       {
         patientId,
-        organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
+        organizationId: SYSTEM_ORGANIZATION_ID,
         code: dto.code.trim(),
         codeDisplay: dto.codeDisplay.trim(),
         dosageText: dto.dosageText?.trim() || null,
@@ -915,12 +951,16 @@ export class PhrService {
     const allergy = await this.phrRepository.createAllergy(
       {
         patientId,
-        organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
+        organizationId: SYSTEM_ORGANIZATION_ID,
         substanceCode: dto.substanceCode.trim(),
         substanceDisplay: dto.substanceDisplay.trim(),
+        category: dto.category || null,
+        type: dto.type || null,
+        criticality: dto.criticality || null,
         reaction: dto.reaction?.trim() || null,
         severity: dto.severity || null,
         clinicalStatus: dto.clinicalStatus || 'active',
+        verificationStatus: dto.verificationStatus || 'unconfirmed',
         recordedDate: dto.recordedDate ? new Date(dto.recordedDate) : new Date(),
       },
       ctx,
@@ -966,6 +1006,10 @@ export class PhrService {
 
     const updateData: any = {};
     if (dto.clinicalStatus !== undefined) updateData.clinicalStatus = dto.clinicalStatus;
+    if (dto.category !== undefined) updateData.category = dto.category;
+    if (dto.type !== undefined) updateData.type = dto.type;
+    if (dto.criticality !== undefined) updateData.criticality = dto.criticality;
+    if (dto.verificationStatus !== undefined) updateData.verificationStatus = dto.verificationStatus;
     if (dto.severity !== undefined) updateData.severity = dto.severity;
     if (dto.reaction !== undefined) updateData.reaction = dto.reaction.trim();
 
@@ -1031,7 +1075,7 @@ export class PhrService {
     const doc = await this.phrRepository.createDocumentReference(
       {
         patientId,
-        organizationId: dto.organizationId || SYSTEM_ORGANIZATION_ID,
+        organizationId: SYSTEM_ORGANIZATION_ID,
         encounterId: dto.encounterId || null,
         docType: dto.docType,
         status: 'current',

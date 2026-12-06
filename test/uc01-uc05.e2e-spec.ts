@@ -6,6 +6,7 @@ import * as crypto from 'crypto';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { AdminRole, ApprovalStatus, UserRole, UserStatus } from '@prisma/client';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(120000);
 
@@ -98,11 +99,8 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
     adminUserId = admin.id;
     createdUserIds.push(admin.id);
 
-    const adminLogin = await request(app.getHttpServer())
-      .post('/v1/auth/login')
-      .send({ identifier: emails.admin, password })
-      .expect(200);
-    adminToken = adminLogin.body.accessToken;
+    const adminLogin = await loginAdminWithMfa(app, emails.admin, password, { prisma });
+    adminToken = adminLogin.accessToken;
 
     // Seed Verified Org + org_staff for Consent & PHR Role Guard tests
     const org = await prisma.organization.create({
@@ -311,11 +309,17 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         data: { codeHash: crypto.createHash('sha256').update(oldOtp).digest('hex') },
       });
 
-      // Anti-enumeration on resend-otp: unknown vs existing yield identical 200 response (#1 and #2 of limit=3)
+      // Anti-enumeration on resend-otp: unknown vs existing yield identical 200 response
       const resendUnknown = await request(app.getHttpServer())
         .post('/v1/auth/resend-otp')
         .send({ identifier: `nonexistent_${runId}@test.com`, purpose: 'verify_account' })
         .expect(200);
+
+      // Advance past 60s challenge cooldown for the happy-path resend (#2)
+      await prisma.pendingRegistration.update({
+        where: { id: patient1UserId },
+        data: { lastSentAt: new Date(Date.now() - 65 * 1000) },
+      });
 
       const resendKnown = await request(app.getHttpServer())
         .post('/v1/auth/resend-otp')
@@ -329,15 +333,13 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .send({ userId: patient1UserId, code: oldOtp, purpose: 'verify_account' })
         .expect(400);
 
-      // Call #3 passes (200), Call #4 triggers rate limit 429 on resend-otp
-      await request(app.getHttpServer())
-        .post('/v1/auth/resend-otp')
-        .send({ identifier: emails.patient1, purpose: 'verify_account' })
-        .expect(200);
-      await request(app.getHttpServer())
+      // Immediate resend hits 60s cooldown -> 429 RATE_LIMITED with retryAfterSeconds (S2-14)
+      const cooldownRes = await request(app.getHttpServer())
         .post('/v1/auth/resend-otp')
         .send({ identifier: emails.patient1, purpose: 'verify_account' })
         .expect(429);
+      expect(cooldownRes.body.errorCode).toBe('RATE_LIMITED');
+      expect(cooldownRes.body.retryAfterSeconds).toBeGreaterThan(0);
 
       // Verify with fresh OTP
       const newOtp = '222222';
@@ -373,6 +375,9 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .post('/v1/auth/register/patient')
         .send({
           email: emails.patient2DupCnic,
+          phone: `+92307${runId.slice(-7).padStart(7, '7')}`,
+          dob: '1995-02-14',
+          gender: 'female',
           cnic: patient1Cnic,
           fullName: 'Duplicate Attempt',
           nationality_code: 'PK',
@@ -420,6 +425,9 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       const [c1, c2] = await Promise.all([
         request(app.getHttpServer()).post('/v1/auth/register/patient').send({
           email: emails.parallelPatient1,
+          phone: `+92305${runId.slice(-7).padStart(7, '5')}`,
+          dob: '1993-04-04',
+          gender: 'male',
           cnic: parallelCnic,
           fullName: 'Parallel One',
           nationality_code: 'PK',
@@ -427,6 +435,9 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         }),
         request(app.getHttpServer()).post('/v1/auth/register/patient').send({
           email: emails.parallelPatient2,
+          phone: `+92306${runId.slice(-7).padStart(7, '6')}`,
+          dob: '1993-04-04',
+          gender: 'male',
           cnic: parallelCnic,
           fullName: 'Parallel Two',
           nationality_code: 'PK',
@@ -458,7 +469,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
 
       const statuses = [v1.status, v2.status].sort();
       expect(statuses[0]).toBe(200);
-      expect([400, 409]).toContain(statuses[1]);
+      expect(statuses[1]).toBe(409);
 
       const cnicHash = crypto
         .createHmac(
@@ -786,6 +797,9 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .post('/v1/auth/register/patient')
         .send({
           email: emails.dualUser,
+          phone: `+92303${runId.slice(-7)}`,
+          dob: '1991-07-12',
+          gender: 'male',
           fullName: 'Dual Patient',
           nationality_code: 'PK',
           password,
@@ -827,6 +841,18 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .send({ role: 'practitioner' })
         .expect(403);
       expect(switchBefore.body.errorCode).toBe('PRACTITIONER_NOT_APPROVED');
+
+      // Seed credential evidence before admin approval (S2-05)
+      await prisma.practitionerCredential.create({
+        data: {
+          practitionerId: addRoleRes.body.practitionerId,
+          docType: 'pmdc_license',
+          fileKey: `private/credentials/dual-${runId}.pdf`,
+          fileName: 'dual-license.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 512,
+        },
+      });
 
       // Approve dual practitioner via admin -> can now switch to practitioner
       await request(app.getHttpServer())

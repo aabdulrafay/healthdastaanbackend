@@ -4,21 +4,19 @@ import {
   IsString,
   IsOptional,
   IsEnum,
-  IsUUID,
   IsDateString,
   MaxLength,
 } from 'class-validator';
-import { AllergyClinicalStatus, AllergySeverity } from '@prisma/client';
+import {
+  AllergyCategory,
+  AllergyClinicalStatus,
+  AllergyCriticality,
+  AllergySeverity,
+  AllergyType,
+  AllergyVerificationStatus,
+} from '@prisma/client';
 
 export class CreateAllergyDto {
-  @ApiPropertyOptional({
-    example: '00000000-0000-4000-8000-000000000001',
-    description: 'Healthcare organization UUID',
-  })
-  @IsOptional()
-  @IsUUID('4')
-  organizationId?: string;
-
   @ApiProperty({ example: '70618', description: 'Substance allergen code (SNOMED-CT / RxNorm)' })
   @IsNotEmpty()
   @IsString()
@@ -57,6 +55,42 @@ export class CreateAllergyDto {
   @IsOptional()
   @IsEnum(AllergyClinicalStatus)
   clinicalStatus?: AllergyClinicalStatus;
+
+  @ApiPropertyOptional({
+    enum: AllergyCategory,
+    example: AllergyCategory.medication,
+    description: 'Allergy category (food | medication | environment | biologic)',
+  })
+  @IsOptional()
+  @IsEnum(AllergyCategory)
+  category?: AllergyCategory;
+
+  @ApiPropertyOptional({
+    enum: AllergyType,
+    example: AllergyType.allergy,
+    description: 'Mechanism type (allergy | intolerance)',
+  })
+  @IsOptional()
+  @IsEnum(AllergyType)
+  type?: AllergyType;
+
+  @ApiPropertyOptional({
+    enum: AllergyCriticality,
+    example: AllergyCriticality.high,
+    description: 'Potential clinical harm criticality (low | high | unable_to_assess)',
+  })
+  @IsOptional()
+  @IsEnum(AllergyCriticality)
+  criticality?: AllergyCriticality;
+
+  @ApiPropertyOptional({
+    enum: AllergyVerificationStatus,
+    example: AllergyVerificationStatus.unconfirmed,
+    description: 'Verification certainty (unconfirmed | confirmed | refuted | entered_in_error)',
+  })
+  @IsOptional()
+  @IsEnum(AllergyVerificationStatus)
+  verificationStatus?: AllergyVerificationStatus;
 
   @ApiPropertyOptional({
     example: '2026-11-10T10:00:00.000Z',

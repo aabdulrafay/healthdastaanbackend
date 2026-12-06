@@ -10,6 +10,15 @@ function validateUuid(id: string, fieldName: string): void {
   }
 }
 
+export interface RlsRoleStatus {
+  enforced: boolean;
+  role: string | null;
+  isSuperuser: boolean;
+  bypassRls: boolean;
+  appUrlConfigured: boolean;
+  reason?: string;
+}
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
@@ -27,11 +36,64 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     });
   }
 
+  async checkRlsRoleCompliance(): Promise<RlsRoleStatus> {
+    const appUrlConfigured = Boolean(process.env.DATABASE_URL_APP?.trim());
+    try {
+      const rows = await this.$queryRaw<
+        Array<{ rolname: string; rolsuper: boolean; rolbypassrls: boolean }>
+      >`SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`;
+
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) {
+        return {
+          enforced: false,
+          role: null,
+          isSuperuser: false,
+          bypassRls: false,
+          appUrlConfigured,
+          reason: 'Unable to resolve active database role from pg_roles',
+        };
+      }
+
+      const isSuperuser = Boolean(row.rolsuper);
+      const bypassRls = Boolean(row.rolbypassrls);
+      const enforced = appUrlConfigured && !isSuperuser && !bypassRls;
+      const reason = !appUrlConfigured
+        ? 'DATABASE_URL_APP is not configured'
+        : isSuperuser
+          ? `Connected role '${row.rolname}' has superuser privileges`
+          : bypassRls
+            ? `Connected role '${row.rolname}' has BYPASSRLS privilege`
+            : undefined;
+
+      return {
+        enforced,
+        role: row.rolname,
+        isSuperuser,
+        bypassRls,
+        appUrlConfigured,
+        ...(reason ? { reason } : {}),
+      };
+    } catch (error: any) {
+      return {
+        enforced: false,
+        role: null,
+        isSuperuser: false,
+        bypassRls: false,
+        appUrlConfigured,
+        reason: error?.message || 'pg_roles check failed',
+      };
+    }
+  }
+
   async onModuleInit() {
-    if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL_APP) {
-      this.logger.warn(
-        'Running in production without DATABASE_URL_APP. Row-Level Security may be bypassed if database owner role is used.',
-      );
+    const isProduction = process.env.NODE_ENV === 'production';
+
+    if (isProduction && !process.env.DATABASE_URL_APP?.trim()) {
+      const message =
+        'Refusing to start in production: DATABASE_URL_APP must be configured to enforce PostgreSQL Row-Level Security (RLS).';
+      this.logger.error(message);
+      throw new Error(message);
     }
 
     try {
@@ -39,6 +101,22 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       this.logger.log('Database connected successfully');
     } catch (error) {
       this.logger.error('Failed to connect to PostgreSQL database on startup', error);
+      if (isProduction) {
+        throw error;
+      }
+      return;
+    }
+
+    const rlsStatus = await this.checkRlsRoleCompliance();
+    if (!rlsStatus.enforced) {
+      const msg = `PostgreSQL RLS check failed (${rlsStatus.reason || 'non-compliant role'})`;
+      if (isProduction) {
+        this.logger.error(`Refusing to start in production: ${msg}`);
+        throw new Error(msg);
+      }
+      this.logger.warn(msg);
+    } else {
+      this.logger.log(`PostgreSQL RLS role verified: '${rlsStatus.role}'`);
     }
   }
 

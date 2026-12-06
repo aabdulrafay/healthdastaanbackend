@@ -38,6 +38,7 @@ describe('PhrService', () => {
       updatePatientIdentifier: jest.fn(),
       findPatientIdentifiers: jest.fn().mockResolvedValue([]),
       findPatientIdentifierByLookupHash: jest.fn().mockResolvedValue(null),
+      findOrganizationById: jest.fn(),
       createEncounter: jest.fn(),
       findEncounters: jest.fn(),
       findEncounterById: jest.fn(),
@@ -58,6 +59,10 @@ describe('PhrService', () => {
       findMedicationStatements: jest.fn(),
       findMedicationStatementById: jest.fn(),
       updateMedicationStatement: jest.fn(),
+      createAllergy: jest.fn(),
+      findAllergies: jest.fn(),
+      findAllergyById: jest.fn(),
+      updateAllergy: jest.fn(),
       createAllergyIntolerance: jest.fn(),
       findAllergyIntolerances: jest.fn(),
       findAllergyIntoleranceById: jest.fn(),
@@ -440,6 +445,153 @@ describe('PhrService', () => {
 
       await expect(service.getEncounter(practitionerUser, 'encounter-1')).rejects.toThrow(
         ForbiddenException,
+      );
+    });
+  });
+
+  describe('S2-02 & S2-07 Organization Attribution and Clinical Terminology', () => {
+    const spoofedOrgId = '99999999-9999-4999-8999-999999999999';
+
+    it('forces SYSTEM_ORGANIZATION_ID on all patient-role clinical creates even if dto.organizationId is supplied', async () => {
+      phrRepository.createObservation.mockResolvedValue({ id: 'obs-1' } as any);
+      phrRepository.createCondition.mockResolvedValue({ id: 'cond-1' } as any);
+      phrRepository.createMedicationStatement.mockResolvedValue({ id: 'med-1' } as any);
+      phrRepository.createAllergy.mockResolvedValue({ id: 'allergy-1' } as any);
+      phrRepository.createDocumentReference.mockResolvedValue({ id: 'doc-1' } as any);
+      phrRepository.createPatientIdentifier.mockResolvedValue({ id: 'ident-1' } as any);
+
+      await service.createObservation(mockUser, {
+        category: 'vital-signs',
+        code: '8867-4',
+        codeSystem: 'http://loinc.org',
+        unit: 'beats/min',
+        unitCode: '/min',
+        valueNumeric: 72,
+        organizationId: spoofedOrgId,
+      } as any);
+      expect(phrRepository.createObservation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: SYSTEM_ORGANIZATION_ID,
+          codeSystem: 'http://loinc.org',
+          unitCode: '/min',
+        }),
+        expect.anything(),
+      );
+
+      await service.createCondition(mockUser, {
+        code: 'I10',
+        clinicalStatus: 'active' as any,
+        organizationId: spoofedOrgId,
+      } as any);
+      expect(phrRepository.createCondition).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: SYSTEM_ORGANIZATION_ID }),
+        expect.anything(),
+      );
+
+      await service.createMedicationStatement(mockUser, {
+        code: '197361',
+        codeDisplay: 'Metformin',
+        status: 'active' as any,
+        organizationId: spoofedOrgId,
+      } as any);
+      expect(phrRepository.createMedicationStatement).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: SYSTEM_ORGANIZATION_ID }),
+        expect.anything(),
+      );
+
+      await service.createAllergy(mockUser, {
+        substanceCode: '70618',
+        substanceDisplay: 'Penicillin',
+        category: 'medication' as any,
+        type: 'allergy' as any,
+        criticality: 'high' as any,
+        verificationStatus: 'unconfirmed' as any,
+        organizationId: spoofedOrgId,
+      } as any);
+      expect(phrRepository.createAllergy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: SYSTEM_ORGANIZATION_ID,
+          category: 'medication',
+          type: 'allergy',
+          criticality: 'high',
+          verificationStatus: 'unconfirmed',
+        }),
+        expect.anything(),
+      );
+
+      const validPdf = {
+        originalname: 'lab.pdf',
+        mimetype: 'application/pdf',
+        size: 10,
+        buffer: Buffer.from('%PDF-1.4\n'),
+      };
+      await service.uploadDocument(mockUser, validPdf, {
+        docType: DocumentType.lab_report,
+        organizationId: spoofedOrgId,
+      } as any);
+      expect(phrRepository.createDocumentReference).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: SYSTEM_ORGANIZATION_ID }),
+        expect.anything(),
+      );
+
+      await service.addIdentifier(mockUser, {
+        idType: IdentifierType.passport,
+        system: 'passport',
+        value: 'AB1234567',
+        organizationId: spoofedOrgId,
+      });
+      expect(phrRepository.createPatientIdentifier).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: SYSTEM_ORGANIZATION_ID }),
+        expect.anything(),
+      );
+    });
+
+    it('allows hospital_mrn identifier to reference an active verified organization stored unverified, and rejects missing/inactive orgs', async () => {
+      phrRepository.findOrganizationById.mockResolvedValueOnce(null);
+      await expect(
+        service.addIdentifier(mockUser, {
+          idType: IdentifierType.hospital_mrn,
+          system: 'mrn',
+          value: 'MRN-001',
+          organizationId: spoofedOrgId,
+        }),
+      ).rejects.toThrow(NotFoundException);
+
+      phrRepository.findOrganizationById.mockResolvedValueOnce({
+        id: spoofedOrgId,
+        name: 'Pending Clinic',
+        status: 'pending',
+      });
+      await expect(
+        service.addIdentifier(mockUser, {
+          idType: IdentifierType.hospital_mrn,
+          system: 'mrn',
+          value: 'MRN-001',
+          organizationId: spoofedOrgId,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      phrRepository.findOrganizationById.mockResolvedValueOnce({
+        id: spoofedOrgId,
+        name: 'Verified Hospital',
+        status: 'verified',
+      });
+      phrRepository.createPatientIdentifier.mockResolvedValueOnce({ id: 'mrn-1' } as any);
+
+      await service.addIdentifier(mockUser, {
+        idType: IdentifierType.hospital_mrn,
+        system: 'mrn',
+        value: 'MRN-001',
+        organizationId: spoofedOrgId,
+      });
+
+      expect(phrRepository.createPatientIdentifier).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: spoofedOrgId,
+          verifiedStatus: 'unverified',
+          verifiedAt: null,
+        }),
+        expect.anything(),
       );
     });
   });

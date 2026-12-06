@@ -28,12 +28,4 @@ export class CreateDocumentDto {
   @IsOptional()
   @IsUUID('4')
   encounterId?: string;
-
-  @ApiPropertyOptional({
-    example: '00000000-0000-4000-8000-000000000001',
-    description: 'Issuing healthcare organization UUID',
-  })
-  @IsOptional()
-  @IsUUID('4')
-  organizationId?: string;
 }

@@ -4,13 +4,14 @@ import {
   IsOptional,
   IsString,
   IsEnum,
-  IsDateString,
   IsBoolean,
   Length,
   MinLength,
+  MaxLength,
   Matches,
   Equals,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from 'src/common/validators';
 
@@ -46,7 +47,8 @@ export class RegisterPractitionerDto {
   @ApiPropertyOptional({ example: '+923001234567' })
   @IsOptional()
   @IsString()
-  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
+  @Transform(({ value }) => (typeof value === 'string' ? value.replace(/[\s()-]/g, '') : value))
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9}|923\d{9})$/, {
     message: 'Phone number must be a valid E.164 or mobile format (e.g. +923001234567)',
   })
   phone?: string;
@@ -78,28 +80,37 @@ export class RegisterPractitionerDto {
   @IsOptional()
   @IsString()
   @MinLength(2, { message: 'fullName must be at least 2 characters long' })
+  @MaxLength(100)
   fullName?: string;
 
   @ApiPropertyOptional({ example: 'Ali' })
   @IsOptional()
   @IsString()
   @MinLength(1, { message: 'givenName cannot be empty' })
+  @MaxLength(100)
   givenName?: string;
 
   @ApiPropertyOptional({ example: 'Raza' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   familyName?: string;
 
   @ApiPropertyOptional({ example: '1985-06-20' })
   @IsOptional()
-  @IsDateString({}, { message: 'dateOfBirth must be a valid ISO date string (YYYY-MM-DD)' })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'dateOfBirth must be a valid calendar date (YYYY-MM-DD)',
+  })
   @IsPastDate(125, { message: 'dateOfBirth must be a valid date in the past within 125 years' })
   dateOfBirth?: string;
 
   @ApiPropertyOptional({ example: '1985-06-20' })
   @IsOptional()
-  @IsDateString({}, { message: 'dob must be a valid ISO date string (YYYY-MM-DD)' })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'dob must be a valid calendar date (YYYY-MM-DD)',
+  })
   @IsPastDate(125, { message: 'dob must be a valid date in the past within 125 years' })
   dob?: string;
 

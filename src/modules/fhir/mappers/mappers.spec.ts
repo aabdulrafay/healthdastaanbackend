@@ -12,6 +12,7 @@ import {
 import {
   PatientMapper,
   ObservationMapper,
+  AllergyIntoleranceMapper,
   EncounterMapper,
   ConditionMapper,
   DocumentReferenceMapper,
@@ -304,6 +305,36 @@ describe('FHIR R4 Core Mappers', () => {
       expect(bundle.entry).toHaveLength(2);
       expect(bundle.entry?.[0].resource?.resourceType).toBe('Patient');
       expect(bundle.entry?.[1].resource?.resourceType).toBe('Observation');
+    });
+  });
+
+  describe('AllergyIntoleranceMapper', () => {
+    it('maps Prisma substanceCode, recordedDate, category, type, criticality, and verificationStatus to FHIR R4 (S2-07)', () => {
+      const recordedDate = new Date('2026-11-20T12:00:00Z');
+      const fhir = AllergyIntoleranceMapper.toFhir({
+        id: 'alg-1',
+        patientId: 'pat-1',
+        organizationId: 'org-1',
+        substanceCode: '70618',
+        substanceDisplay: 'Penicillin G',
+        clinicalStatus: 'active',
+        verificationStatus: 'confirmed',
+        category: 'medication',
+        type: 'allergy',
+        criticality: 'unable_to_assess',
+        severity: 'severe',
+        reaction: 'Anaphylaxis',
+        recordedDate,
+        createdAt: recordedDate,
+      });
+
+      expect(fhir.resourceType).toBe('AllergyIntolerance');
+      expect(fhir.category).toEqual(['medication']);
+      expect(fhir.type).toBe('allergy');
+      expect(fhir.criticality).toBe('unable-to-assess');
+      expect(fhir.verificationStatus.coding[0].code).toBe('confirmed');
+      expect(fhir.code.coding[0].code).toBe('70618');
+      expect(fhir.recordedDate).toBe(recordedDate.toISOString());
     });
   });
 });
