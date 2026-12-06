@@ -1,39 +1,41 @@
 # Auth API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/auth/*` endpoints from `AuthController` and `openapi.json`
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/auth/*` endpoints from `AuthController` and `openapi.json`
 
-Controller: `src/modules/auth/auth.controller.ts` · Guard: `FeatureFlagsGuard` (class-level) + `JwtAuthGuard` / `RolesGuard` where noted · OpenAPI contract: [../openapi.json](../openapi.json)
+Controller: `src/modules/auth/auth.controller.ts` · Guard: `FeatureFlagsGuard` (class-level) + `JwtAuthGuard` / `RolesGuard` / `MfaVerifiedGuard` where noted · OpenAPI contract: [../openapi.json](../openapi.json)
 
 ---
 
-## Endpoints (`13` Operations)
+## Endpoints (`17` Operations)
 
 | Method | Path | Auth / Roles | Feature Flag / Throttle | Purpose |
 |---|---|---|---|---|
 | `POST` | `/v1/auth/register/patient` | Public | `auth.register.patient` | Stages encrypted patient signup in `pending_registrations` and sends 6-digit OTP |
 | `POST` | `/v1/auth/register/practitioner` | Public | `auth.register.practitioner` | Stages encrypted practitioner signup in `pending_registrations` and sends 6-digit OTP |
 | `POST` | `/v1/auth/roles/practitioner` | `JWT` (`@Roles('patient')`) | — | Submits a practitioner profile application for an already-verified patient |
-| `POST` | `/v1/auth/login` | Public | `auth.login`, `5` / `60s` (`1000` in `test`) | Authenticates via email, phone, or CNIC + password with anti-enumeration timing equalization |
-| `POST` | `/v1/auth/verify-otp` | Public | — | Verifies 6-digit OTP (`challengeId`, `identifier`, or legacy `userId`); atomically creates permanent account |
-| `POST` | `/v1/auth/resend-otp` | Public | `3` / `60s` | Issues fresh OTP (`purpose`: `verify_account` \| `reset_password`), invalidates prior OTP |
-| `POST` | `/v1/auth/forgot-password` | Public | `auth.forgot_password` | Dispatches password reset OTP (enumeration-safe generic response) |
-| `POST` | `/v1/auth/reset-password` | Public | — | Resets password with verified OTP and revokes active refresh sessions |
-| `POST` | `/v1/auth/refresh` | Public (refresh token body) | — | Rotates single-use refresh token; replay revokes entire `familyId` lineage |
+| `POST` | `/v1/auth/login` | Public | `auth.login`, `5` / `60s` (`1000` in `test`) | Authenticates via email, phone, or CNIC + password + optional `portal`; returns admin `mfaRequired` challenge or limited `applicationToken` on pending/rejected practitioner |
+| `POST` | `/v1/auth/mfa/setup` | Public (`mfaToken` of purpose `enroll`) | `10` / `5m` (`1000` in `test`) | Generates encrypted pending TOTP secret and returns `otpauthUri` for admin MFA enrollment |
+| `POST` | `/v1/auth/mfa/setup/verify` | Public (`mfaToken` of purpose `enroll`) | `10` / `5m` (`1000` in `test`) | Verifies first TOTP code, activates MFA, returns 10 recovery codes once and `mfaVerified=true` session tokens |
+| `POST` | `/v1/auth/mfa/challenge` | Public (`mfaToken` of purpose `challenge`) | `10` / `5m` (`1000` in `test`) | Verifies TOTP code (rejecting step reuse) or single-use recovery code; returns `mfaVerified=true` tokens |
+| `POST` | `/v1/auth/mfa/recovery-codes/regenerate` | `JWT` (`@Roles('admin')`, `MfaVerifiedGuard`) | — | Regenerates 10 single-use recovery codes after fresh TOTP verification |
+| `POST` | `/v1/auth/verify-otp` | Public | — | Verifies 6-digit OTP (`challengeId`, `identifier`, or legacy `userId`); atomically creates permanent account and issues `applicationToken` for new practitioners |
+| `POST` | `/v1/auth/resend-otp` | Public | `3` / `60s` + 60s challenge cooldown (`RATE_LIMITED`) | Issues fresh OTP (`purpose`: `verify_account` \| `reset_password`), invalidates prior OTP |
+| `POST` | `/v1/auth/forgot-password` | Public | `auth.forgot_password` | Dispatches password reset OTP to verified channel only (enumeration-safe generic response) |
+| `POST` | `/v1/auth/reset-password` | Public | — | Resets password with verified OTP and atomically consumes challenge & revokes active refresh sessions |
+| `POST` | `/v1/auth/refresh` | Public (refresh token body) | — | Rotates single-use refresh token preserving `fid` and `mfaVerified`; replay revokes entire `familyId` lineage |
 | `POST` | `/v1/auth/switch-role` | `JWT` | — | Switches `activeRole` for dual-role users after checking live DB approval |
-| `POST` | `/v1/auth/logout` | `JWT` | — | Revokes current session token family |
+| `POST` | `/v1/auth/logout` | Public / Bearer (`AllowApplicationSession`) | — | Revokes refresh token family, access token session family (`fid`), or `applicationToken` session |
 | `POST` | `/v1/auth/client-credentials` | Public (`clientId` + `clientSecret`) | — | Issues M2M `client_credentials` access JWT for verified organizations |
-| `GET` | `/v1/auth/me` | `JWT` | — | Returns current authenticated user profile, roles, and verified memberships |
+| `GET` | `/v1/auth/me` | `JWT` | — | Returns current authenticated user profile, roles, and verified memberships (denies `applicationToken`) |
 
 ---
 
 ## Key Behaviour & Security Rules
 
-- **OTP-First Registration**: Patient and practitioner signups do **not** create `users`, `patients`, or `practitioners` rows until `/v1/auth/verify-otp` succeeds (serialized via `pg_advisory_xact_lock`).
-- **Pending Practitioner Gate**: Solo unapproved or rejected practitioners receive `403 PRACTITIONER_NOT_APPROVED` on login (no tokens issued). Dual-role accounts remain scoped to `patient` until approved (`switch-role` returns `403` before approval).
+- **OTP-First Registration**: Patient, practitioner, and organization signups do **not** create `users`, `patients`, `practitioners`, or `organizations` rows until `/v1/auth/verify-otp` succeeds (serialized via `pg_advisory_xact_lock`). Parallel CNIC claims deterministically resolve one winner (`200`) and reject the loser with `409 CONFLICT`.
+- **Practitioner Application Session Gate**: Pending/rejected practitioners receive `403 PRACTITIONER_NOT_APPROVED` or `403 PRACTITIONER_REJECTED` with a 10-minute `applicationToken` (`scope: practitioner_application`) and zero full tokens. That limited token is accepted only on `GET /v1/practitioners/me/application`, `POST /v1/practitioners/me/credentials`, `DELETE /v1/practitioners/me/credentials/:id`, `POST /v1/practitioners/me/application/resubmit`, and `POST /v1/auth/logout`.
+- **Mandatory Admin TOTP MFA**: Admin password login yields `{ mfaRequired: true, mfaToken, enrolled }` with zero session tokens; only `setup/verify` or `mfa/challenge` mints tokens with `mfaVerified: true`.
 - **Web/Admin BFF Integration**: Browsers never store returned tokens in JS/storage; Next.js BFF routes hold tokens in `HttpOnly`, `Secure`, `SameSite` cookies.
-- **Open Defects**:
-  - `S2-01`: Admin login currently lacks TOTP MFA (`Planned (not implemented)`, scheduled `S2-2`).
-  - `S2-05`: Practitioner credential file upload endpoint and limited application session are **Planned (not implemented)**.
 
 ## Login, verification and recovery integration
 
