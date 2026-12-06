@@ -71,6 +71,8 @@ All backend rows below are **Closed (`526c87b`, 2026-12-06)**. Client rows (`Mob
 
 S2-05 contract follow-up (`fix/s2-2-auth-contract`): documented the existing top-level application fields on login `403` and OTP verification `200` and added contract assertions for both responses.
 
+S2-06/S2-16 contract follow-up (`fix/s2-2-remaining-contracts`): documented the organization OTP challenge response and added a post-credential-check destination for patient and platform admin wrong-portal outcomes.
+
 ### 2.2 Cross-client UI audit
 
 All findings are **Open**, based on static inspection. Paths are relative to the named sibling repositories. See the [design system](../02-architecture/DESIGN_SYSTEM.md), [UX standards](../01-requirements/UX_STANDARDS.md) and [error catalogue](../03-api/ERROR_CATALOGUE.md) for the shared standards.

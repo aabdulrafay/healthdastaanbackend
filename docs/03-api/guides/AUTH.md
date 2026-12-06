@@ -44,6 +44,10 @@ Controller: `src/modules/auth/auth.controller.ts` · Guard: `FeatureFlagsGuard` 
 - For recovery, submit the identifier to `forgot-password` and show the same confirmation regardless of account existence. Submit the identifier, six-digit `code` and strong `newPassword` to `reset-password`. Treat reset success as a fresh sign-in because prior refresh sessions are revoked.
 - When a refresh succeeds, replace both credentials from the same response. Coalesce refreshes so concurrent unauthorized requests do not reuse a rotated token. Web and Admin use their BFF session paths. Mobile stores the pair in secure storage and clears the local session when refresh fails.
 
+### Wrong-portal responses
+
+Handle `403 WRONG_PORTAL` using the optional top-level `destination` field. Use `mobile` to show the patient mobile-app page and `admin` to link to the dedicated admin sign-in, where MFA still applies. Render the localized wrong-portal state when the field is absent. Resolve destinations through client-owned routes. The backend supplies the hint only after verifying the password and confirming the account is active. It issues no session or MFA challenge on this response.
+
 ### Practitioner application responses
 
 | Request and outcome | Top-level JSON fields |

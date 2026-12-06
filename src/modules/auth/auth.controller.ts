@@ -155,7 +155,7 @@ export class AuthController {
   })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
-    description: 'Sign-in denied, or practitioner application access issued after credential verification',
+    description: 'Sign-in denied, including wrong portal, or limited practitioner application access issued',
     schema: loginForbiddenSchema,
   })
   async login(@Body() dto: LoginDto, @Req() req: Request): Promise<AuthResponseDto> {

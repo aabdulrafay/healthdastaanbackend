@@ -342,10 +342,10 @@
       "httpStatus": 403,
       "availability": "current",
       "meaning": "Portal unavailable for the account",
-      "when": "Valid credentials have no eligible role for this portal",
+      "when": "Valid credentials for an active account with no eligible role for this portal",
       "messageEn": "Use the portal for your account to sign in.",
       "messageUr": "سائن اِن کے لیے اپنے اکاؤنٹ کا پورٹل استعمال کریں۔",
-      "clientAction": "Show inline on Sign in with the approved portal selector."
+      "clientAction": "Use optional top-level destination (mobile or admin) to show the matching route. If absent, show the localized wrong-portal state."
     }
   ]
 }

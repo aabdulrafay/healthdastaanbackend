@@ -9,6 +9,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Fixed
+- Documented the existing organization registration `201` OTP challenge and added an optional routing destination to `WRONG_PORTAL` login denials after password and account-state checks for patient and platform admin accounts.
 - Corrected the OpenAPI response variants for practitioner application access on login (`403`) and OTP verification (`200`), including the rejection reason when available. Added contract and response-envelope assertions.
 - **Backend CI & Deployment Verification RLS Enforcement (`fix/s2-2-ci`)**:
   - Updated `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` (`verify-build`) to provision the restricted `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) role via `prisma/sql/create_app_role.sql` after `prisma migrate deploy` and `prisma db seed`, assert `rolsuper|rolbypassrls = false|false`, point `DATABASE_URL_APP` to `healthdastaan_app`, and run E2E tests with `RUN_DB_TESTS=true` so all `254` E2E tests (including the `14` `database-rls.e2e-spec.ts` assertions) execute without skips.
