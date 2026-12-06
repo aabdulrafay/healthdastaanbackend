@@ -69,6 +69,8 @@ All backend rows below are **Closed (`526c87b`, 2026-12-06)**. Client rows (`Mob
 | S2-21 | Admin | `services/authService.ts:26`, `hooks/useAuth.tsx:73` | **Open (Client)** | Recognize explicit server-assigned roles only and deny by default. |
 | S2-22 | Backend | `src/modules/auth/strategies/jwt.strategy.ts` | **Closed (`526c87b`)** | `JwtStrategy.validate` now unconditionally requires `payload.fid` (`hasActiveSessionInFamily`) for human access tokens (rejecting legacy tokens without `fid`). |
 
+S2-05 contract follow-up (`fix/s2-2-auth-contract`): documented the existing top-level application fields on login `403` and OTP verification `200` and added contract assertions for both responses.
+
 ### 2.2 Cross-client UI audit
 
 All findings are **Open**, based on static inspection. Paths are relative to the named sibling repositories. See the [design system](../02-architecture/DESIGN_SYSTEM.md), [UX standards](../01-requirements/UX_STANDARDS.md) and [error catalogue](../03-api/ERROR_CATALOGUE.md) for the shared standards.

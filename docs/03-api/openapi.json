@@ -3683,11 +3683,164 @@
             }
           },
           "403": {
-            "description": "Account locked, suspended, unverified, or PRACTITIONER_NOT_APPROVED",
+            "description": "Sign-in denied, or practitioner application access issued after credential verification",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "not": {
+                            "anyOf": [
+                              {
+                                "properties": {
+                                  "errorCode": {
+                                    "enum": [
+                                      "PRACTITIONER_NOT_APPROVED",
+                                      "PRACTITIONER_REJECTED"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "required": [
+                                  "applicationToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "practitionerStatus"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "rejectionReason"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "applicationToken",
+                            "practitionerStatus"
+                          ],
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "enum": [
+                                403
+                              ]
+                            },
+                            "errorCode": {
+                              "type": "string",
+                              "enum": [
+                                "PRACTITIONER_NOT_APPROVED"
+                              ]
+                            },
+                            "applicationToken": {
+                              "type": "string",
+                              "description": "Limited 10-minute practitioner application credential"
+                            },
+                            "practitionerStatus": {
+                              "type": "string",
+                              "enum": [
+                                "pending"
+                              ]
+                            }
+                          },
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "accessToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "refreshToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "rejectionReason"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "applicationToken",
+                            "practitionerStatus"
+                          ],
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "enum": [
+                                403
+                              ]
+                            },
+                            "errorCode": {
+                              "type": "string",
+                              "enum": [
+                                "PRACTITIONER_REJECTED"
+                              ]
+                            },
+                            "applicationToken": {
+                              "type": "string",
+                              "description": "Limited 10-minute practitioner application credential"
+                            },
+                            "practitionerStatus": {
+                              "type": "string",
+                              "enum": [
+                                "rejected"
+                              ]
+                            },
+                            "rejectionReason": {
+                              "type": "string",
+                              "description": "Applicant-facing reason when available"
+                            }
+                          },
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "accessToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "refreshToken"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             }
@@ -3928,11 +4081,69 @@
         },
         "responses": {
           "200": {
-            "description": "Verification successful",
+            "description": "Verification successful. Practitioner applicants may receive limited application access.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageResponseDto"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "message",
+                        "userId"
+                      ],
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "organizationId": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "message",
+                        "userId",
+                        "applicationToken",
+                        "practitionerStatus"
+                      ],
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "applicationToken": {
+                          "type": "string",
+                          "description": "Limited 10-minute practitioner application credential"
+                        },
+                        "practitionerStatus": {
+                          "type": "string",
+                          "description": "New applications are pending. Legacy verification reports the current status."
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }
@@ -9291,6 +9502,29 @@
           "purpose"
         ]
       },
+      "ResendOtpDto": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "example": "patient@example.com",
+            "description": "Email, phone number, or CNIC associated with the pending registration or account"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "verify_account",
+              "reset_password"
+            ],
+            "default": "verify_account",
+            "example": "verify_account",
+            "description": "OTP verification purpose (verify_account or reset_password)"
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
       "MessageResponseDto": {
         "type": "object",
         "properties": {
@@ -9330,29 +9564,6 @@
         },
         "required": [
           "message"
-        ]
-      },
-      "ResendOtpDto": {
-        "type": "object",
-        "properties": {
-          "identifier": {
-            "type": "string",
-            "example": "patient@example.com",
-            "description": "Email, phone number, or CNIC associated with the pending registration or account"
-          },
-          "purpose": {
-            "type": "string",
-            "enum": [
-              "verify_account",
-              "reset_password"
-            ],
-            "default": "verify_account",
-            "example": "verify_account",
-            "description": "OTP verification purpose (verify_account or reset_password)"
-          }
-        },
-        "required": [
-          "identifier"
         ]
       },
       "ForgotPasswordDto": {
