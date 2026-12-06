@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
-import { ErrorResponseDto } from '../dto/api-response.dto';
+import { ErrorResponseDto, WRONG_PORTAL_DESTINATIONS } from '../dto/api-response.dto';
 
 const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
   [HttpStatus.BAD_REQUEST]: 'BAD_REQUEST',
@@ -109,6 +109,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         }
         if (typeof resp.retryAfterSeconds === 'number') {
           extraFields.retryAfterSeconds = resp.retryAfterSeconds;
+        }
+        if (
+          statusCode === HttpStatus.FORBIDDEN &&
+          errorCode === 'WRONG_PORTAL' &&
+          request?.method === 'POST' &&
+          request.path === '/v1/auth/login' &&
+          WRONG_PORTAL_DESTINATIONS.some((destination) => destination === resp.destination)
+        ) {
+          extraFields.destination = resp.destination;
         }
       }
 
