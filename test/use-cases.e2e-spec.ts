@@ -20,6 +20,7 @@ import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(240000);
 
@@ -30,10 +31,10 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
   const runId = Date.now().toString().slice(-6);
   const password = 'StrongPass@2026!';
   const patientEmail = `demo.pat.${runId}@test.local`;
-  const patientPhone = `+92311${runId}`;
+  const patientPhone = `+923110${runId}`;
   const patientCnic = `35202-${runId}1-1`;
   const doctorEmail = `demo.doc.${runId}@test.local`;
-  const doctorPhone = `+92312${runId}`;
+  const doctorPhone = `+923120${runId}`;
   const doctorPmdc = `PMDC-DEMO-${runId}`;
 
   let adminUserId: string;
@@ -113,11 +114,8 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
     adminUserId = adm.id;
     extraUserIds.push(adminUserId);
 
-    const admLogin = await request(app.getHttpServer())
-      .post('/v1/auth/login')
-      .send({ identifier: `demo.admin.${runId}@test.local`, password })
-      .expect(200);
-    adminToken = admLogin.body.accessToken ?? admLogin.body.data?.accessToken;
+    const admLogin = await loginAdminWithMfa(app, `demo.admin.${runId}@test.local`, password, { prisma });
+    adminToken = admLogin.accessToken;
 
     // Seed Verified Clinic & Staff for Step 5 & Step 7
     const clinic = await prisma.organization.create({
@@ -185,6 +183,9 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
           await tx.refreshToken.deleteMany({ where: { userId: { in: userIds } } });
           await tx.verificationCode.deleteMany({ where: { userId: { in: userIds } } });
           await tx.adminProfile.deleteMany({ where: { userId: { in: userIds } } });
+          await tx.practitionerCredential.deleteMany({
+            where: { practitioner: { userId: { in: userIds } } },
+          });
           await tx.practitioner.deleteMany({ where: { userId: { in: userIds } } });
         }
       });
@@ -337,6 +338,17 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
     });
 
     it('Step 4 (UC-04): Admin approves doctor; doctor logs in, edits profile, and appears in directory', async () => {
+      await prisma.practitionerCredential.create({
+        data: {
+          practitionerId: doctorId,
+          docType: 'pmdc_license',
+          fileKey: `private/credentials/demo-${runId}.pdf`,
+          fileName: 'demo-pmdc.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 512,
+        },
+      });
+
       await request(app.getHttpServer())
         .post(`/v1/admin/practitioners/${doctorId}/approve`)
         .set('Authorization', `Bearer ${adminToken}`)
@@ -572,16 +584,27 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
         })
         .expect(201);
 
-      const newOrgId = regOrg.body.organization?.id ?? regOrg.body.data?.organization?.id;
-      const newStaffId = regOrg.body.admin?.id ?? regOrg.body.data?.admin?.id;
-      extraOrgIds.push(newOrgId);
-      extraUserIds.push(newStaffId);
+      const orgChallengeId = regOrg.body.challengeId;
+      expect(orgChallengeId).toBeDefined();
+      extraUserIds.push(orgChallengeId);
 
-      // Activate org admin user (OTP verification simulation) and verify org via Admin API
-      await prisma.user.update({
-        where: { id: newStaffId },
-        data: { status: UserStatus.active },
+      // Verify OTP on staged organization registration (S2-06)
+      const orgOtp = '889900';
+      await prisma.pendingRegistration.update({
+        where: { id: orgChallengeId },
+        data: { codeHash: crypto.createHash('sha256').update(orgOtp).digest('hex') },
       });
+      await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ userId: orgChallengeId, code: orgOtp, purpose: 'verify_account' })
+        .expect(200);
+
+      const createdHosp = await prisma.organization.findFirst({
+        where: { contactEmail: `hosp.${runId}@test.local` },
+      });
+      expect(createdHosp).toBeDefined();
+      const newOrgId = createdHosp!.id;
+      extraOrgIds.push(newOrgId);
 
       await request(app.getHttpServer())
         .patch(`/v1/admin/organizations/${newOrgId}/status`)

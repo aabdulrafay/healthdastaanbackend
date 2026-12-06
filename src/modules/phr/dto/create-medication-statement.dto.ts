@@ -4,21 +4,12 @@ import {
   IsString,
   IsOptional,
   IsEnum,
-  IsUUID,
   IsDateString,
   MaxLength,
 } from 'class-validator';
 import { MedicationStatementStatus, InformationSource } from '@prisma/client';
 
 export class CreateMedicationStatementDto {
-  @ApiPropertyOptional({
-    example: '00000000-0000-4000-8000-000000000001',
-    description: 'Healthcare organization UUID (defaults to system org)',
-  })
-  @IsOptional()
-  @IsUUID('4')
-  organizationId?: string;
-
   @ApiProperty({ example: '197361', description: 'Medication code or identifier' })
   @IsNotEmpty()
   @IsString()

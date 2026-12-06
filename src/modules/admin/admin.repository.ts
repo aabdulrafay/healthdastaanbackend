@@ -370,7 +370,9 @@ export class AdminRepository {
       reason?: string;
       ipAddress?: string;
       requirePending?: boolean;
+      requireApproved?: boolean;
       previousStatus?: ApprovalStatus;
+      actionCode?: string;
     },
   ) {
     const isApproved = params.status === ApprovalStatus.approved;
@@ -383,11 +385,12 @@ export class AdminRepository {
 
     const now = new Date();
     const actionCode =
-      params.status === ApprovalStatus.approved
+      params.actionCode ||
+      (params.status === ApprovalStatus.approved
         ? 'PRACTITIONER_APPROVED'
         : params.status === ApprovalStatus.rejected
           ? 'PRACTITIONER_REJECTED'
-          : 'PRACTITIONER_VERIFICATION_RESET';
+          : 'PRACTITIONER_VERIFICATION_RESET');
 
     return this.prisma.withContext(
       { userId: params.adminUserId, isAdmin: true },
@@ -396,16 +399,43 @@ export class AdminRepository {
         where: {
           id: practitionerId,
           ...(params.requirePending ? { verificationStatus: ApprovalStatus.pending } : {}),
+          ...(params.requireApproved ? { verificationStatus: ApprovalStatus.approved } : {}),
         },
         data: {
           verificationStatus: params.status,
           verifiedByUserId: params.adminUserId,
           verifiedAt: isApproved ? now : null,
+          rejectionReason: isApproved ? null : params.reason || null,
         },
       });
 
       if (updateResult.count === 0) {
         return { conflict: true as const, practitioner: null, revokedTokensCount: 0 };
+      }
+
+      if (isApproved) {
+        await tx.practitionerCredential.updateMany({
+          where: { practitionerId, status: ApprovalStatus.pending },
+          data: {
+            status: ApprovalStatus.approved,
+            reviewedByUserId: params.adminUserId,
+            reviewedAt: now,
+            rejectReason: null,
+          },
+        });
+      } else if (params.status === ApprovalStatus.rejected) {
+        await tx.practitionerCredential.updateMany({
+          where: {
+            practitionerId,
+            status: { in: [ApprovalStatus.pending, ApprovalStatus.approved] },
+          },
+          data: {
+            status: ApprovalStatus.rejected,
+            reviewedByUserId: params.adminUserId,
+            reviewedAt: now,
+            rejectReason: params.reason || null,
+          },
+        });
       }
 
       const updated = await tx.practitioner.findUniqueOrThrow({
@@ -444,6 +474,10 @@ export class AdminRepository {
           data: { revokedAt: now },
         });
         revokedTokensCount = revoked.count;
+        await tx.applicationSession.updateMany({
+          where: { userId: updated.userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
       }
 
       await tx.auditLog.create({
@@ -469,5 +503,29 @@ export class AdminRepository {
 
       return { conflict: false as const, practitioner: updated, revokedTokensCount };
     }, { maxWait: 10000, timeout: 20000 });
+  }
+
+  async resetAdminMfa(userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          mfaEnabled: false,
+          mfaSecretEncrypted: null,
+          mfaLastUsedStep: null,
+          mfaEnrolledAt: null,
+        },
+      });
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+      await tx.mfaChallenge.updateMany({
+        where: { userId, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      const revoked = await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return revoked.count;
+    });
   }
 }

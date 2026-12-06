@@ -1,25 +1,47 @@
 import {
   Controller,
   Get,
+  Post,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
   Req,
+  HttpCode,
+  HttpStatus,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiParam,
+  ApiConsumes,
+  ApiBody,
+} from '@nestjs/swagger';
 import { Request } from 'express';
 import { PractitionersService } from './practitioners.service';
 import {
   QueryDirectoryPractitionersDto,
   UpdatePractitionerProfileDto,
 } from './dto/practitioners.dto';
+import {
+  ALLOWED_PRACTITIONER_CREDENTIAL_DOC_TYPES,
+  ResubmitPractitionerApplicationDto,
+  UploadPractitionerCredentialDto,
+} from './dto/practitioner-application.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
+import { AllowApplicationSession } from 'src/common/decorators/allow-application-session.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { ClinicalFileUploadInterceptor } from '../phr/upload.interceptor';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { envelope } from 'src/common/utils/envelope.util';
 
@@ -56,6 +78,102 @@ export class PractitionersController {
     @Req() req: Request,
   ) {
     const data = await this.practitionersService.updateMyProfile(user, dto);
+    return envelope(data, req);
+  }
+
+  // ============================================================================
+  // Practitioner Application Session Endpoints (S2-05)
+  // ============================================================================
+
+  @Get('me/application')
+  @AllowApplicationSession()
+  @Roles('patient', 'practitioner')
+  @ApiOperation({
+    summary: 'Get practitioner application status, rejection reason, and uploaded credentials',
+  })
+  @ApiResponse({ status: 200, description: 'Practitioner application returned' })
+  @ApiResponse({ status: 404, description: 'Application not found', type: ErrorResponseDto })
+  async getMyApplication(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const data = await this.practitionersService.getMyApplication(user);
+    return envelope(data, req);
+  }
+
+  @Post('me/credentials')
+  @AllowApplicationSession()
+  @Roles('patient', 'practitioner')
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(FileInterceptor('file'), ClinicalFileUploadInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary: 'Upload a practitioner verification credential document (PDF, JPEG, PNG <= 5MB)',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'Credential file (PDF, JPEG, PNG <= 5MB)',
+        },
+        docType: {
+          type: 'string',
+          enum: [...ALLOWED_PRACTITIONER_CREDENTIAL_DOC_TYPES],
+          default: 'pmdc_license',
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 201, description: 'Credential document uploaded' })
+  @ApiResponse({ status: 400, description: 'Validation error or invalid file', type: ErrorResponseDto })
+  async uploadCredential(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: UploadPractitionerCredentialDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.practitionersService.uploadMyCredential(user, file, dto, req.ip);
+    return envelope(data, req);
+  }
+
+  @Delete('me/credentials/:id')
+  @AllowApplicationSession()
+  @Roles('patient', 'practitioner')
+  @ApiParam({ name: 'id', description: 'Practitioner Credential UUID' })
+  @ApiOperation({
+    summary: 'Delete an uploaded practitioner credential (only allowed while pending review)',
+  })
+  @ApiResponse({ status: 200, description: 'Credential document deleted' })
+  @ApiResponse({ status: 400, description: 'Credential is no longer pending', type: ErrorResponseDto })
+  async deleteCredential(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.practitionersService.deleteMyCredential(user, id, req.ip);
+    return envelope(data, req);
+  }
+
+  @Post('me/application/resubmit')
+  @AllowApplicationSession()
+  @Roles('patient', 'practitioner')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Resubmit a rejected practitioner application after uploading replacement credentials',
+  })
+  @ApiResponse({ status: 200, description: 'Application resubmitted for review' })
+  @ApiResponse({
+    status: 400,
+    description: 'Application not rejected or missing pending credential',
+    type: ErrorResponseDto,
+  })
+  async resubmitApplication(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ResubmitPractitionerApplicationDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.practitionersService.resubmitMyApplication(user, dto, req.ip);
     return envelope(data, req);
   }
 }

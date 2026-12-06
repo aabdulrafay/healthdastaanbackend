@@ -23,6 +23,7 @@ import { PrismaService } from '../src/database/prisma.service';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { buildOpenApiDocument } from '../src/swagger.config';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(180000);
 
@@ -364,7 +365,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
     dualPendingToken = await login(`zt.dual.${runId}@test.local`);
     orgStaffToken = await login(`zt.staff1.${runId}@test.local`);
     otherOrgStaffToken = await login(`zt.staff2.${runId}@test.local`);
-    adminToken = await login(`zt.admin.${runId}@test.local`);
+    adminToken = (await loginAdminWithMfa(app, `zt.admin.${runId}@test.local`, password, { prisma })).accessToken;
 
     // Suspend suspendedUser AFTER issuing token so we verify live JwtStrategy check
     await prisma.user.update({

@@ -6,6 +6,7 @@ import * as bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { UserRole, UserStatus, AdminRole, OrganizationStatus } from '@prisma/client';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(60000);
 
@@ -63,18 +64,16 @@ describe('Organizations & API Clients System (e2e)', () => {
       },
     });
 
-    // Obtain Super Admin JWT
-    const loginRes = await request(app.getHttpServer())
-      .post('/v1/auth/login')
-      .send({ identifier: superAdminEmail, password });
-
-    expect(loginRes.status).toBe(200);
-    superAdminToken = loginRes.body.accessToken;
+    // Obtain Super Admin JWT (S2-01 MFA flow)
+    superAdminToken = (await loginAdminWithMfa(app, superAdminEmail, password, { prisma })).accessToken;
   });
 
   afterAll(async () => {
     try {
       // Clean up test data
+      await prisma.pendingRegistration.deleteMany({
+        where: { email: orgAdminEmail },
+      });
       await prisma.apiClient.deleteMany({
         where: { name: { contains: testRunId } },
       });
@@ -127,19 +126,34 @@ describe('Organizations & API Clients System (e2e)', () => {
         .send(payload);
 
       expect(res.status).toBe(201);
+      expect(res.body.challengeId).toBeDefined();
       expect(res.body.organization).toBeDefined();
-      expect(res.body.organization.id).toBeDefined();
+      expect(res.body.organization.id).toBeUndefined();
       expect(res.body.organization.status).toBe('pending');
       expect(res.body.admin).toBeDefined();
       expect(res.body.admin.email).toBe(orgAdminEmail);
 
-      createdOrgId = res.body.organization.id;
+      // S2-06: NO Organization or User row exists before OTP verification
+      expect(await prisma.user.findFirst({ where: { email: orgAdminEmail } })).toBeNull();
+      expect(await prisma.organization.findFirst({ where: { contactEmail: orgOfficialEmail } })).toBeNull();
 
-      // Activate admin user status for login simulation
-      await prisma.user.update({
-        where: { email: orgAdminEmail },
-        data: { status: UserStatus.active },
+      // Verify OTP via /v1/auth/verify-otp to create pending Organization, User, and Membership
+      const otp = '778899';
+      await prisma.pendingRegistration.update({
+        where: { id: res.body.challengeId },
+        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
       });
+      await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ userId: res.body.challengeId, code: otp, purpose: 'verify_account' })
+        .expect(200);
+
+      const createdOrg = await prisma.organization.findFirst({
+        where: { contactEmail: orgOfficialEmail },
+      });
+      expect(createdOrg).toBeDefined();
+      expect(createdOrg!.status).toBe('pending');
+      createdOrgId = createdOrg!.id;
     });
 
     it('should reject registration if official email already exists', async () => {
@@ -329,7 +343,7 @@ describe('Organizations & API Clients System (e2e)', () => {
         .send({
           fullName: `Dr. Tariq ${testRunId}`,
           email: doctorEmail,
-          phone: `+92333${testRunId}`,
+          phone: `+923330${testRunId}`,
           password,
           registrationNumber: `PMDC-${testRunId}`,
           registrationAuthority: 'PMDC',
