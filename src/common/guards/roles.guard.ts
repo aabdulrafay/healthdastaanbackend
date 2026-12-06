@@ -10,6 +10,7 @@ import {
 import { ModulesContainer, Reflector } from '@nestjs/core';
 import { AdminRole, OrgStaffRole, UserRole } from '@prisma/client';
 import { ROLES_KEY } from 'src/common/decorators/roles.decorator';
+import { ALLOW_APPLICATION_SESSION_KEY } from 'src/common/decorators/allow-application-session.decorator';
 
 export const VALID_SYSTEM_ROLES: ReadonlySet<string> = new Set<string>([
   ...Object.values(UserRole),
@@ -93,6 +94,22 @@ export class RolesGuard implements CanActivate, OnModuleInit {
 
     if (!user) {
       throw new ForbiddenException('Access denied: user is not authenticated');
+    }
+
+    if (user.isApplicationSession) {
+      const allowAppSession = this.reflector.getAllAndOverride<boolean>(
+        ALLOW_APPLICATION_SESSION_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      const allowsApplicantRole =
+        requiredRoles.includes('patient') || requiredRoles.includes('practitioner');
+      if (allowAppSession && allowsApplicantRole) {
+        return true;
+      }
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Application session token is not permitted to access this endpoint',
+      });
     }
 
     const userRoles: string[] = Array.isArray(user.roles)

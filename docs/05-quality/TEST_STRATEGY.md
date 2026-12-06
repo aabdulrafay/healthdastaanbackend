@@ -1,6 +1,6 @@
 # Test Strategy & Isolation Rules
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Backend test pyramid, contract parity verification, RLS database E2E tests, isolated test environments, and execution commands
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Backend test pyramid, contract parity verification, RLS database E2E tests, isolated test environments, and execution commands
 
 ---
 
@@ -46,17 +46,17 @@ npm run openapi:export
 npx jest --config ./test/jest-e2e.json --runInBand --forceExit test/zero-trust.e2e-spec.ts
 ```
 
-### Full E2E Suite (Isolated Test DB)
+### Full E2E Suite (Isolated Test DB + `NOBYPASSRLS` Role)
+
+`test/database/database-rls.e2e-spec.ts` executes its `14` RLS and constraint assertions when `RUN_DB_TESTS=true` is set alongside a `DATABASE_URL_APP` pointing to the `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) role created by [prisma/sql/create_app_role.sql](../../prisma/sql/create_app_role.sql). Both `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` provision this role and run the full `254`-test suite with `RUN_DB_TESTS=true`.
 
 ```bash
 npx prisma migrate deploy
 npx prisma db seed
-npm run test:e2e
+RUN_DB_TESTS=true npm run test:e2e
 ```
 
-### Database RLS Verification (`NOBYPASSRLS`)
-
-`test/database/database-rls.e2e-spec.ts` skips RLS assertions unless `RUN_DB_TESTS=true` is explicitly set alongside a `DATABASE_URL_APP` pointing to the `healthdastaan_app` (`NOBYPASSRLS`) role created by [prisma/sql/create_app_role.sql](../../prisma/sql/create_app_role.sql):
+To run only the `14` RLS/constraint tests locally:
 
 ```bash
 RUN_DB_TESTS=true npx jest --config ./test/jest-e2e.json --runInBand --forceExit test/database/database-rls.e2e-spec.ts

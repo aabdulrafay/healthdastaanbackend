@@ -13,6 +13,7 @@ import {
   Gender,
   OrganizationStatus,
 } from '@prisma/client';
+import { loginAdminWithMfa } from './helpers/mfa.helper';
 
 jest.setTimeout(120000);
 
@@ -169,17 +170,11 @@ describe('Identity Module — M3 (e2e)', () => {
     patientBeta = pB.id;
 
     // ---- Login all users ----
-    const saLogin = await request(app.getHttpServer()).post('/v1/auth/login').send({
-      identifier: superAdminEmail,
-      password,
-    });
-    superAdminToken = saLogin.body.accessToken;
+    const saLogin = await loginAdminWithMfa(app, superAdminEmail, password, { prisma });
+    superAdminToken = saLogin.accessToken;
 
-    const vaLogin = await request(app.getHttpServer()).post('/v1/auth/login').send({
-      identifier: verificationAdminEmail,
-      password,
-    });
-    verificationAdminToken = vaLogin.body.accessToken;
+    const vaLogin = await loginAdminWithMfa(app, verificationAdminEmail, password, { prisma });
+    verificationAdminToken = vaLogin.accessToken;
 
     const ruLogin = await request(app.getHttpServer()).post('/v1/auth/login').send({
       identifier: regularUserEmail,

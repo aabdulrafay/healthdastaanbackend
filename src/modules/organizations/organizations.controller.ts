@@ -22,7 +22,7 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { OrganizationsService } from './organizations.service';
-import { RegisterOrganizationDto, CreateApiClientDto } from './dto';
+import { RegisterOrganizationDto, OrganizationRegistrationResponseDto, CreateApiClientDto } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -52,11 +52,15 @@ export class OrganizationsController {
   @RequireFeatureFlag('organizations.register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Register a new healthcare organization (Hospital / Clinic / Laboratory)',
+    summary: 'Initiate healthcare organization registration (OTP-first)',
     description:
-      'Creates a pending organization, registers its primary owner/administrator, and dispatches a verification code. Platform admin approval is required before full activation.',
+      'Stages an organization registration and dispatches an email verification OTP to the prospective owner/admin. The organization, owner user, and membership are persisted only after OTP verification. Platform admin approval is required before activation.',
   })
-  @ApiResponse({ status: HttpStatus.CREATED, description: 'Organization successfully registered' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Organization registration staged and email OTP challenge issued',
+    type: OrganizationRegistrationResponseDto,
+  })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation failed' })
   @ApiResponse({
     status: HttpStatus.CONFLICT,

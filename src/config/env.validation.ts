@@ -84,7 +84,13 @@ export const envSchema = z.object({
 }).refine((data) => data.CNIC_ENCRYPTION_KEY !== data.CNIC_HMAC_SECRET, {
   message: 'CNIC_ENCRYPTION_KEY and CNIC_HMAC_SECRET must not reuse the same key',
   path: ['CNIC_ENCRYPTION_KEY'],
-});
+}).refine(
+  (data) => data.NODE_ENV !== 'production' || Boolean(data.DATABASE_URL_APP?.trim()),
+  {
+    message: 'DATABASE_URL_APP is required when NODE_ENV is production',
+    path: ['DATABASE_URL_APP'],
+  },
+);
 
 export type EnvConfig = z.infer<typeof envSchema>;
 

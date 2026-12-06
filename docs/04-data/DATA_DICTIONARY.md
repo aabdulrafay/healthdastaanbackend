@@ -1,8 +1,8 @@
-# HealthDastaan Database Data Dictionary (`47` Tables — P3 Hardened)
+# HealthDastaan Database Data Dictionary (`50` Tables — S2-2 Hardened)
 
-- **Last Updated:** 2026-12-04 (`fix/p3-db-hardening`)
-- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`47` tables, `52` enums), `prisma/migrations/*` (`16` migrations), `prisma/sql/create_app_role.sql`
-- **Backend Branch:** `fix/p3-db-hardening`
+- **Last Updated:** 2026-12-06 (`fix/s2-2-backend`)
+- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`50` tables, `53` enums), `prisma/migrations/*` (`19` migrations), `prisma/sql/create_app_role.sql`
+- **Backend Branch:** `fix/s2-2-backend`
 
 > **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
 > - **Fail-Closed RLS (`consents`, `audit_log`) & Forced Patient RLS (`patients`, `patient_identifiers`):** Replaced `ELSE true` / `WITH CHECK (true)` fallbacks with `app_is_admin()` (`app.is_admin`) and `app_is_system()` (`app.system_context`); enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.
@@ -17,7 +17,7 @@
 
 | Role | Created Where | Privileges | `BYPASSRLS`? | Runtime Usage & Gap |
 |---|---|---|---|---|
-| `neondb_owner` (or Postgres superuser / schema owner) | Neon / Postgres provisioning (`DATABASE_URL`) | Full DDL/DML ownership on `public` schema, trigger/extension creation | **YES (`BYPASSRLS` effective)** | **Fail-Open Fallback in Code:** `PrismaService` (`src/database/prisma.service.ts`) connects using `DATABASE_URL_APP` only if set, otherwise falls back to `DATABASE_URL` (`neondb_owner`). In `.env`, `DATABASE_URL_APP` IS set to `healthdastaan_app`, so `.env` enforces RLS at runtime, though omitting `DATABASE_URL_APP` in other environments silently disables RLS. |
+| `neondb_owner` (or Postgres superuser / schema owner) | Neon / Postgres provisioning (`DATABASE_URL`) | Full DDL/DML ownership on `public` schema, trigger/extension creation | **YES (`BYPASSRLS` effective)** | **Production Fail-Closed (`S2-08`):** `PrismaService.onModuleInit()` now refuses startup in `NODE_ENV=production` if `DATABASE_URL_APP` is unset or `pg_roles` reports `rolsuper = true` or `rolbypassrls = true`. `GET /v1/health/ready` exposes live `rls` role enforcement status. |
 | `healthdastaan_app` | `prisma/sql/create_app_role.sql` *(manual SQL script, NOT a Prisma migration)* | `LOGIN NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION`; `SELECT, INSERT, UPDATE, DELETE` on domain tables; **`REVOKE UPDATE, DELETE ON "audit_log"` and `"patient_merge_history"`** | **NO (`NOBYPASSRLS`)** | Active runtime role in `.env` (`DATABASE_URL_APP`). Note: `create_app_role.sql` is excluded from core `prisma/migrations/`, so fresh CI databases created solely via `prisma migrate deploy` must grant or run it separately (`20261203120000_add_pending_registrations` conditionally grants on `pending_registrations` if the role exists). |
 
 ---
@@ -37,8 +37,8 @@ All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdast
   - **`audit_log`**: Fail-closed (`ELSE true` and `WITH CHECK (true)` removed). Read requires `app_is_admin()`, `app_is_system()`, `patient_id = app_patient_id()`, `organization_id = app_org_id()`, or `actor_user_id = app_user_id()`; insert requires `app_is_context_set() OR app_is_admin() OR app_is_system()`. Append-only trigger `audit_log_prevent_mutation` blocks all `UPDATE`/`DELETE`.
   - **`patients` & `patient_identifiers`**: RLS enabled & `FORCE`d. Permits `app_patient_id()`, creating/owning `app_org_id()`, `app_authorized_patient_ids()`, `app_is_identity_correction()`, `app_is_admin()`, or `app_is_system()`.
 
-### B. Tables WITHOUT RLS (`18` Tables)
-`users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `availability_slots`, `knowledge_chunks`, `device_tokens`.
+### B. Tables WITHOUT RLS (`21` Tables)
+`users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `mfa_challenges`, `mfa_recovery_codes`, `application_sessions`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `availability_slots`, `knowledge_chunks`, `device_tokens`.
 
 ---
 
@@ -78,8 +78,10 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `phone_verified_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Time phone OTP verified | N/A | Unused when SMS OTP is only mocked to logs. |
 | `failed_login_count` | `INT` | No | `0` | Consecutive failed password counter | N/A | Resets to 0 after lock or success. |
 | `locked_until` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Temporary brute-force lockout end | N/A | None. |
-| `mfa_enabled` | `BOOLEAN` | No | `false` | Whether TOTP MFA is active | N/A | **Critical (`FR-097`):** Seeded & created admin accounts set `false`; column is completely unused in `AuthService.login`! |
-| `mfa_secret_encrypted` | `TEXT` | Yes | `NULL` | Encrypted TOTP secret | N/A | **Critical:** Never populated or verified anywhere in backend (`UC-02`, `BR-M9-01`). |
+| `mfa_enabled` | `BOOLEAN` | No | `false` | Whether TOTP MFA is active (mandatory on all platform admin logins per `S2-01`) | N/A | Enforced on `/v1/admin/*` and `/v1/identity/*` via `MfaVerifiedGuard`. |
+| `mfa_secret_encrypted` | `TEXT` | Yes | `NULL` | AES-256-GCM encrypted TOTP base32 secret | N/A | Populated during `POST /v1/auth/mfa/setup/verify`. |
+| `mfa_last_used_step` | `INT` | Yes | `NULL` | Last accepted 30-second TOTP time step (prevents code replay within step window) | N/A | Updated atomically on `setup/verify`, `challenge`, and recovery-code regeneration. |
+| `mfa_enrolled_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Timestamp when admin TOTP MFA was first enrolled | N/A | Cleared on `POST /v1/admin/admins/:id/mfa/reset`. |
 | `last_login_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Timestamp of last login | N/A | None. |
 | `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Record creation time | N/A | None. |
 | `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Last update time | N/A | None. |
@@ -121,6 +123,7 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `expires_at` | `TIMESTAMPTZ(6)` | No | — | Expiration timestamp | N/A | None. |
 | `revoked_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Revocation timestamp | N/A | Revoking refresh token does not revoke active short-lived access JWTs (`M9-G08`). |
 | `replaced_by_id` | `UUID` (FK self) | Yes | `NULL` | Next token in rotation chain | N/A | None. |
+| `mfa_verified` | `BOOLEAN` | No | `false` | Preserves MFA state across admin refresh rotation (`S2-01`) | N/A | Checked by `JwtStrategy` and `MfaVerifiedGuard`. |
 | `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
 | `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | — |
 
@@ -142,7 +145,7 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
 |---|---|---|---|---|---|---|
 | `id` | `UUID` (`@id`) | No | `gen_random_uuid()` | Temporary registration challenge UUID | N/A (Pre-OTP staging) | Cleaned up on expiry or registration completion. |
-| `registration_type` | `UserRole` (`enum`) | No | — | `patient` or `practitioner` | N/A | Staged challenge prevents unverified rows in `users`/`patients`/`practitioners`. |
+| `registration_type` | `PendingRegistrationType` (`enum`) | No | — | `patient`, `practitioner`, or `organization` (`S2-06`) | N/A | Staged challenge prevents unverified rows in `users`/`patients`/`practitioners`/`organizations`. |
 | `email` / `phone` | `TEXT` | Yes | `NULL` | Normalized contact channel | N/A | Indexed for resend & stale cleanup. |
 | `cnic_lookup_hash` / `registration_number` | `TEXT` | Yes | `NULL` | Pre-verified identity/PMDC lookup keys | N/A | Indexed for duplicate/stale challenge cleanup. |
 | `channel` / `code_hash` | `VerificationChannel` / `TEXT` | No | — | Delivery channel & SHA-256 hashed 6-digit OTP | N/A | Rotated cleanly on `/v1/auth/resend-otp`. |
@@ -150,6 +153,33 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `last_sent_at` / `expires_at` / `consumed_at` | `TIMESTAMPTZ(6)` | No / No / Yes | `now()` / — / `NULL` | Challenge dispatch, expiry & atomic claim timestamps | N/A | Claimed atomically inside `verifyOtp` `$transaction`. |
 | `payload_json` | `JSONB` | No | — | Registration metadata (bcrypt `passwordHash` + AES-256-GCM encrypted CNIC) | N/A | Zero plaintext passwords or CNICs persisted. |
 | `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 5C: `mfa_challenges` — RLS: **NO** *(Added in S2-2 migration `20261206120000_s2_2_mfa_and_application_sessions`)*
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Single-use admin MFA challenge ID (`jti` in `mfaToken`) | N/A | — |
+| `user_id` | `UUID` (FK->`users`, cascade delete) | No | — | Target platform admin user ID | N/A | Indexed (`[user_id]`). |
+| `purpose` | `TEXT` | No | — | `enroll` or `challenge` | N/A | Binds token to enrollment or sign-in challenge flow. |
+| `pending_secret_encrypted` | `TEXT` | Yes | `NULL` | AES-256-GCM encrypted candidate TOTP secret during enrollment | N/A | Promoted to `users.mfa_secret_encrypted` only after valid TOTP proof. |
+| `attempts` | `INT` | No | `0` | Failed verification attempts against challenge | N/A | Invalidates challenge after 5 failed attempts. |
+| `expires_at` / `consumed_at` | `TIMESTAMPTZ(6)` | No / Yes | — / `NULL` | 5-minute TTL and atomic single-use claim timestamp | N/A | Indexed (`[expires_at]`). |
+| `ip_address` / `created_at` | `TEXT` / `TIMESTAMPTZ(6)` | Yes / No | `NULL` / `now()` | Request IP and creation time | N/A | — |
+
+### Table 5D: `mfa_recovery_codes` — RLS: **NO** *(Added in S2-2 migration `20261206120000_s2_2_mfa_and_application_sessions`)*
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Recovery code record UUID | N/A | — |
+| `user_id` | `UUID` (FK->`users`, cascade delete) | No | — | Owner admin user ID | N/A | Indexed (`[user_id]`). |
+| `code_hash` | `TEXT` | No | — | SHA-256 hash of normalized single-use recovery code | N/A | Cleartext codes never stored. |
+| `used_at` / `created_at` | `TIMESTAMPTZ(6)` | Yes / No | `NULL` / `now()` | Single-use consumption timestamp and creation time | N/A | Consumed atomically (`WHERE used_at IS NULL`). |
+
+### Table 5E: `application_sessions` — RLS: **NO** *(Added in S2-2 migration `20261206120000_s2_2_mfa_and_application_sessions`)*
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `uuid()` | Revocable limited practitioner application session ID (`jti`) | N/A | — |
+| `user_id` | `UUID` (FK->`users`, cascade delete) | No | — | Applicant user UUID | N/A | Indexed (`[user_id]`). |
+| `scope` | `TEXT` | No | `'practitioner_application'` | Limited OAuth-style application scope | N/A | Rejected outside `@AllowApplicationSession()` endpoints. |
+| `expires_at` / `revoked_at` / `created_at` | `TIMESTAMPTZ(6)` | No / Yes / No | — / `NULL` / `now()` | 10-minute TTL and explicit revocation timestamp | N/A | Revoked on logout, rejection, or revocation. |
 
 ### Table 6: `patients` — RLS: **NO** | MPI Dependency: **Core Canonical Record (`id`, `user_id`, `given_name`, `family_name`, `dob`, `gender`, `created_by_organization_id`)**
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
@@ -261,20 +291,22 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `bio` | `TEXT` | Yes | `NULL` | Clinical biography | `Practitioner.extension` | No update endpoint exists (`UC-03` step 5). |
 | `registration_country` | `VARCHAR(2)` | Yes | `'PK'` | Licensing country code | `Practitioner.qualification.extension` | None. |
 | `verified` | `BOOLEAN` | No | `false` | Legacy duplicate boolean column | `Practitioner.active` | **Deprecated (P2):** Removed from all TypeScript runtime checks (`verificationStatus === 'approved'` is single source of truth; P3 drops column). |
-| `verification_status` | `ApprovalStatus` (`enum`) | No | `'pending'` | `pending\|approved\|rejected` | N/A | Missing `reject_reason` column directly on `practitioners` (stored only on credentials or audit log, hindering rejected doctor view `UC-04` step 5!). |
-| `verified_by_user_id` / `verified_at` | `UUID` / `TIMESTAMPTZ(6)` | Yes | `NULL` | Approving/rejecting admin & timestamp | N/A | Can be overwritten twice because atomic `WHERE verification_status = 'pending'` guard is absent (`UC-04`). |
+| `verification_status` | `ApprovalStatus` (`enum`) | No | `'pending'` | `pending\|approved\|rejected` | N/A | Atomically guarded (`WHERE verification_status = 'pending'` / `'approved'`). |
+| `rejection_reason` | `TEXT` | Yes | `NULL` | Applicant-visible rejection or revocation reason (`S2-05` / `S2-04`) | N/A | Returned in `GET /v1/practitioners/me/application` and `403 PRACTITIONER_REJECTED`. |
+| `resubmitted_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Timestamp of last application resubmission (`S2-05`) | N/A | Updated by `POST /v1/practitioners/me/application/resubmit`. |
+| `verified_by_user_id` / `verified_at` | `UUID` / `TIMESTAMPTZ(6)` | Yes | `NULL` | Approving/rejecting admin & timestamp | N/A | Set atomically inside approval/rejection transaction. |
 | `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
 
 ### Table 14: `practitioner_credentials` — RLS: **NO**
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
 |---|---|---|---|---|---|---|
-| `id` | `UUID` (`@id`) | No | `uuid()` | Credential document UUID | N/A | Zero upload or admin view endpoints exist in `AuthController` or `AdminController`! |
+| `id` | `UUID` (`@id`) | No | `uuid()` | Credential document UUID | N/A | Uploaded via `POST /v1/practitioners/me/credentials` and deleted while pending via `DELETE .../credentials/:id`. |
 | `practitioner_id` | `UUID` (FK->`practitioners`) | No | — | Applicant practitioner UUID | N/A | Indexed. |
-| `doc_type` | `TEXT` | No | — | Document kind (`pmdc_license`, `degree`, `cnic`) | N/A | None. |
-| `file_key` | `TEXT` | No | — | Cloudflare R2 private object key | N/A | Admin portal expects file preview/download (`UC-04` step 2) which has no signed-URL endpoint. |
-| `file_name` / `content_type` / `size_bytes` | `TEXT` / `TEXT` / `INT` | No | — | Upload metadata | N/A | None. |
-| `status` | `ApprovalStatus` (`enum`) | No | `'pending'` | Document review outcome | N/A | None. |
-| `reviewed_by_user_id` / `reviewed_at` / `reject_reason` | `UUID` / `TIMESTAMPTZ` / `TEXT` | Yes | `NULL` | Admin review outcome fields | N/A | Populated nowhere in `AdminService` except if manually updated. |
+| `doc_type` | `TEXT` | No | — | Document kind (`pmdc_license`, `degree`, `cnic_front`, etc.) | N/A | Validated against allowlist. |
+| `file_key` | `TEXT` | No | — | Cloudflare R2 / S3 private object key | N/A | Never exposed publicly; streamed only via admin backend proxy. |
+| `file_name` / `content_type` / `size_bytes` | `TEXT` / `TEXT` / `INT` | No | — | Upload metadata | N/A | Validated via `FileUploadValidator` (<= 5MB, magic bytes). |
+| `status` | `ApprovalStatus` (`enum`) | No | `'pending'` | Document review outcome (`pending\|approved\|rejected`) | N/A | Updated alongside application approve/reject; only `pending` rows can be deleted. |
+| `reviewed_by_user_id` / `reviewed_at` / `reject_reason` | `UUID` / `TIMESTAMPTZ` / `TEXT` | Yes | `NULL` | Admin review outcome fields | N/A | Populated by `AdminRepository.updatePractitionerVerification`. |
 | `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
 
 ### Table 15: `practitioner_roles` — RLS: **NO**

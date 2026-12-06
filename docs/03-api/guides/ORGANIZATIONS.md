@@ -1,6 +1,6 @@
 # Organizations & Practitioner Directory API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/organizations/*`, `/v1/practitioners/me`, and `/v1/directory/practitioners*` endpoints
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/organizations/*`, `/v1/practitioners/me`, and `/v1/directory/practitioners*` endpoints
 
 Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modules/practitioners/practitioners.controller.ts` · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -32,5 +32,10 @@ Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modu
 
 - **Role Naming**: Backend uses `org_staff` (with membership sub-roles `org_owner`, `org_admin`, `org_staff`), not `org_owner` as a top-level `UserRole` or `hospital_admin`.
 - **Solo Practitioner Org**: Independent practitioners receive a `pending` solo `Organization` (`isIndividual: true`) activated atomically upon admin practitioner approval.
-- **Open Defect `S2-06`**: `POST /v1/organizations/register` still creates `Organization` and `User` (`pending_verification`) before OTP verification; migration to `pending_registrations` is scheduled in `S2-2`.
+- **Organization OTP verification (`S2-06`)**: The registration `201` returns a top-level `challengeId`, `channel: email`, `expiresIn` (600 seconds), and `retryAfterSeconds` (60 seconds). The compatibility `userId` repeats the challenge ID. The `organization` and `admin` objects summarize the staged submission. Use `challengeId`, the emailed code and `purpose: verify_account` with `POST /v1/auth/verify-otp`. Successful verification creates the pending organization, its owner account, and the membership. The top-level `200` body includes `message`, `userId`, `roles`, and `organizationId`. See the [auth guide](AUTH.md#practitioner-application-responses) for practitioner application credentials.
 
+## Integration credentials
+
+Create an API client with its name and scopes. Save the `clientSecret` on creation because later reads omit it. Exchange `clientId` and `clientSecret` as JSON at `POST /v1/auth/client-credentials`. The result contains `access_token`, `token_type: Bearer`, `expires_in: 3600`, and a space-delimited `scope`.
+
+The backend records the successful exchange in the audit log. Protected routes that accept these tokens recheck the active API client and verified organization in the JWT strategy. Revoking the client therefore cuts off access before token expiry. The [auth guide](AUTH.md) covers interactive user sessions.

@@ -12,11 +12,13 @@ import * as bcrypt from 'bcrypt';
 import { OrganizationsService } from './organizations.service';
 import { OrganizationsRepository } from './organizations.repository';
 import { AuditService } from '../audit/audit.service';
-import { OrganizationStatus, OrgStaffRole } from '@prisma/client';
+import { OrganizationStatus, OrgStaffRole, PendingRegistrationType } from '@prisma/client';
+import { AuthRepository } from '../auth/auth.repository';
 
 describe('OrganizationsService', () => {
   let service: OrganizationsService;
   let repo: jest.Mocked<OrganizationsRepository>;
+  let authRepo: any;
   let auditService: jest.Mocked<AuditService>;
   let jwtService: jest.Mocked<JwtService>;
 
@@ -78,10 +80,17 @@ describe('OrganizationsService', () => {
       get: jest.fn().mockReturnValue('mock_secret'),
     };
 
+    const mockAuthRepo = {
+      cleanupExpiredPendingRegistrations: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteStalePendingRegistrationsForIdentity: jest.fn().mockResolvedValue(undefined),
+      createPendingRegistration: jest.fn().mockResolvedValue({ id: 'org-challenge-1' }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrganizationsService,
         { provide: OrganizationsRepository, useValue: mockRepo },
+        { provide: AuthRepository, useValue: mockAuthRepo },
         { provide: AuditService, useValue: mockAudit },
         { provide: JwtService, useValue: mockJwt },
         { provide: ConfigService, useValue: mockConfig },
@@ -90,6 +99,7 @@ describe('OrganizationsService', () => {
 
     service = module.get<OrganizationsService>(OrganizationsService);
     repo = module.get(OrganizationsRepository);
+    authRepo = module.get(AuthRepository);
     auditService = module.get(AuditService);
     jwtService = module.get(JwtService);
   });
@@ -109,25 +119,29 @@ describe('OrganizationsService', () => {
       nationality_code: 'PK',
     };
 
-    it('should successfully register a pending organization and dispatch verification', async () => {
+    it('should stage pending organization registration via PendingRegistration WITHOUT creating User/Organization before OTP (S2-06)', async () => {
       repo.findOrganizationByEmail.mockResolvedValue(null);
       (repo as any).prisma.user.findFirst.mockResolvedValue(null);
-      repo.createOrganizationWithAdmin.mockResolvedValue({
-        organization: mockOrg as any,
-        adminUser: mockAdminUser as any,
-        member: { id: 'mem-1' } as any,
-        verificationCode: { id: 'vc-1' } as any,
-      });
 
       const result = await service.registerOrganization(dto);
 
-      expect(result.organization.id).toBe(mockOrg.id);
+      expect(result.challengeId).toBe('org-challenge-1');
+      expect(result.userId).toBe('org-challenge-1');
+      expect(result.channel).toBe('email');
       expect(result.organization.status).toBe(OrganizationStatus.pending);
-      expect(result.admin.id).toBe(mockAdminUser.id);
+      expect(result.organization.official_email).toBe('info@nationalhospital.pk');
+      expect(result.admin.email).toBe('admin@nationalhospital.pk');
+      expect(repo.createOrganizationWithAdmin).not.toHaveBeenCalled();
+      expect(authRepo.createPendingRegistration).toHaveBeenCalledWith(
+        expect.objectContaining({
+          registrationType: PendingRegistrationType.organization,
+          email: 'admin@nationalhospital.pk',
+        }),
+      );
       expect(auditService.log).toHaveBeenCalledWith(
         expect.objectContaining({
-          actionCode: 'ORGANIZATION_REGISTERED',
-          resourceId: mockOrg.id,
+          actionCode: 'ORGANIZATION_REGISTRATION_INITIATED',
+          resourceId: 'org-challenge-1',
         }),
       );
     });

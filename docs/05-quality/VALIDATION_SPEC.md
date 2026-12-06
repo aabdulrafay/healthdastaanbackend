@@ -1,9 +1,9 @@
 # Input Validation Specification
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Backend DTO validation rules, custom validators, and file upload constraints derived from source code
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Backend DTO validation rules, custom validators, and file upload constraints derived from source code
 
 All incoming HTTP payloads pass through the global NestJS `ValidationPipe` (`src/main.ts`):
-- `whitelist: true` — strips properties without `class-validator` decorators.
+- `whitelist: true` — identifies properties without `class-validator` decorators for whitelist enforcement.
 - `forbidNonWhitelisted: true` — rejects unknown keys with `400 BAD_REQUEST`.
 - `transform: true` with `enableImplicitConversion: false` — prevents silent type coercion.
 
@@ -28,13 +28,13 @@ Client validation (Zod in Next.js, Dart validators in Flutter) exists solely for
 
 | Field | DTO(s) | Validation Rules in Code |
 |---|---|---|
-| `email` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsOptional()`, `@IsEmail()`; required if `phone` omitted (`@RequireAtLeastOne(['email', 'phone'])`) |
-| `phone` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsOptional()`, `@Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/)` (E.164 or Pakistani `03XXXXXXXXX` mobile) |
+| `email` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsOptional()`, `@IsEmail()`; `RegisterPractitionerDto` requires `email` or `phone` (`@RequireAtLeastOne(['email', 'phone'])`); `RegisterPatientDto` requires `phone` (FR-001) |
+| `phone` | `RegisterPatientDto`, `RegisterPractitionerDto` | `RegisterPatientDto`: `@IsNotEmpty()`, `@Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/)` (required E.164 / Pakistani mobile, normalized to `+92`); `RegisterPractitionerDto`: `@IsOptional()`, same regex |
 | `password` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsNotEmpty()`, `@IsStrongPassword()` |
 | `nationality_code` / `nationalityCode` | `RegisterPatientDto`, `RegisterPractitionerDto` | `nationality_code` `@IsNotEmpty()`, `@Length(2, 2)`, `@Matches(/^[A-Za-z]{2}$/)` |
-| `fullName` / `givenName` / `familyName` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@RequireAtLeastOne(['fullName', 'givenName'])`; `fullName` `@MinLength(2)`; `givenName` `@MinLength(1)` |
-| `dateOfBirth` / `dob` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsOptional()`, `@IsDateString()`, `@IsPastDate(125)` (`YYYY-MM-DD`) |
-| `gender` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsOptional()`, `@IsEnum(['male', 'female', 'other', 'unknown'])` |
+| `fullName` / `givenName` / `familyName` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@RequireAtLeastOne(['fullName', 'givenName'])`; `fullName` `MinLength(2)` `MaxLength(150)`; `givenName` `MinLength(1)` `MaxLength(100)`; `familyName` `MaxLength(100)` |
+| `dateOfBirth` / `dob` | `RegisterPatientDto`, `RegisterPractitionerDto` | Strictly `YYYY-MM-DD` regex (`@Matches(/^\d{4}-\d{2}-\d{2}$/)`) + `@IsPastDate(125)`; required for `RegisterPatientDto` (UC-01), optional for `RegisterPractitionerDto` |
+| `gender` | `RegisterPatientDto`, `RegisterPractitionerDto` | `RegisterPatientDto`: `@IsNotEmpty()`, `@IsEnum(['male', 'female', 'other', 'unknown'])`; optional on `RegisterPractitionerDto` |
 | `nationalId` / `cnic` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsOptional()`, `@IsString()`, `@Length(4, 30)` *(normalized to 13 digits when Pakistani CNIC)* |
 | `acceptedTerms` | `RegisterPatientDto`, `RegisterPractitionerDto` | `@IsOptional()`, `@IsBoolean()`, `@Equals(true)` |
 | `registrationNumber` | `RegisterPractitionerDto` | `@IsNotEmpty()`, `@IsString()`, `@Length(3, 50)` |
@@ -75,7 +75,20 @@ Client validation (Zod in Next.js, Dart validators in Flutter) exists solely for
 
 ---
 
-## 3. Known Validation Gaps (Tracked in `DEFECTS.md`)
+## 3. Clinical Domain Validation (`S2-02` & `S2-07`)
 
-- **`S2-07`**: `CreateAllergyDto` lacks `category`, `type`, `criticality`, `verificationStatus`; `CreateObservationDto` lacks LOINC `codeSystem` allowlist and UCUM `unitCode` enforcement.
-- **Cross-App Alignment (`S2-1` / `U1`)**: Standardized Pakistani CNIC (`13` digits, `XXXXX-XXXXXXX-X`) and phone (`+923XXXXXXXXX`) normalization rules across Mobile, Web, and Admin will be codified in `01-requirements/AUTH_FLOWS.md`.
+- **Patient PHR Organization Attribution (`S2-02`)**: Patient clinical creation DTOs (`CreateObservationDto`, `CreateConditionDto`, `CreateMedicationStatementDto`, `CreateAllergyDto`, `CreateDocumentDto`) omit `organizationId`; `PhrService` forces `SYSTEM_ORGANIZATION_ID` on all patient-role writes (`forbidNonWhitelisted: true` rejects spoofed `organizationId`). Exception: `CreateIdentifierDto` permits `organizationId` only for `hospital_mrn`, verified active (`verified`) in DB and stored `unverified`.
+- **Allergy Enums & Observation Terminology (`S2-07`)**: `CreateAllergyDto` and `UpdateAllergyDto` validate optional `category` (`AllergyCategory`), `type` (`AllergyType`), `criticality` (`AllergyCriticality`), and `verificationStatus` (`AllergyVerificationStatus`). `CreateObservationDto` validates `codeSystem` against `['http://loinc.org']` and `unitCode` against the UCUM allowlist (`ALLOWED_UCUM_UNIT_CODES`).
+- **Cross-App Alignment (`U1`)**: Standardized Pakistani CNIC (`13` digits, `XXXXX-XXXXXXX-X`) and phone (`+923XXXXXXXXX`) normalization rules across Mobile, Web, and Admin are documented in `01-requirements/AUTH_FLOWS.md`.
+
+## 4. Sign-in, verification and recovery payloads
+
+| Operation | Client input and service checks |
+| --- | --- |
+| Login | Required non-empty string `identifier` and string `password` with at least eight characters. Optional string `deviceToken` and platform `android`, `ios` or `web`. |
+| Verify OTP | `code` must be a six-digit string and `purpose` must be `verify_account` or `reset_password`. Supply a UUID v4 `challengeId` or `userId`, or an `identifier`, according to the flow. Auth logic checks expiry and caps failed attempts. |
+| Resend or request recovery OTP | Required string `identifier`. Resend also accepts `purpose` and defaults to `verify_account`. |
+| Reset password | Identify the account by `identifier` or legacy UUID v4 `userId`. Supply the six-digit string `code` and `newPassword` satisfying `IsStrongPassword`. |
+| Refresh | Required non-empty string `refreshToken`. The service validates the stored credential and rotates it. |
+
+For inline validation, trim ordinary text inputs and omit absent optional fields where the DTO permits omission. Preserve passwords and OTP strings as entered. Use a safe localized fallback when a server error cannot be attributed to an input, and retain the request ID for support without logging sensitive values.

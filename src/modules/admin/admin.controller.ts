@@ -27,9 +27,9 @@ import { AdminService } from './admin.service';
 import {
   ListPractitionersQueryDto,
   ListUsersQueryDto,
-  UpdatePractitionerVerificationDto,
   ApprovePractitionerDto,
   RejectPractitionerDto,
+  RevokePractitionerDto,
   PractitionerDecisionResponseDto,
   UpdateUserStatusDto,
   CreateAdminDto,
@@ -41,13 +41,14 @@ import { ListOrganizationsQueryDto, UpdateOrganizationStatusDto } from '../organ
 import { OrganizationsService } from '../organizations/organizations.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { MfaVerifiedGuard } from 'src/common/guards/mfa-verified.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 
 @ApiTags('Admin')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, MfaVerifiedGuard)
 @Controller('admin')
 export class AdminController {
   constructor(
@@ -192,6 +193,21 @@ export class AdminController {
     @Req() req: Request,
   ) {
     return this.adminService.deleteAdmin(id, admin.id, this.getClientIp(req));
+  }
+
+  @Post('admins/:id/mfa/reset')
+  @HttpCode(HttpStatus.OK)
+  @Roles('super_admin')
+  @ApiOperation({ summary: 'Reset TOTP MFA enrollment and revoke sessions for an admin (Super Admin only)' })
+  @ApiParam({ name: 'id', description: 'Admin User UUID', example: 'c0000000-0000-4000-8000-000000000001' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'MFA reset and sessions revoked' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Admin not found', type: ErrorResponseDto })
+  async resetAdminMfa(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.resetAdminMfa(id, admin.id, this.getClientIp(req));
   }
 
   // ============================================================================
@@ -352,33 +368,29 @@ export class AdminController {
     return this.adminService.rejectPractitioner(id, admin.id, dto.reason, this.getClientIp(req));
   }
 
-  @Patch('practitioners/:id/verification')
+  @Post('practitioners/:id/revoke')
+  @HttpCode(HttpStatus.OK)
   @Roles('super_admin', 'verification_admin')
   @ApiOperation({
-    summary: 'Update or revoke practitioner credential verification status',
-    deprecated: true,
+    summary: 'Revoke an approved practitioner verification (sets rejected, suspends solo org, revokes sessions, audited)',
   })
   @ApiParam({ name: 'id', description: 'Practitioner UUID', example: 'd0000000-0000-4000-8000-000000000001' })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: 'Practitioner verification status updated',
+    description: 'Practitioner approval revoked and tokens invalidated',
     type: PractitionerDecisionResponseDto,
   })
-  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Missing revocation reason', type: ErrorResponseDto })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Forbidden', type: ErrorResponseDto })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Practitioner not found', type: ErrorResponseDto })
-  async updatePractitionerVerification(
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'Practitioner is not approved', type: ErrorResponseDto })
+  async revokePractitioner(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: UpdatePractitionerVerificationDto,
+    @Body() dto: RevokePractitionerDto,
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ): Promise<PractitionerDecisionResponseDto> {
-    return this.adminService.updatePractitionerVerification(
-      id,
-      dto,
-      admin.id,
-      this.getClientIp(req),
-    );
+    return this.adminService.revokePractitioner(id, admin.id, dto.reason, this.getClientIp(req));
   }
 
   // ============================================================================

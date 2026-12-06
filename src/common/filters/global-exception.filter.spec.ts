@@ -1,5 +1,5 @@
 import { GlobalExceptionFilter } from './global-exception.filter';
-import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 describe('GlobalExceptionFilter', () => {
@@ -36,6 +36,22 @@ describe('GlobalExceptionFilter', () => {
 
   it('should be defined', () => {
     expect(filter).toBeDefined();
+  });
+
+  it.each([
+    ['/v1/auth/login', 'FORBIDDEN', 'mobile'],
+    ['/v1/auth/login', 'WRONG_PORTAL', 'https://example.test'],
+    ['/v1/auth/logout', 'WRONG_PORTAL', 'admin'],
+  ])('omits the destination for %s with %s and %s', (path, errorCode, destination) => {
+    mockRequest.path = path;
+    mockRequest.method = 'POST';
+    filter.catch(new ForbiddenException({ errorCode, destination, message: 'Denied' }), mockArgumentsHost);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 403,
+      errorCode,
+      message: 'Denied',
+      requestId: 'test-request-id-123',
+    });
   });
 
   it('should catch HttpException and return standard error format', () => {
@@ -152,5 +168,58 @@ describe('GlobalExceptionFilter', () => {
     } finally {
       process.env.NODE_ENV = originalEnv;
     }
+  });
+
+  it('should sanitize non-Error unknown throws without leaking details', () => {
+    filter.catch({ secret: 'db-password' }, mockArgumentsHost);
+
+    expect(mockStatus).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 500,
+      errorCode: 'INTERNAL_SERVER_ERROR',
+      message: 'An unexpected internal error occurred',
+      requestId: 'test-request-id-123',
+    });
+  });
+
+  it('should reject uncatalogued custom errorCode strings and fall back to status mapping', () => {
+    const { HttpException } = require('@nestjs/common');
+    const exception = new HttpException(
+      { errorCode: 'NOT_IN_CATALOGUE_CODE', message: 'Invalid' },
+      HttpStatus.BAD_REQUEST,
+    );
+
+    filter.catch(exception, mockArgumentsHost);
+
+    expect(mockStatus).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 400,
+      errorCode: 'BAD_REQUEST',
+      message: 'Invalid',
+      requestId: 'test-request-id-123',
+    });
+  });
+
+  it('should map 429 on /v1/auth paths to RATE_LIMITED and set Retry-After header when present', () => {
+    const { HttpException } = require('@nestjs/common');
+    mockRequest.url = '/v1/auth/login';
+    mockResponse.setHeader = jest.fn();
+
+    const exception = new HttpException(
+      { message: 'Too many attempts', retryAfterSeconds: 60 },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+
+    filter.catch(exception, mockArgumentsHost);
+
+    expect(mockResponse.setHeader).toHaveBeenCalledWith('Retry-After', '60');
+    expect(mockStatus).toHaveBeenCalledWith(HttpStatus.TOO_MANY_REQUESTS);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 429,
+      errorCode: 'RATE_LIMITED',
+      message: 'Too many attempts',
+      requestId: 'test-request-id-123',
+      retryAfterSeconds: 60,
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, IsOptional, IsEnum, MinLength } from 'class-validator';
+import { IsNotEmpty, IsString, IsOptional, IsEnum, MinLength, IsIn } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 
@@ -17,6 +17,17 @@ export class LoginDto {
   @IsString()
   @MinLength(8, { message: 'Password must be at least 8 characters long' })
   password: string;
+
+  @ApiPropertyOptional({
+    enum: ['mobile', 'doctor', 'org', 'admin'],
+    example: 'mobile',
+    description: 'Explicit portal intent evaluated server-side before issuing a full session',
+  })
+  @IsOptional()
+  @IsIn(['mobile', 'doctor', 'org', 'admin'], {
+    message: 'portal must be one of: mobile, doctor, org, admin',
+  })
+  portal?: 'mobile' | 'doctor' | 'org' | 'admin';
 
   @ApiPropertyOptional({
     example: 'fcm_device_token_abc',

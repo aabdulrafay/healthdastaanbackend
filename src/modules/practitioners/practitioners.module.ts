@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import {
   PractitionersController,
   DirectoryController,
@@ -6,6 +7,7 @@ import {
 import { PractitionersService } from './practitioners.service';
 
 @Module({
+  imports: [ConfigModule],
   controllers: [PractitionersController, DirectoryController],
   providers: [PractitionersService],
   exports: [PractitionersService],
