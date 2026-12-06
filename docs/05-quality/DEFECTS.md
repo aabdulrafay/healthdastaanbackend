@@ -128,6 +128,23 @@ The mobile branch `ui/u2-mobile` applies shared spacing, radii, labelled fields,
 
 The remaining U2 auth hints, profile fallbacks, clinical descriptors, shared-patient labels and audit labels are implemented. Unknown clinical observations continue to show their server-provided wording. S2-6 retains on-device assistive-technology and touch-target verification. U4 retains on-device English and Urdu RTL, text scaling and theme contrast verification. These device checks are pending.
 
+### U3 web implementation and verification
+
+| Web defect | Web implementation status |
+| --- | --- |
+| U-01, U-02, U-03, U-04, U-06, U-07, U-08 | **Closed (Web implementation)**. Shared color roles and dark palette, persisted system-aware theme, local fonts, card elevation, reduced motion and localized portal navigation are in place. |
+| U-16 | **Closed (Web implementation)**. Destructive credential deletion and API-client revocation require a confirmation reason. The unchanged DELETE contracts have no reason field. The browser does not persist or transmit the text. |
+| U-23 | **Closed (Web implementation)**. Dashboards use the existing count sources, unfinished views use a planned state, and public status reports the actual health probe. |
+| U-05, U-09–U-11, U-13–U-15, U-17–U-19, U-21, U-22, U-24 | **Closed (Web implementation)**. Shared components, localized formatting and notices, masked identifier previews, field associations, touch targets, and keyboard focus are implemented. Live and real-device checks remain pending below. |
+| U-20 | **Open (cross-client brand decision)**. Web uses the shared emblem. Cross-client asset policy remains a separate design decision. |
+
+The U3 follow-up web gate passed lint, typecheck, 81 unit tests, 32 Playwright scenarios and the production build. Eight axe scans on login and practitioner patients reported no serious or critical violations. Browser verification used synthetic role sessions and clinical data. Live status checks, writeback and destructive actions in a deployed environment remain pending. Cross-client findings remain tracked above.
+
+#### Web U3 live verification handoff
+
+- **S2-6 (pending live verification).** Check deployed sign-in, OTP delivery and recovery with authorized test accounts. Exercise profile reads, clinical writeback and API-client actions in an approved isolated environment.
+- **U4 (pending manual verification).** Check assistive technology, keyboard traversal, touch targets, English and Urdu, both themes, and text resizing and reflow on real devices.
+
 ### 2.3 CI/CD & Dependency Audit Findings (2026-12-06)
 
 Recorded during the Phase 2 cross-repo CI/CD readiness audit (`fix/s2-2-ci`); **not implemented** in this branch unless noted.
