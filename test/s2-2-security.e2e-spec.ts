@@ -555,7 +555,13 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         .post('/v1/auth/verify-otp')
         .send({ userId: doctorUserId, code: otp, purpose: 'verify_account' })
         .expect(200);
-      expect(verifyOtpRes.body.applicationToken).toBeDefined();
+      expect(verifyOtpRes.body).toEqual({
+        message: expect.any(String),
+        userId: doctorUserId,
+        roles: expect.any(Array),
+        applicationToken: expect.any(String),
+        practitionerStatus: 'pending',
+      });
 
       const practRow = await prisma.practitioner.findUnique({ where: { userId: doctorUserId } });
       practitionerId = practRow!.id;
@@ -565,8 +571,14 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         .post('/v1/auth/login')
         .send({ identifier: doctorEmail, password, portal: 'doctor' })
         .expect(403);
-      expect(pendingLogin.body.errorCode).toBe('PRACTITIONER_NOT_APPROVED');
-      expect(pendingLogin.body.accessToken).toBeUndefined();
+      expect(pendingLogin.body).toEqual({
+        statusCode: 403,
+        errorCode: 'PRACTITIONER_NOT_APPROVED',
+        message: expect.any(String),
+        requestId: expect.any(String),
+        applicationToken: expect.any(String),
+        practitionerStatus: 'pending',
+      });
       applicationToken = pendingLogin.body.applicationToken;
 
       // Limited application token MUST be rejected everywhere else
@@ -653,8 +665,15 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         .post('/v1/auth/login')
         .send({ identifier: doctorEmail, password })
         .expect(403);
-      expect(rejectedLogin.body.errorCode).toBe('PRACTITIONER_REJECTED');
-      expect(rejectedLogin.body.rejectionReason).toBe('Blurry scan');
+      expect(rejectedLogin.body).toEqual({
+        statusCode: 403,
+        errorCode: 'PRACTITIONER_REJECTED',
+        message: expect.any(String),
+        requestId: expect.any(String),
+        applicationToken: expect.any(String),
+        practitionerStatus: 'rejected',
+        rejectionReason: 'Blurry scan',
+      });
       const resubmitAppToken = rejectedLogin.body.applicationToken;
 
       await request(app.getHttpServer())
