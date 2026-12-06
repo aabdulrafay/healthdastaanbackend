@@ -9,6 +9,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Fixed
+- Made admin TOTP steps single-use across sign-in verification and recovery-code regeneration. Recovery-code rotation now commits the step claim and replacement hashes together. Documented MFA `429 RATE_LIMITED` retry timing in OpenAPI.
 - Documented the existing organization registration `201` OTP challenge and added an optional routing destination to `WRONG_PORTAL` login denials after password and account-state checks for patient and platform admin accounts.
 - Corrected the OpenAPI response variants for practitioner application access on login (`403`) and OTP verification (`200`), including the rejection reason when available. Added contract and response-envelope assertions.
 - **Backend CI & Deployment Verification RLS Enforcement (`fix/s2-2-ci`)**:

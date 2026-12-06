@@ -796,6 +796,26 @@ export class AuthRepository {
     return res.count === 1;
   }
 
+  async consumeMfaTotpStep(
+    userId: string,
+    secretEncrypted: string,
+    step: number,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const result = await tx.user.updateMany({
+      where: {
+        id: userId,
+        status: 'active',
+        adminProfile: { isNot: null },
+        mfaEnabled: true,
+        mfaSecretEncrypted: secretEncrypted,
+        OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: step } }],
+      },
+      data: { mfaLastUsedStep: step },
+    });
+    return result.count === 1;
+  }
+
   async replaceMfaRecoveryCodes(
     userId: string,
     codeHashes: string[],

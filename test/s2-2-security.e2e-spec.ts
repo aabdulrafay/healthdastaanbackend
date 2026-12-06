@@ -395,13 +395,47 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
           : currentStep + 1;
       const freshTotp = generateTotpCode(adminSecret, nextStep * 30 + 1);
 
-      const regenRes = await request(app.getHttpServer())
-        .post('/v1/auth/mfa/recovery-codes/regenerate')
-        .set('Authorization', `Bearer ${adminAccessToken}`)
-        .send({ code: freshTotp })
-        .expect(200);
-      expect(Array.isArray(regenRes.body.recoveryCodes)).toBe(true);
-      expect(regenRes.body.recoveryCodes).not.toContain(recoveryCodes[1]);
+      const regenerate = () =>
+        request(app.getHttpServer())
+          .post('/v1/auth/mfa/recovery-codes/regenerate')
+          .set('Authorization', `Bearer ${adminAccessToken}`)
+          .send({ code: freshTotp });
+
+      const concurrent = await Promise.all([regenerate(), regenerate()]);
+      expect(concurrent.map((response) => response.status).sort()).toEqual([200, 401]);
+      const winner = concurrent.find((response) => response.status === 200)!;
+      const rejected = concurrent.find((response) => response.status === 401)!;
+      expect(rejected.body.errorCode).toBe('MFA_INVALID');
+      expect(rejected.body).not.toHaveProperty('recoveryCodes');
+      expect(winner.body.recoveryCodes).toHaveLength(10);
+      expect(winner.body.recoveryCodes).not.toContain(recoveryCodes[1]);
+
+      const replay = await regenerate().expect(401);
+      expect(replay.body.errorCode).toBe('MFA_INVALID');
+      const signInReplay = await request(app.getHttpServer())
+        .post('/v1/auth/mfa/challenge')
+        .send({ mfaToken: step3.body.mfaToken, code: freshTotp })
+        .expect(401);
+      expect(signInReplay.body.errorCode).toBe('MFA_INVALID');
+      expect(signInReplay.body).not.toHaveProperty('accessToken');
+
+      let throttleResponse = await regenerate();
+      for (let attempt = 0; attempt < 5 && throttleResponse.status === 401; attempt++) {
+        throttleResponse = await regenerate();
+      }
+      expect(throttleResponse.status).toBe(429);
+      expect(throttleResponse.body.errorCode).toBe('RATE_LIMITED');
+      expect(throttleResponse.body.retryAfterSeconds).toBeGreaterThan(0);
+      expect(throttleResponse.headers['retry-after']).toBe(String(throttleResponse.body.retryAfterSeconds));
+
+      const stored = await prisma.mfaRecoveryCode.findMany({
+        where: { userId: adminUserId },
+        select: { codeHash: true },
+      });
+      const winningHashes = (winner.body.recoveryCodes as string[]).map((code) =>
+        crypto.createHash('sha256').update(code.replace(/-/g, '').toUpperCase()).digest('hex'),
+      );
+      expect(stored.map(({ codeHash }) => codeHash).sort()).toEqual(winningHashes.sort());
     });
   });
 

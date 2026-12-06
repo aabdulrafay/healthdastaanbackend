@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export const WRONG_PORTAL_DESTINATIONS = ['mobile', 'admin'] as const;
 
@@ -17,4 +17,23 @@ export class ErrorResponseDto {
     description: 'Unique request tracing UUID',
   })
   requestId: string;
+}
+
+export class RateLimitedResponseDto extends ErrorResponseDto {
+  @ApiProperty({ enum: [429], example: 429 })
+  declare statusCode: number;
+
+  @ApiProperty({ enum: ['RATE_LIMITED'], example: 'RATE_LIMITED' })
+  declare errorCode: string;
+
+  @ApiProperty({ example: 'Too many failed MFA attempts. Please wait and try again.' })
+  declare message: string;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    minimum: 1,
+    example: 300,
+    description: 'Seconds to wait when the MFA attempt limit supplies a retry delay',
+  })
+  retryAfterSeconds?: number;
 }
