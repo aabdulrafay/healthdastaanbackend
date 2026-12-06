@@ -332,7 +332,7 @@ describe('AdminService', () => {
   });
 
   describe('updatePractitionerVerification & approve/reject', () => {
-    it('should approve active practitioner via POST /approve helper without exposing verified flag', async () => {
+    it('should approve active practitioner with credentials via POST /approve without exposing verified flag', async () => {
       adminRepository.findPractitionerById.mockResolvedValue({
         id: 'prac-1',
         userId: 'doc-user-1',
@@ -340,6 +340,7 @@ describe('AdminService', () => {
         familyName: 'Mahmood',
         verificationStatus: 'pending',
         user: { id: 'doc-user-1', email: 'tariq@clinic.pk', status: 'active' },
+        credentials: [{ id: 'cred-1', docType: 'pmdc_license', status: 'pending' }],
       } as any);
       adminRepository.updatePractitionerVerification.mockResolvedValue({
         conflict: false,
@@ -358,6 +359,51 @@ describe('AdminService', () => {
       expect((res as any).verified).toBeUndefined();
       expect(res.verificationStatus).toBe('approved');
       expect(res.verifiedByUserId).toBe('admin-1');
+    });
+
+    it('should reject approval when practitioner has no uploaded credentials (S2-05)', async () => {
+      adminRepository.findPractitionerById.mockResolvedValue({
+        id: 'prac-1',
+        userId: 'doc-user-1',
+        givenName: 'Tariq',
+        familyName: 'Mahmood',
+        verificationStatus: 'pending',
+        user: { id: 'doc-user-1', email: 'tariq@clinic.pk', status: 'active' },
+        credentials: [],
+      } as any);
+
+      await expect(service.approvePractitioner('prac-1', 'admin-1')).rejects.toThrow(
+        'Cannot approve practitioner before credential evidence is submitted',
+      );
+    });
+
+    it('should revoke an approved practitioner and require a reason (S2-04)', async () => {
+      await expect(service.revokePractitioner('prac-1', 'admin-1', '   ')).rejects.toThrow(
+        'Revocation reason is required',
+      );
+
+      adminRepository.findPractitionerById.mockResolvedValue({
+        id: 'prac-1',
+        userId: 'doc-user-1',
+        givenName: 'Tariq',
+        familyName: 'Mahmood',
+        verificationStatus: 'approved',
+        user: { id: 'doc-user-1', email: 'tariq@clinic.pk', status: 'active' },
+      } as any);
+      adminRepository.updatePractitionerVerification.mockResolvedValue({
+        conflict: false,
+        practitioner: {
+          id: 'prac-1',
+          userId: 'doc-user-1',
+          verificationStatus: 'rejected',
+          rejectionReason: 'License expired',
+        } as any,
+        revokedTokensCount: 2,
+      });
+
+      const res = await service.revokePractitioner('prac-1', 'admin-1', 'License expired', '127.0.0.1');
+      expect(res.verificationStatus).toBe('rejected');
+      expect(res.revokedTokensCount).toBe(2);
     });
 
     it('should reject approval if practitioner user has not verified OTP (status pending_verification)', async () => {

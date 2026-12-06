@@ -16,6 +16,10 @@ export interface AuthenticatedUser {
   organizationIds?: string[];
   scopes?: string[];
   isApiClient?: boolean;
+  fid?: string;
+  mfaVerified?: boolean;
+  isApplicationSession?: boolean;
+  applicationSessionId?: string;
 }
 
 export const CurrentUser = createParamDecorator(

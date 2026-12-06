@@ -1,6 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsEnum, IsString, MaxLength } from 'class-validator';
-import { AllergyClinicalStatus, AllergySeverity } from '@prisma/client';
+import {
+  AllergyCategory,
+  AllergyClinicalStatus,
+  AllergyCriticality,
+  AllergySeverity,
+  AllergyType,
+  AllergyVerificationStatus,
+} from '@prisma/client';
 
 export class UpdateAllergyDto {
   @ApiPropertyOptional({
@@ -11,6 +18,42 @@ export class UpdateAllergyDto {
   @IsOptional()
   @IsEnum(AllergyClinicalStatus)
   clinicalStatus?: AllergyClinicalStatus;
+
+  @ApiPropertyOptional({
+    enum: AllergyCategory,
+    example: AllergyCategory.medication,
+    description: 'Updated allergy category',
+  })
+  @IsOptional()
+  @IsEnum(AllergyCategory)
+  category?: AllergyCategory;
+
+  @ApiPropertyOptional({
+    enum: AllergyType,
+    example: AllergyType.allergy,
+    description: 'Updated mechanism type (allergy | intolerance)',
+  })
+  @IsOptional()
+  @IsEnum(AllergyType)
+  type?: AllergyType;
+
+  @ApiPropertyOptional({
+    enum: AllergyCriticality,
+    example: AllergyCriticality.low,
+    description: 'Updated clinical criticality',
+  })
+  @IsOptional()
+  @IsEnum(AllergyCriticality)
+  criticality?: AllergyCriticality;
+
+  @ApiPropertyOptional({
+    enum: AllergyVerificationStatus,
+    example: AllergyVerificationStatus.confirmed,
+    description: 'Updated verification status',
+  })
+  @IsOptional()
+  @IsEnum(AllergyVerificationStatus)
+  verificationStatus?: AllergyVerificationStatus;
 
   @ApiPropertyOptional({
     enum: AllergySeverity,

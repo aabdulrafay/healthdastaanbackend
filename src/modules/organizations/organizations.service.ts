@@ -1,5 +1,7 @@
 import {
   Injectable,
+  Inject,
+  forwardRef,
   NotFoundException,
   ConflictException,
   ForbiddenException,
@@ -12,8 +14,15 @@ import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { OrganizationStatus, OrgStaffRole, MemberStatus, UserStatus } from '@prisma/client';
+import {
+  OrganizationStatus,
+  OrgStaffRole,
+  MemberStatus,
+  PendingRegistrationType,
+  VerificationChannel,
+} from '@prisma/client';
 import { OrganizationsRepository } from './organizations.repository';
+import { AuthRepository } from '../auth/auth.repository';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
 import {
@@ -34,10 +43,13 @@ export class OrganizationsService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     @Optional() private readonly mailService?: MailService,
+    @Optional()
+    @Inject(forwardRef(() => AuthRepository))
+    private readonly authRepository?: AuthRepository,
   ) {}
 
   // ============================================================================
-  // 1. Organization Registration
+  // 1. Organization Registration (S2-06: OTP-First Staging)
   // ============================================================================
 
   async registerOrganization(dto: RegisterOrganizationDto, ipAddress?: string) {
@@ -45,14 +57,19 @@ export class OrganizationsService {
     const officialEmail = dto.official_email.trim().toLowerCase();
     const adminPhone = dto.admin_phone ? dto.admin_phone.trim() : null;
     const phone = dto.phone.trim();
+    const typeCode = dto.type_code.toLowerCase();
+    const country = dto.nationality_code.toUpperCase().slice(0, 2);
 
-    // Check if organization with official email exists
+    // Check if organization with official email already exists
     const existingOrg = await this.orgRepository.findOrganizationByEmail(officialEmail);
     if (existingOrg) {
-      throw new ConflictException('An organization with this official email already exists');
+      throw new ConflictException({
+        errorCode: 'CONFLICT',
+        message: 'An organization with this official email already exists',
+      });
     }
 
-    // Check if user exists by admin email
+    // Check if user exists by admin email or admin phone
     const existingUser = await (this.orgRepository as any).prisma.user.findFirst({
       where: {
         OR: [
@@ -63,97 +80,92 @@ export class OrganizationsService {
     });
 
     if (existingUser) {
-      throw new ConflictException('A user with this admin email or phone number already exists');
+      throw new ConflictException({
+        errorCode: 'CONFLICT',
+        message: 'A user with this admin email or phone number already exists',
+      });
     }
 
     const passwordHash = await bcrypt.hash(dto.admin_password, this.saltRounds);
-
     const { code, codeHash } = this.generateOtp();
-    const channel = 'email';
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    const challengeTtlSeconds = 600;
 
-    const result = await this.orgRepository.createOrganizationWithAdmin(
-      {
-        name: dto.name.trim(),
-        typeCode: dto.type_code.toLowerCase(),
-        status: OrganizationStatus.pending,
-        contactEmail: officialEmail,
-        contactPhone: phone,
-        address: dto.address?.trim() || null,
-        registrationNumber: dto.registration_number?.trim() || null,
-        country: dto.nationality_code.toUpperCase().slice(0, 2),
-        isIndividual: false,
-      },
-      {
-        email: adminEmail,
-        phone: adminPhone,
-        passwordHash,
-        role: 'org_staff',
-        status: UserStatus.pending_verification,
-        nationalityCode: dto.nationality_code.toUpperCase().slice(0, 2),
-      },
-      OrgStaffRole.owner,
-      {
-        channel,
-        purpose: 'verify_account',
-        codeHash,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
-      },
-    );
-
-    const nodeEnv =
-      this.configService.get<string>('app.nodeEnv') || process.env.NODE_ENV || 'development';
-    if (nodeEnv !== 'production') {
-      this.logger.log(
-        `[DEV OTP] Organization Admin verification code for ${adminEmail} (${result.adminUser.id}): ${code}`,
-      );
+    if (!this.authRepository) {
+      throw new BadRequestException({
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        message: 'Pending registration repository is unavailable',
+      });
     }
 
-    await this.auditService.log({
-      actorUserId: result.adminUser.id,
-      actionCode: 'ORGANIZATION_REGISTERED',
-      resourceType: 'organizations',
-      resourceId: result.organization.id,
+    await this.authRepository.cleanupExpiredPendingRegistrations();
+    await this.authRepository.deleteStalePendingRegistrationsForIdentity({
+      email: adminEmail,
+      phone: adminPhone,
+    });
+
+    const challenge = await this.authRepository.createPendingRegistration({
+      registrationType: PendingRegistrationType.organization,
+      email: adminEmail,
+      phone: adminPhone,
+      channel: VerificationChannel.email,
+      codeHash,
+      expiresAt,
+      payloadJson: {
+        name: dto.name.trim(),
+        typeCode,
+        officialEmail,
+        phone,
+        address: dto.address?.trim() || null,
+        registrationNumber: dto.registration_number?.trim() || null,
+        country,
+        nationalityCode: country,
+        adminFullName: dto.admin_full_name?.trim() || 'Administrator',
+        passwordHash,
+      },
+    });
+
+    void this.auditService.log({
+      actionCode: 'ORGANIZATION_REGISTRATION_INITIATED',
+      resourceType: 'PendingRegistration',
+      resourceId: challenge.id,
       ipAddress,
       metadata: {
-        organizationName: result.organization.name,
-        typeCode: result.organization.typeCode,
+        organizationName: dto.name.trim(),
+        typeCode,
         officialEmail,
-        adminUserId: result.adminUser.id,
         adminEmail,
       },
     });
 
-    // Non-blocking email dispatch to admin and official contact
+    // Non-blocking email dispatch to the owner/admin candidate
     void this.mailService?.sendOtpEmail(
       adminEmail,
       dto.admin_full_name || 'Administrator',
       code,
       'verify_account',
     );
-    void this.mailService?.sendOrganizationStatusEmail(
-      officialEmail,
-      dto.admin_full_name || 'Administrator',
-      result.organization.name,
-      'pending',
-    );
 
     return {
+      challengeId: challenge.id,
+      userId: challenge.id,
+      channel: 'email',
+      expiresIn: challengeTtlSeconds,
+      retryAfterSeconds: 60,
       organization: {
-        id: result.organization.id,
-        name: result.organization.name,
-        type_code: result.organization.typeCode,
-        status: result.organization.status,
-        official_email: result.organization.contactEmail,
-        phone: result.organization.contactPhone,
+        name: dto.name.trim(),
+        type_code: typeCode,
+        status: OrganizationStatus.pending,
+        official_email: officialEmail,
+        phone,
       },
       admin: {
-        id: result.adminUser.id,
-        email: result.adminUser.email,
+        email: adminEmail,
         full_name: dto.admin_full_name,
         role: 'owner',
       },
       message:
-        'Organization registered successfully. Please verify your OTP. Platform Admin approval is required before the organization can fully use the system.',
+        'Verification code sent. Please verify your OTP via /v1/auth/verify-otp to create your organization account. Platform Admin approval is required before activation.',
     };
   }
 

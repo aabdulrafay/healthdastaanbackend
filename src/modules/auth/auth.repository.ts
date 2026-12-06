@@ -3,6 +3,7 @@ import {
   Prisma,
   User,
   UserRole,
+  PendingRegistrationType,
   Patient,
   Practitioner,
   AdminProfile,
@@ -14,6 +15,8 @@ import {
   VerificationChannel,
   VerificationPurpose,
   DevicePlatform,
+  MfaChallenge,
+  ApplicationSession,
 } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 
@@ -308,6 +311,7 @@ export class AuthRepository {
     expiresAt: Date;
     userAgent?: string;
     ipAddress?: string;
+    mfaVerified?: boolean;
   }): Promise<RefreshToken> {
     return this.prisma.refreshToken.create({
       data: {
@@ -317,6 +321,7 @@ export class AuthRepository {
         expiresAt: data.expiresAt,
         userAgent: data.userAgent,
         ipAddress: data.ipAddress,
+        mfaVerified: Boolean(data.mfaVerified),
       },
     });
   }
@@ -354,6 +359,7 @@ export class AuthRepository {
     expiresAt: Date;
     userAgent?: string;
     ipAddress?: string;
+    mfaVerified?: boolean;
   }): Promise<{ rotated: boolean; token?: RefreshToken }> {
     return this.prisma.$transaction(async (tx) => {
       const claimed = await tx.refreshToken.updateMany({
@@ -378,6 +384,7 @@ export class AuthRepository {
           expiresAt: params.expiresAt,
           userAgent: params.userAgent,
           ipAddress: params.ipAddress,
+          mfaVerified: Boolean(params.mfaVerified),
         },
       });
 
@@ -544,7 +551,7 @@ export class AuthRepository {
 
   async createPendingRegistration(
     data: {
-      registrationType: UserRole;
+      registrationType: PendingRegistrationType;
       email?: string | null;
       phone?: string | null;
       cnicLookupHash?: string | null;
@@ -583,15 +590,22 @@ export class AuthRepository {
   ): Promise<void> {
     const client = tx || this.prisma;
     const orClauses: Prisma.PendingRegistrationWhereInput[] = [];
-    if (params.email) orClauses.push({ email: params.email });
+    if (params.email) orClauses.push({ email: { equals: params.email, mode: 'insensitive' } });
     if (params.phone) orClauses.push({ phone: params.phone });
-    if (params.cnicLookupHash) orClauses.push({ cnicLookupHash: params.cnicLookupHash });
     if (params.registrationNumber) {
       orClauses.push({
         registrationNumber: {
           equals: params.registrationNumber,
           mode: 'insensitive',
         },
+      });
+    }
+    // Note: Do NOT delete unexpired challenges of other emails solely by cnicLookupHash,
+    // so parallel registrations with the same CNIC deterministically resolve with 409 CONFLICT.
+    if (params.cnicLookupHash) {
+      orClauses.push({
+        cnicLookupHash: params.cnicLookupHash,
+        expiresAt: { lte: new Date() },
       });
     }
     if (orClauses.length === 0) return;
@@ -728,6 +742,139 @@ export class AuthRepository {
         platform,
         lastSeenAt: new Date(),
       },
+    });
+  }
+
+  // ============================================================================
+  // Admin TOTP MFA & Recovery Codes (S2-01)
+  // ============================================================================
+
+  async createMfaChallenge(data: {
+    userId: string;
+    purpose: 'enroll' | 'challenge';
+    expiresAt: Date;
+    ipAddress?: string;
+  }): Promise<MfaChallenge> {
+    return this.prisma.mfaChallenge.create({
+      data: {
+        userId: data.userId,
+        purpose: data.purpose,
+        expiresAt: data.expiresAt,
+        ipAddress: data.ipAddress || null,
+      },
+    });
+  }
+
+  async findMfaChallengeById(id: string): Promise<MfaChallenge | null> {
+    return this.prisma.mfaChallenge.findUnique({ where: { id } });
+  }
+
+  async setMfaChallengePendingSecret(id: string, pendingSecretEncrypted: string): Promise<MfaChallenge> {
+    return this.prisma.mfaChallenge.update({
+      where: { id },
+      data: { pendingSecretEncrypted },
+    });
+  }
+
+  async incrementMfaChallengeAttempts(id: string): Promise<MfaChallenge> {
+    return this.prisma.mfaChallenge.update({
+      where: { id },
+      data: { attempts: { increment: 1 } },
+    });
+  }
+
+  async consumeMfaChallenge(
+    id: string,
+    now: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const client = tx || this.prisma;
+    const res = await client.mfaChallenge.updateMany({
+      where: { id, consumedAt: null, expiresAt: { gt: now } },
+      data: { consumedAt: now },
+    });
+    return res.count === 1;
+  }
+
+  async replaceMfaRecoveryCodes(
+    userId: string,
+    codeHashes: string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = tx || this.prisma;
+    await client.mfaRecoveryCode.deleteMany({ where: { userId } });
+    if (codeHashes.length > 0) {
+      await client.mfaRecoveryCode.createMany({
+        data: codeHashes.map((codeHash) => ({ userId, codeHash })),
+      });
+    }
+  }
+
+  async consumeMfaRecoveryCode(
+    userId: string,
+    codeHash: string,
+    now: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const client = tx || this.prisma;
+    const existing = await client.mfaRecoveryCode.findFirst({
+      where: { userId, codeHash, usedAt: null },
+      select: { id: true },
+    });
+    if (!existing) return false;
+
+    const updated = await client.mfaRecoveryCode.updateMany({
+      where: { id: existing.id, usedAt: null },
+      data: { usedAt: now },
+    });
+    return updated.count === 1;
+  }
+
+  // ============================================================================
+  // Limited Practitioner Application Sessions (S2-05)
+  // ============================================================================
+
+  async createApplicationSession(
+    userId: string,
+    expiresAt: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ApplicationSession> {
+    const client = tx || this.prisma;
+    return client.applicationSession.create({
+      data: {
+        userId,
+        scope: 'practitioner_application',
+        expiresAt,
+      },
+    });
+  }
+
+  async findActiveApplicationSession(id: string, userId: string): Promise<ApplicationSession | null> {
+    return this.prisma.applicationSession.findFirst({
+      where: {
+        id,
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+  }
+
+  async revokeApplicationSession(id: string): Promise<void> {
+    await this.prisma.applicationSession.updateMany({
+      where: { id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async revokeAllUserApplicationSessions(
+    userId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = tx || this.prisma;
+    await client.applicationSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
     });
   }
 }

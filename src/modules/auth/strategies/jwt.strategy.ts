@@ -7,12 +7,17 @@ import { AuthRepository } from '../auth.repository';
 export interface JwtPayload {
   sub: string;
   type?: string;
+  scope?: string;
+  aud?: string | string[];
+  jti?: string;
+  purpose?: string;
   roles: string[];
   role?: string;
   activeRole?: string;
   organizationId?: string;
   scopes?: string[];
   fid?: string;
+  mfaVerified?: boolean;
   email?: string | null;
   phone?: string | null;
   iat?: number;
@@ -42,16 +47,32 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
   async validate(payload: JwtPayload) {
     if (!payload?.sub) {
-      throw new UnauthorizedException('Invalid token payload');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Invalid token payload',
+      });
+    }
+
+    if (payload.type === 'mfa_challenge') {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'MFA challenge token cannot be used as an access token',
+      });
     }
 
     if (payload.type === 'client_credentials') {
       const apiClient = await this.authRepository.findApiClientById(payload.sub);
       if (!apiClient || apiClient.status !== 'active') {
-        throw new UnauthorizedException('API client is missing or revoked');
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'API client is missing or revoked',
+        });
       }
       if (!apiClient.organization || apiClient.organization.status !== 'verified') {
-        throw new UnauthorizedException('API client organization is not verified');
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'API client organization is not verified',
+        });
       }
       return {
         id: apiClient.id,
@@ -66,31 +87,123 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       };
     }
 
+    // Limited practitioner_application session token (AUTH_FLOWS.md g, S2-05)
+    if (
+      payload.type === 'practitioner_application' ||
+      payload.aud === 'practitioner_application'
+    ) {
+      if (
+        payload.type !== 'practitioner_application' ||
+        payload.aud !== 'practitioner_application' ||
+        payload.scope !== 'practitioner_application' ||
+        !payload.jti
+      ) {
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'Invalid application session token',
+        });
+      }
+
+      if (typeof this.authRepository.findActiveApplicationSession === 'function') {
+        const appSession = await this.authRepository.findActiveApplicationSession(
+          payload.jti,
+          payload.sub,
+        );
+        if (!appSession) {
+          throw new UnauthorizedException({
+            errorCode: 'UNAUTHORIZED',
+            message: 'Application session is invalid or has been revoked',
+          });
+        }
+      }
+
+      const user = await this.authRepository.findUserById(payload.sub);
+      if (!user) {
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'User account not found',
+        });
+      }
+      if (user.lockedUntil && user.lockedUntil > new Date()) {
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'Account is temporarily locked',
+        });
+      }
+      if (user.status !== 'active') {
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'Account is not active',
+        });
+      }
+      if (!user.practitioner) {
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'Practitioner application not found',
+        });
+      }
+
+      return {
+        id: user.id,
+        roles: ['practitioner_application'],
+        role: 'practitioner_application',
+        activeRole: 'practitioner_application',
+        status: user.status,
+        nationalityCode: user.nationalityCode || null,
+        fullName: `${user.practitioner.givenName} ${user.practitioner.familyName}`.trim(),
+        email: user.email,
+        phone: user.phone,
+        patientId: null,
+        practitionerId: user.practitioner.id,
+        practitionerVerificationStatus: user.practitioner.verificationStatus,
+        organizationIds: [],
+        isApplicationSession: true,
+        applicationSessionId: payload.jti,
+      };
+    }
+
+    // S2-22: Require a revocable session family (`fid`) for human access tokens
+    if (!payload.fid) {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Session family identifier is required',
+      });
+    }
+
     const user = await this.authRepository.findUserById(payload.sub);
     if (!user) {
-      throw new UnauthorizedException('User account not found');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'User account not found',
+      });
     }
 
     if (user.lockedUntil && user.lockedUntil > new Date()) {
-      throw new UnauthorizedException('Account is temporarily locked');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Account is temporarily locked',
+      });
     }
 
     if (user.status !== 'active') {
-      throw new UnauthorizedException(
-        user.blockedReason
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: user.blockedReason
           ? `Account is ${user.status}: ${user.blockedReason}`
           : `Account is ${user.status}`,
-      );
+      });
     }
 
-    // If token is bound to a refresh-token session family, ensure the session has not been revoked
-    if (payload.fid && typeof this.authRepository.hasActiveSessionInFamily === 'function') {
+    if (typeof this.authRepository.hasActiveSessionInFamily === 'function') {
       const hasActiveSession = await this.authRepository.hasActiveSessionInFamily(
         payload.sub,
         payload.fid,
       );
       if (!hasActiveSession) {
-        throw new UnauthorizedException('Session has been revoked');
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'Session has been revoked',
+        });
       }
     }
 
@@ -135,13 +248,18 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       roles.push('patient');
     }
 
-    // Reject tokens for accounts whose professional/organization approval is pending, rejected, or revoked
     if (roles.length === 0) {
-      throw new UnauthorizedException('Account does not have an approved active role');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Account does not have an approved active role',
+      });
     }
 
     if (payload.activeRole && !roles.includes(payload.activeRole)) {
-      throw new UnauthorizedException('Requested active role is no longer approved or active');
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Requested active role is no longer approved or active',
+      });
     }
 
     const fullName = user.patient
@@ -149,6 +267,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       : user.practitioner
         ? `${user.practitioner.givenName} ${user.practitioner.familyName}`.trim()
         : null;
+
+    const mfaVerified = Boolean(
+      payload.mfaVerified === true && user.adminProfile && user.mfaEnabled,
+    );
 
     return {
       id: user.id,
@@ -164,6 +286,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       practitionerId: isPractitionerApproved ? user.practitioner?.id || null : null,
       practitionerVerificationStatus: user.practitioner?.verificationStatus || null,
       organizationIds: verifiedMemberships.map((m: any) => m.organizationId),
+      fid: payload.fid,
+      mfaVerified,
     };
   }
 }

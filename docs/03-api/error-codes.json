@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-05",
+  "lastUpdated": "2026-12-06",
   "fallback": {
     "codePattern": "HTTP_<statusCode>",
     "messageEn": "We could not complete this request.",
@@ -178,6 +178,16 @@
       "clientAction": "Show an inline alert in the application review."
     },
     {
+      "code": "INVALID_STATUS_TRANSITION",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Invalid workflow status transition",
+      "when": "Revoking, resubmitting, or deleting a resource outside an allowed state",
+      "messageEn": "This action is not valid for the current status.",
+      "messageUr": "یہ کارروائی موجودہ حیثیت کے لیے درست نہیں ہے۔",
+      "clientAction": "Refresh the record to check its latest status before trying again."
+    },
+    {
       "code": "DECISION_ALREADY_RECORDED",
       "httpStatus": 409,
       "availability": "current",
@@ -220,7 +230,7 @@
     {
       "code": "PENDING_VERIFICATION",
       "httpStatus": 403,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Contact verification incomplete",
       "when": "Known legacy account is pending contact verification",
       "messageEn": "Verify your contact details to continue.",
@@ -230,7 +240,7 @@
     {
       "code": "PRACTITIONER_REJECTED",
       "httpStatus": 403,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Doctor application rejected",
       "when": "Verified applicant tries to open the doctor portal after rejection",
       "messageEn": "Your doctor application was rejected. View the decision for details.",
@@ -240,7 +250,7 @@
     {
       "code": "ORGANIZATION_PENDING",
       "httpStatus": 403,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Facility approval incomplete",
       "when": "A valid sign-in targets a facility awaiting approval",
       "messageEn": "Your clinic or hospital is awaiting approval.",
@@ -250,7 +260,7 @@
     {
       "code": "ACCOUNT_SUSPENDED",
       "httpStatus": 403,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Account suspended or blocked",
       "when": "Verified credentials belong to a suspended or blocked account",
       "messageEn": "Your account is suspended. Contact support for help.",
@@ -260,7 +270,7 @@
     {
       "code": "ACCOUNT_LOCKED",
       "httpStatus": 403,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Account locked",
       "when": "Verified credentials belong to a locked account",
       "messageEn": "Your account is locked. Contact support for help.",
@@ -270,7 +280,7 @@
     {
       "code": "MFA_REQUIRED",
       "httpStatus": 403,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "More verification needed",
       "when": "Password accepted and verified flow requires factor setup or challenge",
       "messageEn": "Complete the security check to continue.",
@@ -280,7 +290,7 @@
     {
       "code": "MFA_INVALID",
       "httpStatus": 401,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Verification factor rejected",
       "when": "Factor or challenge is invalid, expired or reused",
       "messageEn": "We could not verify this code. Try again.",
@@ -290,7 +300,7 @@
     {
       "code": "INVALID_CREDENTIALS",
       "httpStatus": 401,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Sign-in credentials rejected",
       "when": "Identifier unknown or password incorrect",
       "messageEn": "Check your sign-in details and try again.",
@@ -300,7 +310,7 @@
     {
       "code": "OTP_INVALID",
       "httpStatus": 400,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Verification code rejected",
       "when": "Wrong, unknown or used code, or challenge binding invalid",
       "messageEn": "Check the verification code and try again.",
@@ -310,7 +320,7 @@
     {
       "code": "OTP_EXPIRED",
       "httpStatus": 400,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Verification code expired",
       "when": "Challenge no longer valid",
       "messageEn": "This code has expired. Request a new code.",
@@ -320,7 +330,7 @@
     {
       "code": "RATE_LIMITED",
       "httpStatus": 429,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Requests temporarily limited",
       "when": "Throttle, resend cooldown or attempt limit reached",
       "messageEn": "Wait before trying again.",
@@ -330,7 +340,7 @@
     {
       "code": "WRONG_PORTAL",
       "httpStatus": 403,
-      "availability": "planned",
+      "availability": "current",
       "meaning": "Portal unavailable for the account",
       "when": "Valid credentials have no eligible role for this portal",
       "messageEn": "Use the portal for your account to sign in.",

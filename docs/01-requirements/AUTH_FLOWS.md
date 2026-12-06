@@ -1,6 +1,6 @@
 # Authentication and account lifecycle
 
-> **Status:** Current standard for S2-1 · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Mobile, web and admin authentication flows
+> **Status:** Current standard for S2-2 (Backend Implemented) · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Mobile, web and admin authentication flows
 
 This document specifies required behavior. The [open mismatch table](../05-quality/DEFECTS.md#21-auth-flow-mismatches) records implementation gaps. User-facing error strings belong in the U1 error catalogue. The normative inputs are [UC-01–UC-04](USE_CASES.md), [M1](M1-M10_TEAM_REVIEW.md#m1--authentication-and-role-management), [SRS](UNIFIED_SRS_v6.md) FR-001, FR-002 and FR-097, and [team decisions](../05-quality/DEFECTS.md#1-team-business-decisions--conflict-resolutions-authoritative). FR-003 concerns profile changes and FR-004–FR-010 concern PHR measurements. Apply CONF-05's split signup routes where UC-01 and UC-03 refer to the older combined route. See the [validation reference](../05-quality/VALIDATION_SPEC.md) for DTO details.
 
@@ -140,7 +140,7 @@ The `mfaToken` expires after five minutes, binds the account, challenge, portal 
 | Names | Trim human-readable Unicode text. Patient/practitioner requires full name (minimum two characters) or given name (minimum one), with optional family name. Organization legal name 2–255 characters and administrator name 2–100. |
 | Date of birth | Calendar date `YYYY-MM-DD`, strictly in the past and within 125 years. Collect for patient signup under UC-01. Apply the same date validation on practitioner signup when supplied. |
 | Password | Preserve exactly as entered. Backend `IsStrongPassword` requires at least eight characters, an ASCII uppercase letter, an ASCII lowercase letter, a digit and at least one symbol from the validator set `@$!%*?&#^()_+-=[]{}|;:,.<>`. Apply to new passwords, including reset. Sign-in follows the login DTO's minimum length of eight. |
-| OTP | Six decimal digits as a string. Backend implementation uses ten minutes and five failed attempts. Backend resend route limits three requests per 60 seconds. There is no configurable per-challenge cooldown in the backend today. Adopt a proposed 60-second server-side cooldown per challenge, matching the mobile countdown, and expose server retry timing. |
+| OTP | Six decimal digits as a string. Backend enforces 10-minute expiry, 5 failed attempts, 3 resend requests per 60 seconds, and a 60-second per-challenge resend cooldown returning `429 RATE_LIMITED` with `retryAfterSeconds` / `Retry-After`. |
 | Credential file | Use the backend validator defaults of PDF (`application/pdf`), JPEG (`image/jpeg`) and PNG (`image/png`) with maximum 5 MiB (5,242,880 bytes) per file. Verify file signatures, reject SVG and empty or truncated files, and expose files only to the owner and authorized reviewers. |
 
 ## Auth error and state contract
@@ -149,27 +149,27 @@ Use the backend response envelope and request ID. Handle by `errorCode` and HTTP
 
 | Code | HTTP | Meaning and current backend support |
 |---|---:|---|
-| `PENDING_VERIFICATION` | 403 | Contact verification incomplete for a known legacy pending account. TO ADD (S2-2). Staged signup yields no normal account before OTP. |
-| `PRACTITIONER_NOT_APPROVED` | 403 | Pending practitioner. Existing code also covers rejection today. Limited response is pending implementation. |
-| `PRACTITIONER_REJECTED` | 403 | Practitioner rejection, with own reason accessible via the application flow. TO ADD (S2-2). |
-| `ORGANIZATION_PENDING` | 403 | Organization requires approval. TO ADD (S2-2). |
-| `ACCOUNT_SUSPENDED` | 403 | Suspended or blocked account. TO ADD (S2-2). |
-| `ACCOUNT_LOCKED` | 403 | Temporary or administrative lock. TO ADD (S2-2). |
-| `MFA_REQUIRED` | 403 | Password accepted, factor enrollment or challenge required. TO ADD (S2-2). |
-| `MFA_INVALID` | 401 | Challenge or factor invalid, expired or reused. TO ADD (S2-2). |
-| `INVALID_CREDENTIALS` | 401 | Generic outcome for unknown identifier or incorrect password. TO ADD (S2-2). |
-| `OTP_INVALID` | 400 | Wrong, unknown or already consumed code or invalid challenge binding. TO ADD (S2-2). |
-| `OTP_EXPIRED` | 400 | Challenge expired, restart or resend if eligible. TO ADD (S2-2). |
-| `RATE_LIMITED` | 429 | Throttle, resend cooldown or attempt limit reached. TO ADD (S2-2). |
-| `WRONG_PORTAL` | 403 | Valid credentials, no eligible role for requested portal. TO ADD (S2-2). |
-| `CONFLICT` | 409 | Generic duplicate or concurrent conflict. Existing filter mapping. Use consistently for same-CNIC registration. |
-| `REGISTRATION_CONFLICT`, `ACCOUNT_EXISTS` | 409 | Existing signup conflict variants. Keep client compatibility during transition. |
+| `PENDING_VERIFICATION` | 403 | Contact verification incomplete for a known legacy pending account. Staged signup yields no normal account before OTP. |
+| `PRACTITIONER_NOT_APPROVED` | 403 | Pending practitioner. Returns `practitionerStatus` and limited 10-minute `applicationToken` (no full session tokens). |
+| `PRACTITIONER_REJECTED` | 403 | Practitioner rejection, returning `rejectionReason` and limited 10-minute `applicationToken`. |
+| `ORGANIZATION_PENDING` | 403 | Organization awaits admin approval. |
+| `ACCOUNT_SUSPENDED` | 403 | Suspended or blocked account (after password verification). |
+| `ACCOUNT_LOCKED` | 403 | Temporary or administrative lock (after password verification). |
+| `MFA_REQUIRED` | 403 | Password accepted requiring MFA, or admin route called without `mfaVerified=true`. |
+| `MFA_INVALID` | 401 | Challenge or factor invalid, expired, or reused in the same 30s time step. |
+| `INVALID_CREDENTIALS` | 401 | Generic outcome for unknown identifier or incorrect password. |
+| `OTP_INVALID` | 400 | Wrong, unknown or already consumed code or invalid challenge binding. |
+| `OTP_EXPIRED` | 400 | Challenge expired; restart or resend if eligible. |
+| `RATE_LIMITED` | 429 | Throttle, 60s resend cooldown, or MFA factor attempt limit reached (`Retry-After` + `retryAfterSeconds`). |
+| `WRONG_PORTAL` | 403 | Valid credentials, no eligible role for requested portal (`mobile` \| `doctor` \| `org` \| `admin`). |
+| `CONFLICT` | 409 | Generic duplicate or concurrent conflict; deterministic response for parallel same-CNIC registrations. |
+| `REGISTRATION_CONFLICT`, `ACCOUNT_EXISTS` | 409 | Existing signup conflict variants maintained for client compatibility. |
 | `DUPLICATE_REGISTRATION_NUMBER` | 409 | Existing practitioner license duplicate. |
-| `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN` | 400, 401, 403 | Existing generic codes for validation, unusable sessions and denied operations. |
-| `TOO_MANY_REQUESTS`, `THROTTLEREXCEPTION` | 429 | Current generic filter mapping or exception-label fallback. Use canonical `RATE_LIMITED` for auth. |
-| `REJECTION_REASON_REQUIRED`, `USER_NOT_VERIFIED` | 400 | Existing practitioner review validation codes. |
-| `DECISION_ALREADY_RECORDED` | 409 | Existing conflict when another review decision already won. |
-| `NOT_FOUND`, `INTERNAL_SERVER_ERROR`, `DATABASE_ERROR` | 404, 500, 400 | Existing missing-resource, internal failure and generic Prisma request-error mappings. |
+| `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `INVALID_STATUS_TRANSITION` | 400, 401, 403, 400 | Generic validation, unusable session, denied operation, and workflow state-transition guard codes. |
+| `TOO_MANY_REQUESTS` | 429 | Default throttler mapping outside auth routes (`RATE_LIMITED` used on `/v1/auth/*` and `/v1/organizations/register`). |
+| `REJECTION_REASON_REQUIRED`, `USER_NOT_VERIFIED` | 400 | Practitioner review validation codes. |
+| `DECISION_ALREADY_RECORDED` | 409 | Conflict when another review decision already won. |
+| `NOT_FOUND`, `INTERNAL_SERVER_ERROR`, `DATABASE_ERROR` | 404, 500, 400 | Missing-resource, internal failure, and generic Prisma request-error mappings. |
 
 ## Sessions, refresh and logout
 

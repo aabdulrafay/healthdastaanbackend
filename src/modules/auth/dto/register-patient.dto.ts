@@ -5,34 +5,37 @@ import {
   IsString,
   Matches,
   IsEnum,
-  IsDateString,
   IsBoolean,
   Length,
   MinLength,
+  MaxLength,
   Equals,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from 'src/common/validators';
 
-@RequireAtLeastOne(['email', 'phone'], {
-  message: 'Either email or phone number must be provided for registration',
-})
 @RequireAtLeastOne(['fullName', 'givenName'], {
   message: 'Either fullName or givenName must be provided',
+})
+@RequireAtLeastOne(['dateOfBirth', 'dob'], {
+  message: 'Date of birth (YYYY-MM-DD) is required',
 })
 export class RegisterPatientDto {
   @ApiPropertyOptional({ example: 'patient@example.com' })
   @IsOptional()
   @IsEmail({}, { message: 'Please provide a valid email address' })
+  @MaxLength(255)
   email?: string;
 
-  @ApiPropertyOptional({ example: '+923001234567' })
-  @IsOptional()
+  @ApiProperty({ example: '+923001234567', description: 'Required mobile phone number (E.164 or PK 03XXXXXXXXX)' })
+  @IsNotEmpty({ message: 'Phone number is required' })
   @IsString()
-  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
+  @Transform(({ value }) => (typeof value === 'string' ? value.replace(/[\s()-]/g, '') : value))
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9}|923\d{9})$/, {
     message: 'Phone number must be a valid E.164 or mobile format (e.g. +923001234567)',
   })
-  phone?: string;
+  phone: string;
 
   @ApiProperty({
     example: 'StrongPassword123!',
@@ -61,40 +64,49 @@ export class RegisterPatientDto {
   @IsOptional()
   @IsString()
   @MinLength(2, { message: 'fullName must be at least 2 characters long' })
+  @MaxLength(100)
   fullName?: string;
 
   @ApiPropertyOptional({ example: 'Fatima' })
   @IsOptional()
   @IsString()
   @MinLength(1, { message: 'givenName cannot be empty' })
+  @MaxLength(100)
   givenName?: string;
 
   @ApiPropertyOptional({ example: 'Khan' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   familyName?: string;
 
   @ApiPropertyOptional({ example: '1995-08-14' })
   @IsOptional()
-  @IsDateString({}, { message: 'dateOfBirth must be a valid ISO date string (YYYY-MM-DD)' })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'dateOfBirth must be a valid calendar date (YYYY-MM-DD)',
+  })
   @IsPastDate(125, { message: 'dateOfBirth must be a valid date in the past within 125 years' })
   dateOfBirth?: string;
 
   @ApiPropertyOptional({ example: '1995-08-14' })
   @IsOptional()
-  @IsDateString({}, { message: 'dob must be a valid ISO date string (YYYY-MM-DD)' })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'dob must be a valid calendar date (YYYY-MM-DD)',
+  })
   @IsPastDate(125, { message: 'dob must be a valid date in the past within 125 years' })
   dob?: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     enum: ['male', 'female', 'other', 'unknown'],
-    default: 'unknown',
+    example: 'female',
   })
-  @IsOptional()
+  @IsNotEmpty({ message: 'gender is required' })
   @IsEnum(['male', 'female', 'other', 'unknown'], {
     message: 'gender must be male, female, other, or unknown',
   })
-  gender?: 'male' | 'female' | 'other' | 'unknown';
+  gender: 'male' | 'female' | 'other' | 'unknown';
 
   @ApiPropertyOptional({
     example: '42101-1234567-1',

@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and open security blockers
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and closed security posture
 
 ---
 
@@ -18,10 +18,9 @@ HealthDastaan treats all client applications (`healthdastaanmobileapp`, `healthd
 
 ### 2.1 OTP-First Registration (`pending_registrations`)
 
-- **Patients & Practitioners**: `POST /v1/auth/register/patient` and `POST /v1/auth/register/practitioner` stage encrypted signup payloads (AES-256-GCM CNIC, bcrypt password hash, SHA-256 OTP hash) in `pending_registrations` without inserting rows into `users`, `patients`, or `practitioners`.
-- Permanent account rows are created atomically inside `verifyOtp` (`POST /v1/auth/verify-otp`) serialized by `pg_advisory_xact_lock`.
+- **Patients, Practitioners & Organizations (`S2-06`)**: `POST /v1/auth/register/patient`, `POST /v1/auth/register/practitioner`, and `POST /v1/organizations/register` all stage encrypted signup payloads (AES-256-GCM CNIC where applicable, bcrypt password hash, SHA-256 OTP hash) in `pending_registrations` without inserting rows into `users`, `patients`, `practitioners`, or `organizations`.
+- Permanent account rows are created atomically inside `verifyOtp` (`POST /v1/auth/verify-otp`) serialized by `pg_advisory_xact_lock`, rejecting parallel duplicate CNIC claims deterministically with `409 CONFLICT` (`S2-03`).
 - **Dual-Role Linking**: Silent merging of roles on public registration returns `409 Conflict`; verified patients add a practitioner profile only via authenticated `POST /v1/auth/roles/practitioner` (`@Roles('patient')`).
-- **Known Gap (`S2-06`)**: `OrganizationsService.registerOrganization` currently creates `Organization` (`pending`) and `User` (`pending_verification`) before OTP verification; migration to `pending_registrations` is tracked in [DEFECTS.md](../05-quality/DEFECTS.md).
 
 ### 2.2 JWT Validation & Token Family Rotation (`JwtStrategy` & `AuthService`)
 
@@ -35,9 +34,11 @@ HealthDastaan treats all client applications (`healthdastaanmobileapp`, `healthd
   - Handles `payload.type === 'client_credentials'` (`isApiClient: true`, `roles: ['api_client']`) after checking live `apiClient.status === 'active'` and `organization.status === 'verified'`.
 - **Anti-Enumeration**: Login (`POST /v1/auth/login`) uses constant-time dummy bcrypt hashing (`DUMMY_BCRYPT_HASH`) for missing users and locks accounts after failed attempts.
 
-### 2.3 Open Critical Security Blocker — Admin MFA (`S2-01`)
+### 2.3 Platform Admin TOTP MFA (`S2-01` — Enforced) & Practitioner Application Sessions (`S2-05`)
 
-> **CRITICAL BLOCKER (`UC-M1-19` / `FR-097`):** `users.mfa_enabled` and `users.mfa_secret_encrypted` exist in `prisma/schema.prisma`, but Admin login currently issues tokens on password verification alone without TOTP MFA (`src/modules/auth/auth.service.ts`). Production deployment is blocked until `S2-01` / `S2-2` implements mandatory Admin TOTP MFA.
+- **Mandatory Admin MFA (`UC-M1-19` / `FR-097`)**: Platform admin password sign-in issues only a 5-minute single-use `mfaToken` (`{ mfaRequired: true, mfaToken, enrolled }`) and **no** session tokens. Admins enroll via `POST /v1/auth/mfa/setup` + `POST /v1/auth/mfa/setup/verify` (AES-256-GCM encrypted secret in `users.mfa_secret_encrypted`, 10 single-use SHA-256 recovery codes in `mfa_recovery_codes`, step-replay protection via `mfa_last_used_step`, account/IP rate limiting) or verify via `POST /v1/auth/mfa/challenge`. `MfaVerifiedGuard` rejects any `/v1/admin/*` or `/v1/identity/*` request unless `mfaVerified = true` on a live enrolled admin session (`403 MFA_REQUIRED`).
+- **Practitioner Application Session (`S2-05`)**: Pending or rejected practitioner portal logins receive `403 PRACTITIONER_NOT_APPROVED` / `403 PRACTITIONER_REJECTED` alongside a 10-minute server-revocable `applicationToken` (`aud: 'healthdastaan-api'`, `scope: 'practitioner_application'`, `application_sessions` table). `JwtAuthGuard` and `RolesGuard` reject application tokens on all clinical, shared, org, profile, and admin routes; only `@AllowApplicationSession()` routes (`GET /v1/practitioners/me/application`, `POST /v1/practitioners/me/credentials`, `DELETE /v1/practitioners/me/credentials/:id`, `POST /v1/practitioners/me/application/resubmit`, `POST /v1/auth/logout`) permit them.
+- **Production DB Fail-Closed RLS Check (`S2-08`)**: Under `NODE_ENV=production`, `PrismaService.onModuleInit()` refuses to boot if `DATABASE_URL_APP` is unset or if `pg_roles` reports `rolsuper = true` or `rolbypassrls = true` for `current_user`; `GET /v1/health/ready` reports live `rls` enforcement state.
 
 ---
 
@@ -90,12 +91,15 @@ Per `ADR-030` / `ADR-BE-013`, CNIC values are never stored in plaintext:
 
 ---
 
-## 7. Open Security Defects
+## 7. Security Stabilization Status
 
-See [DEFECTS.md](../05-quality/DEFECTS.md) for full details:
-- **`S2-01` (Critical)**: Admin MFA TOTP not yet enforced.
-- **`S2-02` (Critical)**: `PhrService` patient-role creates still accept `dto.organizationId` instead of forcing `SYSTEM_ORGANIZATION_ID`.
-- **`S2-05` (High)**: Practitioner credential upload endpoint missing.
-- **`S2-06` (High)**: Organization registration writes `Organization`/`User` before OTP verification.
-- **`S2-08` (High)**: Production startup warns instead of failing closed when `DATABASE_URL_APP` is missing or privileged.
+All `S2-01` through `S2-08` controls are implemented and verified in [DEFECTS.md](../05-quality/DEFECTS.md):
+- **`S2-01`**: Mandatory Admin TOTP MFA, recovery codes, rate-limiting, `MfaVerifiedGuard`, and admin MFA reset.
+- **`S2-02`**: Patient PHR writes hardcoded to `SYSTEM_ORGANIZATION_ID` (except `hospital_mrn` targeting an active verified org, stored unverified).
+- **`S2-03`**: Deterministic `409 CONFLICT` under parallel same-CNIC registration completion.
+- **`S2-04`**: Ambiguous `PATCH /v1/admin/practitioners/:id/verification` removed in favor of audited `POST .../revoke`.
+- **`S2-05`**: Limited `practitioner_application` sessions, multipart credential uploads/deletes, and rejected application resubmission.
+- **`S2-06`**: OTP-first organization registration staged in `pending_registrations`.
+- **`S2-07`**: Allergy R4 enums and LOINC/UCUM allowlists enforced in DTOs, service, and mappers.
+- **`S2-08`**: Fail-closed production `DATABASE_URL_APP` + `pg_roles` (`rolsuper = false`, `rolbypassrls = false`) startup gate and `/v1/health/ready` check.
 

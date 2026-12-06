@@ -21,7 +21,6 @@ import { MailService } from '../mail/mail.service';
 import {
   ListPractitionersQueryDto,
   ListUsersQueryDto,
-  UpdatePractitionerVerificationDto,
   UpdateUserStatusDto,
   CreateAdminDto,
   UpdateAdminDto,
@@ -357,18 +356,26 @@ export class AdminService {
     });
   }
 
-  async updatePractitionerVerification(
+  async revokePractitioner(
     practitionerId: string,
-    dto: UpdatePractitionerVerificationDto,
     adminUserId: string,
+    reason: string,
     ipAddress?: string,
   ) {
+    if (!reason || !reason.trim()) {
+      throw new BadRequestException({
+        errorCode: 'REJECTION_REASON_REQUIRED',
+        message: 'Revocation reason is required',
+      });
+    }
     return this.decidePractitionerVerification(practitionerId, {
-      status: dto.status,
+      status: ApprovalStatus.rejected,
       adminUserId,
-      reason: dto.reason,
+      reason: reason.trim(),
       ipAddress,
       requirePending: false,
+      requireApproved: true,
+      actionCode: 'PRACTITIONER_REVOKED',
     });
   }
 
@@ -380,6 +387,8 @@ export class AdminService {
       reason?: string;
       ipAddress?: string;
       requirePending: boolean;
+      requireApproved?: boolean;
+      actionCode?: string;
     },
   ) {
     const existing = await this.adminRepository.findPractitionerById(practitionerId);
@@ -387,10 +396,34 @@ export class AdminService {
       throw new NotFoundException(`Practitioner with ID '${practitionerId}' not found`);
     }
 
+    if (params.requirePending && existing.verificationStatus !== ApprovalStatus.pending) {
+      throw new ConflictException({
+        errorCode: 'DECISION_ALREADY_RECORDED',
+        message: `Practitioner application is already '${existing.verificationStatus}'`,
+      });
+    }
+
+    if (params.requireApproved && existing.verificationStatus !== ApprovalStatus.approved) {
+      throw new BadRequestException({
+        errorCode: 'INVALID_STATUS_TRANSITION',
+        message: `Only approved practitioners can be revoked (current status: '${existing.verificationStatus}')`,
+      });
+    }
+
     if (params.status === ApprovalStatus.approved && existing.user?.status !== UserStatus.active) {
       throw new BadRequestException({
         errorCode: 'USER_NOT_VERIFIED',
         message: 'Cannot approve practitioner before account OTP verification is completed',
+      });
+    }
+
+    if (
+      params.status === ApprovalStatus.approved &&
+      (!Array.isArray(existing.credentials) || existing.credentials.length === 0)
+    ) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Cannot approve practitioner before credential evidence is submitted',
       });
     }
 
@@ -401,13 +434,6 @@ export class AdminService {
       });
     }
 
-    if (params.requirePending && existing.verificationStatus !== ApprovalStatus.pending) {
-      throw new ConflictException({
-        errorCode: 'DECISION_ALREADY_RECORDED',
-        message: `Practitioner application is already '${existing.verificationStatus}'`,
-      });
-    }
-
     const previousStatus = existing.verificationStatus;
     const txResult = await this.adminRepository.updatePractitionerVerification(practitionerId, {
       status: params.status,
@@ -415,7 +441,9 @@ export class AdminService {
       reason: params.reason,
       ipAddress: params.ipAddress,
       requirePending: params.requirePending,
+      requireApproved: params.requireApproved,
       previousStatus,
+      actionCode: params.actionCode,
     });
 
     if (txResult.conflict || !txResult.practitioner) {
@@ -647,6 +675,32 @@ export class AdminService {
     };
   }
 
+  async resetAdminMfa(targetAdminId: string, actorAdminUserId: string, ipAddress?: string) {
+    const adminUser = await this.adminRepository.findUserById(targetAdminId);
+    if (!adminUser || (!adminUser.adminProfile && adminUser.role !== 'admin')) {
+      throw new NotFoundException(`Admin with ID '${targetAdminId}' not found`);
+    }
+
+    const revokedTokensCount = await this.adminRepository.resetAdminMfa(targetAdminId);
+
+    await this.auditService.log({
+      actorUserId: actorAdminUserId,
+      actionCode: 'MFA_RESET',
+      resourceType: 'users',
+      resourceId: targetAdminId,
+      ipAddress,
+      metadata: {
+        targetAdminId,
+        revokedTokensCount,
+      },
+    });
+
+    return {
+      message: 'Admin MFA enrollment has been reset and existing sessions have been revoked',
+      revokedTokensCount,
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // Feature Flags Management
   // ---------------------------------------------------------------------------
@@ -692,7 +746,7 @@ export class AdminService {
 
   private sanitizeUser(user: any) {
     if (!user) return null;
-    const { passwordHash, ...safe } = user;
+    const { passwordHash, mfaSecretEncrypted, ...safe } = user;
     const activeSessionsCount =
       typeof user._count?.refreshTokens === 'number'
         ? user._count.refreshTokens
