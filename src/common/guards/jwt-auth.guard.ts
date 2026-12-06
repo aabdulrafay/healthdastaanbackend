@@ -1,15 +1,53 @@
-import { Injectable, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  ExecutionContext,
+  UnauthorizedException,
+  ForbiddenException,
+  Optional,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { Reflector } from '@nestjs/core';
+import { ALLOW_APPLICATION_SESSION_KEY } from 'src/common/decorators/allow-application-session.decorator';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
-  canActivate(context: ExecutionContext) {
-    return super.canActivate(context);
+  constructor(@Optional() private readonly reflector?: Reflector) {
+    super();
   }
 
-  handleRequest(err: any, user: any, info: any) {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const allowed = (await super.canActivate(context)) as boolean;
+    if (!allowed) {
+      return false;
+    }
+
+    const request = context.switchToHttp().getRequest();
+    const user = request?.user;
+    if (user?.isApplicationSession) {
+      const allowAppSession = this.reflector?.getAllAndOverride<boolean>(
+        ALLOW_APPLICATION_SESSION_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      if (!allowAppSession) {
+        throw new ForbiddenException({
+          errorCode: 'FORBIDDEN',
+          message: 'Application session token is not permitted to access this endpoint',
+        });
+      }
+    }
+
+    return true;
+  }
+
+  handleRequest(err: any, user: any, _info: any) {
     if (err || !user) {
-      throw err || new UnauthorizedException('Authentication token is missing or invalid');
+      throw (
+        err ||
+        new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message: 'Authentication token is missing or invalid',
+        })
+      );
     }
     return user;
   }

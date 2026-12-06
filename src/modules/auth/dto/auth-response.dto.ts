@@ -91,14 +91,23 @@ export class UserProfileSummaryDto {
 }
 
 export class AuthResponseDto {
-  @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
-  accessToken: string;
+  @ApiPropertyOptional({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  accessToken?: string;
 
-  @ApiProperty({ example: 'd9b2d63d-a233-4123-8478-f99a987d6e42' })
-  refreshToken: string;
+  @ApiPropertyOptional({ example: 'd9b2d63d-a233-4123-8478-f99a987d6e42' })
+  refreshToken?: string;
 
-  @ApiProperty({ type: UserProfileSummaryDto })
-  user: UserProfileSummaryDto;
+  @ApiPropertyOptional({ type: UserProfileSummaryDto })
+  user?: UserProfileSummaryDto;
+
+  @ApiPropertyOptional({ example: true })
+  mfaRequired?: boolean;
+
+  @ApiPropertyOptional({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  mfaToken?: string;
+
+  @ApiPropertyOptional({ example: false })
+  enrolled?: boolean;
 }
 
 export class RegisterResponseDto {
@@ -119,6 +128,12 @@ export class RegisterResponseDto {
 
   @ApiPropertyOptional({ example: '+923001234567' })
   phone?: string;
+
+  @ApiPropertyOptional({ example: 'phone', enum: ['phone', 'email'] })
+  channel?: 'phone' | 'email';
+
+  @ApiPropertyOptional({ example: 60 })
+  retryAfterSeconds?: number;
 }
 
 export class TokenRefreshResponseDto {
@@ -138,6 +153,18 @@ export class MessageResponseDto {
 
   @ApiPropertyOptional({ example: ['patient'], type: [String] })
   roles?: string[];
+
+  @ApiPropertyOptional({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
+  applicationToken?: string;
+
+  @ApiPropertyOptional({ example: 'pending' })
+  practitionerStatus?: string;
+
+  @ApiPropertyOptional({ example: '11111111-2222-3333-4444-555555555555' })
+  organizationId?: string;
+
+  @ApiPropertyOptional({ example: 60 })
+  retryAfterSeconds?: number;
 }
 
 export class SwitchRoleResponseDto {

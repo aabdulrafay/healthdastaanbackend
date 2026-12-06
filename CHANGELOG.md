@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -8,7 +8,21 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+### Fixed
+- Made admin TOTP steps single-use across sign-in verification and recovery-code regeneration. Recovery-code rotation now commits the step claim and replacement hashes together. Documented MFA `429 RATE_LIMITED` retry timing in OpenAPI.
+- Documented the existing organization registration `201` OTP challenge and added an optional routing destination to `WRONG_PORTAL` login denials after password and account-state checks for patient and platform admin accounts.
+- Corrected the OpenAPI response variants for practitioner application access on login (`403`) and OTP verification (`200`), including the rejection reason when available. Added contract and response-envelope assertions.
+- **Backend CI & Deployment Verification RLS Enforcement (`fix/s2-2-ci`)**:
+  - Updated `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` (`verify-build`) to provision the restricted `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) role via `prisma/sql/create_app_role.sql` after `prisma migrate deploy` and `prisma db seed`, assert `rolsuper|rolbypassrls = false|false`, point `DATABASE_URL_APP` to `healthdastaan_app`, and run E2E tests with `RUN_DB_TESTS=true` so all `254` E2E tests (including the `14` `database-rls.e2e-spec.ts` assertions) execute without skips.
+
 ### Changed
+- **CI/CD Audit Documentation (`fix/s2-2-ci`)**:
+  - Recorded remaining cross-repo CI/CD & dependency audit findings (`CI-01`..`CI-05`) in `docs/05-quality/DEFECTS.md` without modifying other repositories or production settings.
+  - Updated `docs/06-operations/DEPLOYMENT.md`, `docs/05-quality/TEST_STRATEGY.md`, and `docs/README.md` (`Last updated: 2026-12-06`).
+- Added documentation update rules, a pull request checklist, and offline Markdown link CI. Reconciled archived references and restored missing SRS figures.
+
+### Changed
+- Verified the documentation branch deployment checks and aligned CI with the documented test isolation and build configuration.
 - **Documentation Hub Restructure (`docs/d2-backend`)**:
   - Reorganized `healthdastaanbackend/docs/` into the numbered hub layout (`00-project/` through `08-fyp/` + `archive/`) with `docs/README.md` index and "Where to find what" lookup.
   - Preserved canonical contracts (`UNIFIED_SRS_v6.md`, `M1-M10_TEAM_REVIEW.md`, `USE_CASES.md`, `API_CATALOGUE.md`, `DATA_DICTIONARY.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, `openapi.json`) and historical reports via `git mv`.
@@ -17,6 +31,26 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
   - Added fresh code-verified architecture (`SYSTEM.md`, `DATABASE.md`, `SECURITY.md`, `INTEROPERABILITY.md`, `DIAGRAMS.md`), API guides (`docs/03-api/README.md`, `docs/03-api/guides/*.md`), quality specs (`TEST_STRATEGY.md`, `VALIDATION_SPEC.md`), operations docs (`DEPLOYMENT.md`, `ENVIRONMENTS.md`, `RUNBOOK.md`), and newest-first reconciled `DECISIONS.md`.
   - Rewrote root `README.md`, `CONTRIBUTING.md`, and `AGENTS.md` to reference the new hub paths and verified codebase rules.
   - Updated `scripts/export-openapi.ts`, `test/zero-trust.e2e-spec.ts`, and `.github/workflows/backend-ci.yml` to use `docs/03-api/openapi.json` and `docs/03-api/API_CATALOGUE.md`.
+
+---
+
+## [2026-12-06] — S2-01..S2-08 Backend Hardening & Auth Flows Completion (`526c87b`)
+
+### Added
+- **`S2-01` (Admin TOTP MFA)**: Added `MfaChallenge` and `MfaRecoveryCode` models (`20261206120000_s2_2_mfa_and_application_sessions`), `/v1/auth/mfa/setup`, `setup/verify`, `challenge`, `recovery-codes/regenerate`, `POST /v1/admin/admins/:id/mfa/reset`, AES-256-GCM secret encryption (`encryptSecret`/`decryptSecret`), step replay tracking, challenge rate limiting, `MfaVerifiedGuard` across `/v1/admin/*` and `/v1/identity/*`, and `test/helpers/mfa.helper.ts`.
+- **`S2-05` (Practitioner Application Session & Credentials)**: Added `ApplicationSession` model, `@AllowApplicationSession()`, limited `applicationToken`, `GET /v1/practitioners/me/application`, multipart `POST /v1/practitioners/me/credentials`, `DELETE /v1/practitioners/me/credentials/:id`, and `POST /v1/practitioners/me/application/resubmit`.
+- **`S2-04`**: Added explicit audited `POST /v1/admin/practitioners/:id/revoke`.
+- **Tests & Error Catalogue Consistency**: Added `src/common/filters/error-catalogue.spec.ts` verifying every `errorCode` in `src/` exists in `docs/03-api/error-codes.json` and `test/s2-2-security.e2e-spec.ts`.
+
+### Changed & Fixed
+- **`S2-02`**: Removed `organizationId` from patient PHR create DTOs and hardcoded `SYSTEM_ORGANIZATION_ID` in `PhrService`, while permitting `hospital_mrn` identifiers for active verified hospitals stored `unverified`.
+- **`S2-03` & `S2-06`**: Deterministic `409 CONFLICT` under concurrent CNIC registrations and migrated `POST /v1/organizations/register` to OTP-first `pending_registrations` staging.
+- **`S2-07`**: Enforced `AllergyCategory`, `AllergyType`, `AllergyCriticality`, `AllergyVerificationStatus`, LOINC `codeSystem` (`http://loinc.org`), and UCUM `unitCode` allowlist; updated `AllergyIntoleranceMapper`.
+- **`S2-08`**: Refused production startup when `DATABASE_URL_APP` is unset or connected DB role is superuser or has `BYPASSRLS`; reported live `rls` status on `GET /v1/health/ready`.
+- **Auth Flow Alignments (`S2-13`..`S2-22`) & `ERROR_CATALOGUE`**: Mandatory patient phone/DOB/gender, SMS OTP hook without logging OTPs, 60s resend cooldown (`RATE_LIMITED`), password-first state checks, server `portal` validation (`WRONG_PORTAL`), expired-access/application logout, verified recovery channels & atomic reset, mandatory `fid` on human JWTs, and exported updated `docs/03-api/openapi.json`.
+
+### Removed
+- **`S2-04`**: Removed deprecated `PATCH /v1/admin/practitioners/:id/verification` after confirming zero client callers across Web, Admin, and Mobile repositories.
 
 ---
 

@@ -129,3 +129,5 @@ sequenceDiagram
 | Consent Granted / Withdrawn | Patient / Grantee | `sendConsentNotification` | Notification of granted or revoked clinical access |
 | Facility Registered / Status Updated | Org admin | `sendOrganizationStatusEmail` | Facility `pending`, `verified`, `suspended`, or `rejected` notice |
 | Admin User Status Changed | Target user | `sendSecurityAlertEmail` | Account suspended, blocked, or reactivated alert |
+
+The shared email template uses a responsive presentation table and system-font fallbacks. OTP messages place the six-digit code and expiry prominently in the body. Mail helpers provide a plain-text alternative alongside the HTML. Template changes and simulated delivery can be verified in the mail service tests without contacting Resend.

@@ -143,6 +143,19 @@ export class PhrRepository {
     );
   }
 
+  async findOrganizationById(id: string) {
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.organization.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+        },
+      }),
+    );
+  }
+
   // ============================================================================
   // 2. ENCOUNTERS
   // ============================================================================

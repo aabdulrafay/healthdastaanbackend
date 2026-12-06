@@ -1,12 +1,12 @@
 # Admin & Control Plane API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
 
-Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `RolesGuard` · OpenAPI contract: [../openapi.json](../openapi.json)
+Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `RolesGuard`, `MfaVerifiedGuard` (`mfaVerified = true` required on every admin endpoint) · OpenAPI contract: [../openapi.json](../openapi.json)
 
 ---
 
-## Endpoints (`20` Operations)
+## Endpoints (`21` Operations)
 
 ### User & Sub-Admin Management
 
@@ -20,6 +20,7 @@ Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `
 | `POST` | `/v1/admin/admins` | `super_admin` | Create sub-admin user (`AdminRole[]`, department) |
 | `PATCH` | `/v1/admin/admins/:id` | `super_admin` | Update sub-admin roles or privileges |
 | `DELETE` | `/v1/admin/admins/:id` | `super_admin` | Remove an admin account |
+| `POST` | `/v1/admin/admins/:id/mfa/reset` | `super_admin` | Reset an admin's TOTP MFA enrollment, clear recovery codes, revoke active sessions, and audit `ADMIN_MFA_RESET` |
 
 ### Feature Flags & Audit Logs
 
@@ -36,17 +37,17 @@ Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `
 | `GET` | `/v1/admin/practitioners` | `super_admin`, `verification_admin` | List practitioners (pending first) with status, search & pagination |
 | `GET` | `/v1/admin/practitioners/:id` | `super_admin`, `verification_admin` | Practitioner profile + backend-proxied credential document metadata |
 | `GET` | `/v1/admin/practitioners/:id/credentials/:credentialId` | `super_admin`, `verification_admin` | Stream/download verification credential via backend R2 proxy |
-| `POST` | `/v1/admin/practitioners/:id/approve` | `super_admin`, `verification_admin` | Atomically approve practitioner (`user.status === 'active'` required), activate solo org, write audit log |
-| `POST` | `/v1/admin/practitioners/:id/reject` | `super_admin`, `verification_admin` | Atomically reject practitioner with mandatory `reason` (`>= 5` chars) + audit log |
-| `PATCH` | `/v1/admin/practitioners/:id/verification` | `super_admin`, `verification_admin` | **Deprecated** legacy status/revocation endpoint (removal/replacement tracked in `S2-04`) |
+| `POST` | `/v1/admin/practitioners/:id/approve` | `super_admin`, `verification_admin` | Atomically approve practitioner (`user.status === 'active'` + >= 1 uploaded credential required), activate solo org, mark pending credentials approved, write audit log |
+| `POST` | `/v1/admin/practitioners/:id/reject` | `super_admin`, `verification_admin` | Atomically reject practitioner with mandatory `reason` (`>= 3` chars), mark credentials rejected, revoke application sessions, write audit log |
+| `POST` | `/v1/admin/practitioners/:id/revoke` | `super_admin`, `verification_admin` | Revoke an already-approved practitioner (`verificationStatus === 'approved'`), reject solo org, revoke all tokens & application sessions, write `PRACTITIONER_REVOKED` audit log (`replaces removed PATCH .../verification`) |
 | `GET` | `/v1/admin/organizations` | `super_admin`, `verification_admin` | List healthcare organizations (optional `status` filter) |
 | `GET` | `/v1/admin/organizations/:id` | `super_admin`, `verification_admin` | Full organization details with members and API clients |
 | `PATCH` | `/v1/admin/organizations/:id/status` | `super_admin`, `verification_admin` | Approve (`verified`), `rejected`, or `suspended` organization + audit + email |
 
 ---
 
-## Open Blockers
+## Security & Control Plane Notes
 
-- **`S2-01` (Critical)**: Admin endpoints do not yet enforce `mfaVerified=true` (Admin TOTP MFA scheduled in `S2-2`).
-- **`S2-04` (Medium)**: `PATCH /v1/admin/practitioners/:id/verification` remains mounted and will be removed/replaced in `S2-2`.
+- **`S2-01` Resolved**: Every `/v1/admin/*` and `/v1/identity/*` route enforces `MfaVerifiedGuard` (`403 MFA_REQUIRED` unless `mfaVerified = true` and DB session remains enrolled).
+- **`S2-04` Resolved**: Ambiguous `PATCH /v1/admin/practitioners/:id/verification` has been removed; approvals use `POST .../approve`, pending rejections use `POST .../reject`, and post-approval revocations use `POST .../revoke`.
 

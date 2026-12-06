@@ -1,6 +1,6 @@
 # Operations Runbook
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** `NOBYPASSRLS` database role setup, Prisma migrate/seed procedures, isolated test-branch safety, and FHIR outbox recovery
+> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `NOBYPASSRLS` database role setup, Prisma migrate/seed procedures, isolated test-branch safety, FHIR outbox recovery, and Super Admin TOTP MFA enrollment
 
 ---
 
@@ -64,6 +64,27 @@ Database superusers (`postgres`, `neondb_owner`) possess `BYPASSRLS`, which disa
 
 ---
 
-## 5. Planned Operational Procedures
+## 5. Seeded Super Admin TOTP MFA Enrollment & Recovery (`S2-01`)
 
-- **Admin TOTP MFA Enrollment (`S2-01` / `S2-2`)**: **Planned (not implemented)** — once `POST /v1/auth/mfa/setup` and recovery-code endpoints land in `S2-2`, this runbook will document initial Super Admin TOTP enrollment and recovery-code rotation.
+Platform administrators (`role = 'admin'` or possessing an `admin_profiles` row) **cannot** obtain session tokens from password login alone. All `/v1/admin/*` and `/v1/identity/*` routes require `mfaVerified = true` (`MfaVerifiedGuard`).
+
+### Enrolling the Seeded Super Admin for the First Time
+
+1. Sign in via the admin portal (`POST /v1/auth/login`) with the seeded Super Admin email, password, and `"portal": "admin"`. Because MFA is not enrolled yet, the API returns HTTP `200` with `{ "mfaRequired": true, "mfaToken": "<short-lived-jwt>", "enrolled": false }` and **no** `accessToken` or `refreshToken`.
+2. Call `POST /v1/auth/mfa/setup` with `{ "mfaToken": "<short-lived-jwt>" }` (or `Authorization: Bearer <mfaToken>`). The response returns `{ "otpauthUri": "otpauth://totp/...", "manualEntryKey": "..." }`. Scan the QR / `otpauthUri` into an RFC 6238 TOTP authenticator app (6 digits, 30s period, SHA-1).
+3. Submit the first 6-digit TOTP code to `POST /v1/auth/mfa/setup/verify` with `{ "mfaToken": "<short-lived-jwt>", "code": "123456" }`.
+4. The server encrypts and saves `users.mfa_secret_encrypted` (AES-256-GCM), sets `mfa_enabled = true`, returns `accessToken` / `refreshToken` (with `mfaVerified = true`), and returns **10 single-use recovery codes** once (`recoveryCodes`). Store the recovery codes in an offline password vault.
+
+### Subsequent Sign-Ins, Recovery Codes & Resetting Lost MFA
+
+- **Normal sign-in**: `POST /v1/auth/login` returns `{ "mfaRequired": true, "mfaToken": "...", "enrolled": true }`. Complete sign-in via `POST /v1/auth/mfa/challenge` with `{ "mfaToken": "...", "code": "123456" }` (or `{ "mfaToken": "...", "recoveryCode": "XXXX-XXXX" }`).
+- **Rotating recovery codes**: Call `POST /v1/auth/mfa/recovery-codes/regenerate` with a valid admin JWT (`mfaVerified = true`) and a fresh TOTP `{ "code": "123456" }`.
+- **Lost authenticator recovery**: A `super_admin` may reset another admin's MFA via `POST /v1/admin/admins/:id/mfa/reset`, which disables `mfaEnabled`, deletes old recovery codes, revokes all active sessions for that admin, writes `ADMIN_MFA_RESET` to `audit_log`, and forces re-enrollment on next login.
+
+---
+
+## 6. Production RLS Startup Verification (`S2-08`)
+
+When `NODE_ENV=production`:
+- Startup (`PrismaService.onModuleInit`) refuses to boot if `DATABASE_URL_APP` is unset or if `pg_roles` reports `rolsuper = true` or `rolbypassrls = true` for `current_user`.
+- `GET /v1/health/ready` reports `rls: { enforced, role, isSuperuser, bypassRls, appUrlConfigured }` and returns `503` in production if RLS is not enforced.

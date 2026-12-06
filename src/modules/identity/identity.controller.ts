@@ -33,13 +33,14 @@ import {
 } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { MfaVerifiedGuard } from 'src/common/guards/mfa-verified.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { envelope } from 'src/common/utils/envelope.util';
 
 @ApiTags('Identity — M3 Master Patient Index')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, MfaVerifiedGuard)
 @Controller('identity')
 export class IdentityController {
   constructor(private readonly identityService: IdentityService) {}

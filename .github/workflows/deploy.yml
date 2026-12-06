@@ -49,7 +49,7 @@ jobs:
       PORT: 3000
       DATABASE_URL: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
       DATABASE_URL_UNPOOLED: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
-      DATABASE_URL_APP: postgresql://healthdastaan_user:healthdastaan_dev_secret@localhost:5432/healthdastaan_db?schema=public
+      DATABASE_URL_APP: postgresql://healthdastaan_app:healthdastaan_ci_app_secret@localhost:5432/healthdastaan_db?schema=public
       JWT_ACCESS_SECRET: dev_jwt_access_secret_change_in_production_min_32_chars
       JWT_ACCESS_EXPIRATION: 15m
       JWT_REFRESH_SECRET: dev_jwt_refresh_secret_change_in_production_min_32_chars
@@ -69,7 +69,7 @@ jobs:
       LLM_MODEL: llama3.2
       EMBEDDING_MODEL: nomic-embed-text
       OLLAMA_BASE_URL: http://localhost:11434
-      HAPI_FHIR_BASE_URL: https://fhir.healthdastaan.com
+      HAPI_FHIR_BASE_URL: http://127.0.0.1:8080
       HAPI_FHIR_USERNAME: admin
       HAPI_FHIR_PASSWORD: dev_ci_fhir_password
       HAPI_FHIR_API_KEY: dev_hapi_fhir_api_key_ci
@@ -104,10 +104,23 @@ jobs:
       - name: Seed Foundational Database Records
         run: npx prisma db seed
 
+      - name: Provision Restricted NOBYPASSRLS Application Role
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+          fi
+          sed "s/REPLACE_WITH_SECURE_PASSWORD/healthdastaan_ci_app_secret/g" prisma/sql/create_app_role.sql \
+            | psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1
+          ROLE_FLAGS=$(psql "$DATABASE_URL_UNPOOLED" -tAc "SELECT rolsuper::text || '|' || rolbypassrls::text FROM pg_roles WHERE rolname = 'healthdastaan_app';")
+          echo "healthdastaan_app flags (rolsuper|rolbypassrls): $ROLE_FLAGS"
+          test "$ROLE_FLAGS" = "false|false"
+
       - name: Build TypeScript Project
         run: npm run build
 
       - name: Run E2E Integration Tests
+        env:
+          RUN_DB_TESTS: 'true'
         run: npm run test:e2e
 
   # ----------------------------------------------------------------------------

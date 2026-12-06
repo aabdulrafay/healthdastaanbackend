@@ -16,6 +16,7 @@ import {
   ForgotPasswordDto,
   ResetPasswordDto,
   RefreshTokenDto,
+  LogoutDto,
   AuthResponseDto,
   RegisterResponseDto,
   TokenRefreshResponseDto,
@@ -23,13 +24,35 @@ import {
   UserProfileSummaryDto,
   SwitchRoleResponseDto,
   AddPractitionerRoleResponseDto,
+  MfaSetupDto,
+  MfaSetupVerifyDto,
+  MfaChallengeDto,
+  MfaRegenerateRecoveryCodesDto,
+  MfaSetupResponseDto,
+  MfaSetupVerifyResponseDto,
+  MfaRecoveryCodesResponseDto,
 } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { MfaVerifiedGuard } from 'src/common/guards/mfa-verified.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
+import { AllowApplicationSession } from 'src/common/decorators/allow-application-session.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
-import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
+import { ErrorResponseDto, RateLimitedResponseDto } from 'src/common/dto/api-response.dto';
 import { FeatureFlagsGuard, RequireFeatureFlag } from 'src/modules/feature-flags';
+import { loginForbiddenSchema, verifyOtpSuccessSchema } from './dto/auth-response.schemas';
+
+const mfaRateLimitedResponse = {
+  status: HttpStatus.TOO_MANY_REQUESTS,
+  description: 'MFA attempt limit or route throttle reached',
+  type: RateLimitedResponseDto,
+  headers: {
+    'Retry-After': {
+      description: 'Seconds to wait before retrying, when available',
+      schema: { type: 'integer', minimum: 1 },
+    },
+  },
+};
 
 @ApiTags('Auth')
 @UseGuards(FeatureFlagsGuard)
@@ -144,13 +167,82 @@ export class AuthController {
   })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
-    description: 'Account locked, suspended, unverified, or PRACTITIONER_NOT_APPROVED',
-    type: ErrorResponseDto,
+    description: 'Sign-in denied, including wrong portal, or limited practitioner application access issued',
+    schema: loginForbiddenSchema,
   })
   async login(@Body() dto: LoginDto, @Req() req: Request): Promise<AuthResponseDto> {
     const ip = req.ip || (req.socket?.remoteAddress as string);
     const userAgent = req.headers['user-agent'];
     return this.authService.login(dto, ip, userAgent);
+  }
+
+  // ============================================================================
+  // 3B. ADMIN TOTP MFA ENDPOINTS (S2-01)
+  // ============================================================================
+  @Post('mfa/setup')
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 10, ttl: 300000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Begin TOTP MFA enrollment using an mfaToken of purpose "enroll"' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Returns otpauth URI for TOTP authenticator', type: MfaSetupResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid or expired MFA token', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'MFA token required or wrong purpose', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
+  async setupMfa(@Body() dto: MfaSetupDto, @Req() req: Request): Promise<MfaSetupResponseDto> {
+    const authHeader = req.headers?.authorization;
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
+    return this.authService.setupMfa(dto.mfaToken || bearer, ip);
+  }
+
+  @Post('mfa/setup/verify')
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 10, ttl: 300000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify first TOTP code to activate admin MFA and receive recovery codes and tokens' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'MFA enrolled and verified session issued', type: MfaSetupVerifyResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid TOTP or MFA token', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
+  async verifyMfaSetup(
+    @Body() dto: MfaSetupVerifyDto,
+    @Req() req: Request,
+  ): Promise<MfaSetupVerifyResponseDto> {
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
+    const userAgent = req.headers['user-agent'];
+    return this.authService.verifyMfaSetup(dto, ip, userAgent);
+  }
+
+  @Post('mfa/challenge')
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 10, ttl: 300000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify TOTP code or one-time recovery code to complete admin login' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'MFA verified; returns access/refresh tokens with mfaVerified=true', type: AuthResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid, expired, or reused MFA factor', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
+  async verifyMfaChallenge(
+    @Body() dto: MfaChallengeDto,
+    @Req() req: Request,
+  ): Promise<AuthResponseDto> {
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
+    const userAgent = req.headers['user-agent'];
+    return this.authService.verifyMfaChallenge(dto, ip, userAgent);
+  }
+
+  @Post('mfa/recovery-codes/regenerate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard, MfaVerifiedGuard)
+  @Roles('admin')
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'Regenerate 10 new single-use MFA recovery codes (requires fresh TOTP verification)' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'New recovery codes issued once', type: MfaRecoveryCodesResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Invalid fresh TOTP code', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Admin MFA session required', type: ErrorResponseDto })
+  @ApiResponse(mfaRateLimitedResponse)
+  async regenerateMfaRecoveryCodes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: MfaRegenerateRecoveryCodesDto,
+    @Req() req: Request,
+  ): Promise<MfaRecoveryCodesResponseDto> {
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip;
+    return this.authService.regenerateMfaRecoveryCodes(user.id, dto, ip);
   }
 
   // ============================================================================
@@ -161,8 +253,8 @@ export class AuthController {
   @ApiOperation({ summary: 'Verify 6-digit OTP code to activate pending registration or verify account' })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: 'Verification successful',
-    type: MessageResponseDto,
+    description: 'Verification successful. Practitioner applicants may receive limited application access.',
+    schema: verifyOtpSuccessSchema,
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
@@ -285,25 +377,29 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SwitchRoleDto,
   ): Promise<SwitchRoleResponseDto> {
-    return this.authService.switchRole(user.id, dto);
+    return this.authService.switchRole(user.id, dto, user.fid, Boolean(user.mfaVerified));
   }
 
   // ============================================================================
   // POST /v1/auth/logout
   // ============================================================================
   @Post('logout')
+  @AllowApplicationSession()
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT')
-  @ApiOperation({ summary: 'Logout and revoke the current session token family' })
+  @ApiOperation({
+    summary: 'Logout and revoke the current session token family or application session (works even after access expiry)',
+  })
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'Logged out successfully',
     type: MessageResponseDto,
   })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
-  async logout(@Body() dto: RefreshTokenDto): Promise<MessageResponseDto> {
-    return this.authService.logout(dto.refreshToken);
+  async logout(@Body() dto: LogoutDto, @Req() req: Request): Promise<MessageResponseDto> {
+    const authHeader = req.headers?.authorization;
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    return this.authService.logout(dto, bearer);
   }
 
   // ============================================================================

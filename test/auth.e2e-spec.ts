@@ -95,6 +95,9 @@ describe('Authentication Module (e2e)', () => {
   it('0a. POST /v1/auth/register/patient -> should reject weak password', async () => {
     const res = await request(app.getHttpServer()).post('/v1/auth/register/patient').send({
       email: 'valid.email@example.com',
+      phone: '+923001112200',
+      gender: 'male',
+      dob: '1990-01-01',
       fullName: 'Test User',
       nationality_code: 'PK',
       password: 'weak', // no uppercase, numbers, symbols, length < 8
@@ -104,20 +107,25 @@ describe('Authentication Module (e2e)', () => {
     expect(res.body.message).toContain('Password must be at least 8 characters long');
   });
 
-  it('0b. POST /v1/auth/register/patient -> should reject when neither email nor phone is provided', async () => {
+  it('0b. POST /v1/auth/register/patient -> should reject when phone is missing (S2-13)', async () => {
     const res = await request(app.getHttpServer()).post('/v1/auth/register/patient').send({
       fullName: 'Test User',
       nationality_code: 'PK',
+      gender: 'male',
+      dob: '1990-01-01',
       password: rawPassword,
     });
 
     expect(res.status).toBe(400);
-    expect(res.body.message).toContain('Either email or phone number must be provided');
+    expect(res.body.message).toContain('Phone number');
   });
 
   it('0c. POST /v1/auth/register/patient -> should reject when neither fullName nor givenName is provided', async () => {
     const res = await request(app.getHttpServer()).post('/v1/auth/register/patient').send({
       email: 'noname@example.com',
+      phone: '+923001112201',
+      gender: 'male',
+      dob: '1990-01-01',
       nationality_code: 'PK',
       password: rawPassword,
     });
@@ -129,6 +137,9 @@ describe('Authentication Module (e2e)', () => {
   it('0d. POST /v1/auth/register/patient -> should reject when acceptedTerms is false', async () => {
     const res = await request(app.getHttpServer()).post('/v1/auth/register/patient').send({
       email: 'declined@example.com',
+      phone: '+923001112202',
+      gender: 'male',
+      dob: '1990-01-01',
       fullName: 'Declined User',
       nationality_code: 'PK',
       password: rawPassword,

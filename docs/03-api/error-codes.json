@@ -1,0 +1,351 @@
+{
+  "lastUpdated": "2026-12-06",
+  "fallback": {
+    "codePattern": "HTTP_<statusCode>",
+    "messageEn": "We could not complete this request.",
+    "messageUr": "درخواست مکمل نہیں ہو سکی۔",
+    "clientAction": "Use HTTP status for safe recovery and show a localized generic alert with the request reference when available."
+  },
+  "codes": [
+    {
+      "code": "BAD_REQUEST",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Request could not be accepted",
+      "when": "DTO, UUID or multipart validation, domain input rejection, or Prisma P2003",
+      "messageEn": "Check your entries and try again.",
+      "messageUr": "اپنی درج کردہ معلومات دیکھیں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Inline on the form with a field error only when the field is known. Otherwise show an alert."
+    },
+    {
+      "code": "UNAUTHORIZED",
+      "httpStatus": 401,
+      "availability": "current",
+      "meaning": "Authentication failed",
+      "when": "JWT guard, missing or invalid token, or legacy auth rejection",
+      "messageEn": "We could not verify your sign-in. Try again.",
+      "messageUr": "ہم آپ کے سائن اِن کی تصدیق نہیں کر سکے۔ دوبارہ کوشش کریں۔",
+      "clientAction": "Inline on Sign in. On protected screens use the approved refresh flow once, then redirect to Sign in if it fails."
+    },
+    {
+      "code": "FORBIDDEN",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Action denied",
+      "when": "Role guard, ownership or consent check, or account or portal restriction",
+      "messageEn": "You do not have access to this action.",
+      "messageUr": "آپ کو اس کارروائی کی اجازت نہیں ہے۔",
+      "clientAction": "Show Access denied with a return route. Keep the current session when only one action is denied."
+    },
+    {
+      "code": "NOT_FOUND",
+      "httpStatus": 404,
+      "availability": "current",
+      "meaning": "Requested resource unavailable",
+      "when": "Missing route or record, access concealed as missing, or Prisma P2025",
+      "messageEn": "This item is unavailable.",
+      "messageUr": "یہ چیز دستیاب نہیں ہے۔",
+      "clientAction": "Show an inline alert or page state with Return to list."
+    },
+    {
+      "code": "METHOD_NOT_ALLOWED",
+      "httpStatus": 405,
+      "availability": "filter_mapping",
+      "meaning": "Method unavailable",
+      "when": "Filter mapping for an HTTP 405 exception",
+      "messageEn": "This action is unavailable.",
+      "messageUr": "یہ کارروائی دستیاب نہیں ہے۔",
+      "clientAction": "Show an alert and offer navigation back."
+    },
+    {
+      "code": "CONFLICT",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Conflicting state",
+      "when": "Duplicate, stale state, or Prisma P2002",
+      "messageEn": "We could not complete this request. Review the details and try again.",
+      "messageUr": "درخواست مکمل نہیں ہو سکی۔ تفصیلات دیکھ کر دوبارہ کوشش کریں۔",
+      "clientAction": "Inline on forms. Refresh the affected item for state conflicts."
+    },
+    {
+      "code": "UNPROCESSABLE_ENTITY",
+      "httpStatus": 422,
+      "availability": "filter_mapping",
+      "meaning": "Request cannot be processed",
+      "when": "Filter mapping for an HTTP 422 exception",
+      "messageEn": "Check your entries and try again.",
+      "messageUr": "اپنی درج کردہ معلومات دیکھیں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Show an inline form error."
+    },
+    {
+      "code": "TOO_MANY_REQUESTS",
+      "httpStatus": 429,
+      "availability": "current",
+      "meaning": "Too many requests",
+      "when": "Nest throttler or other HTTP 429 using the default filter mapping",
+      "messageEn": "Wait a moment before trying again.",
+      "messageUr": "دوبارہ کوشش کرنے سے پہلے کچھ دیر انتظار کریں۔",
+      "clientAction": "Show an inline alert. Respect Retry-After when present."
+    },
+    {
+      "code": "INTERNAL_SERVER_ERROR",
+      "httpStatus": 500,
+      "availability": "current",
+      "meaning": "Unexpected service error",
+      "when": "Unhandled exception, misconfiguration, or explicit HTTP 500",
+      "messageEn": "Something went wrong. Try again in a moment.",
+      "messageUr": "کچھ گڑبڑ ہوئی۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+      "clientAction": "Show ErrorState with safe Retry and request reference when available."
+    },
+    {
+      "code": "NOT_IMPLEMENTED",
+      "httpStatus": 501,
+      "availability": "filter_mapping",
+      "meaning": "Operation unavailable",
+      "when": "Filter mapping for an HTTP 501 exception",
+      "messageEn": "This action is unavailable.",
+      "messageUr": "یہ کارروائی دستیاب نہیں ہے۔",
+      "clientAction": "Show an alert and offer navigation back. Known planned features use the planned state."
+    },
+    {
+      "code": "BAD_GATEWAY",
+      "httpStatus": 502,
+      "availability": "filter_mapping",
+      "meaning": "Upstream response failed",
+      "when": "Filter mapping for an HTTP 502 exception",
+      "messageEn": "The service is temporarily unavailable. Try again shortly.",
+      "messageUr": "سروس عارضی طور پر دستیاب نہیں ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+      "clientAction": "Show ErrorState with safe Retry."
+    },
+    {
+      "code": "SERVICE_UNAVAILABLE",
+      "httpStatus": 503,
+      "availability": "current",
+      "meaning": "Service temporarily unavailable",
+      "when": "Dependency failure or explicit HTTP 503",
+      "messageEn": "The service is temporarily unavailable. Try again shortly.",
+      "messageUr": "سروس عارضی طور پر دستیاب نہیں ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+      "clientAction": "Show ErrorState with safe Retry."
+    },
+    {
+      "code": "DATABASE_ERROR",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Database request failed",
+      "when": "Fallback for a known Prisma error beyond P2002, P2025 and P2003",
+      "messageEn": "We could not complete this request. Try again later.",
+      "messageUr": "درخواست مکمل نہیں ہو سکی۔ بعد میں دوبارہ کوشش کریں۔",
+      "clientAction": "Show an alert with the request reference. Preserve input."
+    },
+    {
+      "code": "PAYLOAD_TOO_LARGE",
+      "httpStatus": 413,
+      "availability": "framework_mapping",
+      "meaning": "Upload exceeds transport limit",
+      "when": "Nest multipart adapter maps a file-size limit exception and sets the error title",
+      "messageEn": "Choose a smaller file and try again.",
+      "messageUr": "چھوٹی فائل منتخب کریں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Show inline below FileUpload with the documented size limit."
+    },
+    {
+      "code": "PRACTITIONER_NOT_APPROVED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Doctor approval unavailable",
+      "when": "Login, role checks or profile access for a pending or rejected doctor",
+      "messageEn": "Your doctor access is unavailable. Check your application status.",
+      "messageUr": "ڈاکٹر کی حیثیت سے رسائی دستیاب نہیں ہے۔ اپنی درخواست کی حیثیت دیکھیں۔",
+      "clientAction": "Redirect to the approval status screen only when supported by verified flow context. Otherwise show an inline alert."
+    },
+    {
+      "code": "REJECTION_REASON_REQUIRED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Rejection reason missing",
+      "when": "Admin submits a doctor rejection without a nonblank reason",
+      "messageEn": "Enter a reason for rejecting this application.",
+      "messageUr": "درخواست مسترد کرنے کی وجہ درج کریں۔",
+      "clientAction": "Show inline beneath Reason in ConfirmDialog."
+    },
+    {
+      "code": "USER_NOT_VERIFIED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Account verification incomplete",
+      "when": "Admin attempts approval when the doctor account is not active",
+      "messageEn": "The applicant must verify their account before you can approve it.",
+      "messageUr": "منظوری سے پہلے درخواست گزار کو اپنے اکاؤنٹ کی تصدیق کرنی ہوگی۔",
+      "clientAction": "Show an inline alert in the application review."
+    },
+    {
+      "code": "INVALID_STATUS_TRANSITION",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Invalid workflow status transition",
+      "when": "Revoking, resubmitting, or deleting a resource outside an allowed state",
+      "messageEn": "This action is not valid for the current status.",
+      "messageUr": "یہ کارروائی موجودہ حیثیت کے لیے درست نہیں ہے۔",
+      "clientAction": "Refresh the record to check its latest status before trying again."
+    },
+    {
+      "code": "DECISION_ALREADY_RECORDED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Application decision already recorded",
+      "when": "Doctor review is no longer pending or a competing decision won",
+      "messageEn": "A decision has already been recorded. Refresh to see it.",
+      "messageUr": "فیصلہ پہلے ہی درج ہو چکا ہے۔ اسے دیکھنے کے لیے صفحہ تازہ کریں۔",
+      "clientAction": "Show an alert and refetch the application."
+    },
+    {
+      "code": "REGISTRATION_CONFLICT",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Registration conflict",
+      "when": "Legacy signup detects conflicting account or identifier details",
+      "messageEn": "We could not complete registration with these details.",
+      "messageUr": "ان معلومات کے ساتھ رجسٹریشن مکمل نہیں ہو سکی۔",
+      "clientAction": "Show an inline signup error with a Sign in link."
+    },
+    {
+      "code": "DUPLICATE_REGISTRATION_NUMBER",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Professional registration number conflicts",
+      "when": "Doctor signup or role addition finds a matching professional registration",
+      "messageEn": "Check your registration number and try again.",
+      "messageUr": "اپنا رجسٹریشن نمبر دیکھیں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Show inline on the registration-number field."
+    },
+    {
+      "code": "ACCOUNT_EXISTS",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Registration needs a different path",
+      "when": "Legacy doctor signup conflicts with an existing contact",
+      "messageEn": "We could not complete registration with these details.",
+      "messageUr": "ان معلومات کے ساتھ رجسٹریشن مکمل نہیں ہو سکی۔",
+      "clientAction": "Show an inline signup error and a Sign in link. Offer role addition after authentication."
+    },
+    {
+      "code": "PENDING_VERIFICATION",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Contact verification incomplete",
+      "when": "Known legacy account is pending contact verification",
+      "messageEn": "Verify your contact details to continue.",
+      "messageUr": "جاری رکھنے کے لیے اپنی رابطے کی معلومات کی تصدیق کریں۔",
+      "clientAction": "Redirect to Verify code when the server supplies a valid challenge."
+    },
+    {
+      "code": "PRACTITIONER_REJECTED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Doctor application rejected",
+      "when": "Verified applicant tries to open the doctor portal after rejection",
+      "messageEn": "Your doctor application was rejected. View the decision for details.",
+      "messageUr": "آپ کی ڈاکٹر کی درخواست نامنظور ہوئی ہے۔ تفصیلات کے لیے فیصلہ دیکھیں۔",
+      "clientAction": "Redirect to the verified applicant's Application status screen."
+    },
+    {
+      "code": "ORGANIZATION_PENDING",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Facility approval incomplete",
+      "when": "A valid sign-in targets a facility awaiting approval",
+      "messageEn": "Your clinic or hospital is awaiting approval.",
+      "messageUr": "آپ کے کلینک یا ہسپتال کی منظوری کا انتظار ہے۔",
+      "clientAction": "Redirect to the facility's Approval status screen when authorized."
+    },
+    {
+      "code": "ACCOUNT_SUSPENDED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Account suspended or blocked",
+      "when": "Verified credentials belong to a suspended or blocked account",
+      "messageEn": "Your account is suspended. Contact support for help.",
+      "messageUr": "آپ کا اکاؤنٹ معطل ہے۔ مدد کے لیے معاونت سے رابطہ کریں۔",
+      "clientAction": "Show an inline Sign in alert with Contact support."
+    },
+    {
+      "code": "ACCOUNT_LOCKED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Account locked",
+      "when": "Verified credentials belong to a locked account",
+      "messageEn": "Your account is locked. Contact support for help.",
+      "messageUr": "آپ کا اکاؤنٹ مقفل ہے۔ مدد کے لیے معاونت سے رابطہ کریں۔",
+      "clientAction": "Show an inline Sign in alert with Contact support."
+    },
+    {
+      "code": "MFA_REQUIRED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "More verification needed",
+      "when": "Password accepted and verified flow requires factor setup or challenge",
+      "messageEn": "Complete the security check to continue.",
+      "messageUr": "جاری رکھنے کے لیے حفاظتی تصدیق مکمل کریں۔",
+      "clientAction": "Redirect to Set up verification or Verify sign-in according to the server challenge."
+    },
+    {
+      "code": "MFA_INVALID",
+      "httpStatus": 401,
+      "availability": "current",
+      "meaning": "Verification factor rejected",
+      "when": "Factor or challenge is invalid, expired or reused",
+      "messageEn": "We could not verify this code. Try again.",
+      "messageUr": "ہم اس کوڈ کی تصدیق نہیں کر سکے۔ دوبارہ کوشش کریں۔",
+      "clientAction": "Show inline on Verify sign-in. Restart the challenge when necessary."
+    },
+    {
+      "code": "INVALID_CREDENTIALS",
+      "httpStatus": 401,
+      "availability": "current",
+      "meaning": "Sign-in credentials rejected",
+      "when": "Identifier unknown or password incorrect",
+      "messageEn": "Check your sign-in details and try again.",
+      "messageUr": "سائن اِن کی معلومات دیکھیں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Show an inline Sign in error without identifying the failing field."
+    },
+    {
+      "code": "OTP_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Verification code rejected",
+      "when": "Wrong, unknown or used code, or challenge binding invalid",
+      "messageEn": "Check the verification code and try again.",
+      "messageUr": "تصدیقی کوڈ دیکھیں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Show inline below the verification code."
+    },
+    {
+      "code": "OTP_EXPIRED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Verification code expired",
+      "when": "Challenge no longer valid",
+      "messageEn": "This code has expired. Request a new code.",
+      "messageUr": "اس کوڈ کی مدت ختم ہو گئی ہے۔ نیا کوڈ منگوائیں۔",
+      "clientAction": "Show inline with Resend code or Restart when eligible."
+    },
+    {
+      "code": "RATE_LIMITED",
+      "httpStatus": 429,
+      "availability": "current",
+      "meaning": "Requests temporarily limited",
+      "when": "Throttle, resend cooldown or attempt limit reached",
+      "messageEn": "Wait before trying again.",
+      "messageUr": "دوبارہ کوشش کرنے سے پہلے انتظار کریں۔",
+      "clientAction": "Show inline and honor Retry-After or the server cooldown."
+    },
+    {
+      "code": "WRONG_PORTAL",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Portal unavailable for the account",
+      "when": "Valid credentials for an active account with no eligible role for this portal",
+      "messageEn": "Use the portal for your account to sign in.",
+      "messageUr": "سائن اِن کے لیے اپنے اکاؤنٹ کا پورٹل استعمال کریں۔",
+      "clientAction": "Use optional top-level destination (mobile or admin) to show the matching route. If absent, show the localized wrong-portal state."
+    }
+  ]
+}

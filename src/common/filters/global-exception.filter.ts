@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
-import { ErrorResponseDto } from '../dto/api-response.dto';
+import { ErrorResponseDto, WRONG_PORTAL_DESTINATIONS } from '../dto/api-response.dto';
 
 const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
   [HttpStatus.BAD_REQUEST]: 'BAD_REQUEST',
@@ -17,6 +17,7 @@ const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
   [HttpStatus.NOT_FOUND]: 'NOT_FOUND',
   [HttpStatus.METHOD_NOT_ALLOWED]: 'METHOD_NOT_ALLOWED',
   [HttpStatus.CONFLICT]: 'CONFLICT',
+  [HttpStatus.PAYLOAD_TOO_LARGE]: 'PAYLOAD_TOO_LARGE',
   [HttpStatus.UNPROCESSABLE_ENTITY]: 'UNPROCESSABLE_ENTITY',
   [HttpStatus.TOO_MANY_REQUESTS]: 'TOO_MANY_REQUESTS',
   [HttpStatus.INTERNAL_SERVER_ERROR]: 'INTERNAL_SERVER_ERROR',
@@ -24,6 +25,31 @@ const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
   [HttpStatus.BAD_GATEWAY]: 'BAD_GATEWAY',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'SERVICE_UNAVAILABLE',
 };
+
+const KNOWN_ERROR_CODES = new Set<string>([
+  ...Object.values(STATUS_CODE_TO_ERROR_CODE),
+  'DATABASE_ERROR',
+  'PRACTITIONER_NOT_APPROVED',
+  'PRACTITIONER_REJECTED',
+  'REJECTION_REASON_REQUIRED',
+  'USER_NOT_VERIFIED',
+  'DECISION_ALREADY_RECORDED',
+  'INVALID_STATUS_TRANSITION',
+  'REGISTRATION_CONFLICT',
+  'DUPLICATE_REGISTRATION_NUMBER',
+  'ACCOUNT_EXISTS',
+  'PENDING_VERIFICATION',
+  'ORGANIZATION_PENDING',
+  'ACCOUNT_SUSPENDED',
+  'ACCOUNT_LOCKED',
+  'MFA_REQUIRED',
+  'MFA_INVALID',
+  'INVALID_CREDENTIALS',
+  'OTP_INVALID',
+  'OTP_EXPIRED',
+  'RATE_LIMITED',
+  'WRONG_PORTAL',
+]);
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -43,21 +69,27 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
     let errorCode = 'INTERNAL_SERVER_ERROR';
     let message = 'An unexpected internal error occurred';
+    const extraFields: Record<string, any> = {};
 
     if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
       const exceptionResponse = exception.getResponse();
 
-      errorCode = STATUS_CODE_TO_ERROR_CODE[statusCode] || `HTTP_${statusCode}`;
+      errorCode = STATUS_CODE_TO_ERROR_CODE[statusCode] || 'INTERNAL_SERVER_ERROR';
 
       if (typeof exceptionResponse === 'string') {
         message = exceptionResponse;
       } else if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
         const resp = exceptionResponse as Record<string, any>;
         if (resp.errorCode && typeof resp.errorCode === 'string') {
-          errorCode = resp.errorCode;
+          errorCode = KNOWN_ERROR_CODES.has(resp.errorCode)
+            ? resp.errorCode
+            : STATUS_CODE_TO_ERROR_CODE[statusCode] || 'INTERNAL_SERVER_ERROR';
         } else if (resp.error && typeof resp.error === 'string') {
-          errorCode = resp.error.toUpperCase().replace(/\s+/g, '_');
+          const normalized = resp.error.toUpperCase().replace(/\s+/g, '_');
+          if (KNOWN_ERROR_CODES.has(normalized)) {
+            errorCode = normalized;
+          }
         }
 
         if (Array.isArray(resp.message)) {
@@ -65,6 +97,37 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         } else if (typeof resp.message === 'string') {
           message = resp.message;
         }
+
+        if (typeof resp.applicationToken === 'string') {
+          extraFields.applicationToken = resp.applicationToken;
+        }
+        if (typeof resp.practitionerStatus === 'string') {
+          extraFields.practitionerStatus = resp.practitionerStatus;
+        }
+        if (typeof resp.rejectionReason === 'string') {
+          extraFields.rejectionReason = resp.rejectionReason;
+        }
+        if (typeof resp.retryAfterSeconds === 'number') {
+          extraFields.retryAfterSeconds = resp.retryAfterSeconds;
+        }
+        if (
+          statusCode === HttpStatus.FORBIDDEN &&
+          errorCode === 'WRONG_PORTAL' &&
+          request?.method === 'POST' &&
+          request.path === '/v1/auth/login' &&
+          WRONG_PORTAL_DESTINATIONS.some((destination) => destination === resp.destination)
+        ) {
+          extraFields.destination = resp.destination;
+        }
+      }
+
+      const reqPath = request?.url || '';
+      if (
+        statusCode === HttpStatus.TOO_MANY_REQUESTS &&
+        errorCode === 'TOO_MANY_REQUESTS' &&
+        (reqPath.startsWith('/v1/auth') || reqPath.startsWith('/v1/organizations/register'))
+      ) {
+        errorCode = 'RATE_LIMITED';
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       // ADR-BE-004: Anti-Enumeration & database error mapping
@@ -113,11 +176,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       stack: exception instanceof Error ? exception.stack : undefined,
     });
 
-    const errorPayload: ErrorResponseDto = {
+    if (
+      typeof extraFields.retryAfterSeconds === 'number' &&
+      typeof (response as any)?.setHeader === 'function'
+    ) {
+      response.setHeader('Retry-After', String(extraFields.retryAfterSeconds));
+    }
+
+    const errorPayload: ErrorResponseDto & Record<string, any> = {
       statusCode,
       errorCode,
       message,
       requestId,
+      ...extraFields,
     };
 
     response.status(statusCode).json(errorPayload);

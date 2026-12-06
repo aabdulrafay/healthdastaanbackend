@@ -12,14 +12,6 @@ import { ConditionClinicalStatus, ConditionVerificationStatus } from '@prisma/cl
 
 export class CreateConditionDto {
   @ApiPropertyOptional({
-    example: '00000000-0000-4000-8000-000000000001',
-    description: 'Healthcare organization UUID',
-  })
-  @IsOptional()
-  @IsUUID('4')
-  organizationId?: string;
-
-  @ApiPropertyOptional({
     example: 'a0000000-0000-4000-8000-000000000001',
     description: 'Encounter UUID during which the condition was diagnosed',
   })

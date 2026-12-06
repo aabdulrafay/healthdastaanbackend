@@ -2387,10 +2387,6 @@
                   "encounterId": {
                     "type": "string",
                     "format": "uuid"
-                  },
-                  "organizationId": {
-                    "type": "string",
-                    "format": "uuid"
                   }
                 }
               }
@@ -3687,7 +3683,274 @@
             }
           },
           "403": {
-            "description": "Account locked, suspended, unverified, or PRACTITIONER_NOT_APPROVED",
+            "description": "Sign-in denied, including wrong portal, or limited practitioner application access issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "not": {
+                            "anyOf": [
+                              {
+                                "properties": {
+                                  "errorCode": {
+                                    "enum": [
+                                      "PRACTITIONER_NOT_APPROVED",
+                                      "PRACTITIONER_REJECTED",
+                                      "WRONG_PORTAL"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "required": [
+                                  "applicationToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "practitionerStatus"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "rejectionReason"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "destination"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "enum": [
+                                403
+                              ]
+                            },
+                            "errorCode": {
+                              "type": "string",
+                              "enum": [
+                                "WRONG_PORTAL"
+                              ]
+                            },
+                            "destination": {
+                              "type": "string",
+                              "enum": [
+                                "mobile",
+                                "admin"
+                              ],
+                              "description": "Optional client routing hint after valid credentials and active account checks"
+                            }
+                          },
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "accessToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "refreshToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "applicationToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "mfaToken"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "applicationToken",
+                            "practitionerStatus"
+                          ],
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "enum": [
+                                403
+                              ]
+                            },
+                            "errorCode": {
+                              "type": "string",
+                              "enum": [
+                                "PRACTITIONER_NOT_APPROVED"
+                              ]
+                            },
+                            "applicationToken": {
+                              "type": "string",
+                              "description": "Limited 10-minute practitioner application credential"
+                            },
+                            "practitionerStatus": {
+                              "type": "string",
+                              "enum": [
+                                "pending"
+                              ]
+                            }
+                          },
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "accessToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "refreshToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "destination"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "rejectionReason"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorResponseDto"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "applicationToken",
+                            "practitionerStatus"
+                          ],
+                          "properties": {
+                            "statusCode": {
+                              "type": "integer",
+                              "enum": [
+                                403
+                              ]
+                            },
+                            "errorCode": {
+                              "type": "string",
+                              "enum": [
+                                "PRACTITIONER_REJECTED"
+                              ]
+                            },
+                            "applicationToken": {
+                              "type": "string",
+                              "description": "Limited 10-minute practitioner application credential"
+                            },
+                            "practitionerStatus": {
+                              "type": "string",
+                              "enum": [
+                                "rejected"
+                              ]
+                            },
+                            "rejectionReason": {
+                              "type": "string",
+                              "description": "Applicant-facing reason when available"
+                            }
+                          },
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "accessToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "refreshToken"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "destination"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "Authenticate user with email, phone, or CNIC and password",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/mfa/setup": {
+      "post": {
+        "operationId": "AuthController_setupMfa",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaSetupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Returns otpauth URI for TOTP authenticator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaSetupResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired MFA token",
             "content": {
               "application/json": {
                 "schema": {
@@ -3695,9 +3958,236 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "MFA token required or wrong purpose",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
+                }
+              }
+            }
           }
         },
-        "summary": "Authenticate user with email, phone, or CNIC and password",
+        "summary": "Begin TOTP MFA enrollment using an mfaToken of purpose \"enroll\"",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/mfa/setup/verify": {
+      "post": {
+        "operationId": "AuthController_verifyMfaSetup",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaSetupVerifyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MFA enrolled and verified session issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaSetupVerifyResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid TOTP or MFA token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify first TOTP code to activate admin MFA and receive recovery codes and tokens",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/mfa/challenge": {
+      "post": {
+        "operationId": "AuthController_verifyMfaChallenge",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaChallengeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MFA verified; returns access/refresh tokens with mfaVerified=true",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, expired, or reused MFA factor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify TOTP code or one-time recovery code to complete admin login",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/mfa/recovery-codes/regenerate": {
+      "post": {
+        "operationId": "AuthController_regenerateMfaRecoveryCodes",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaRegenerateRecoveryCodesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New recovery codes issued once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaRecoveryCodesResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid fresh TOTP code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin MFA session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "MFA attempt limit or route throttle reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, when available",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Regenerate 10 new single-use MFA recovery codes (requires fresh TOTP verification)",
         "tags": [
           "Auth"
         ]
@@ -3719,11 +4209,69 @@
         },
         "responses": {
           "200": {
-            "description": "Verification successful",
+            "description": "Verification successful. Practitioner applicants may receive limited application access.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageResponseDto"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "message",
+                        "userId"
+                      ],
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "organizationId": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "message",
+                        "userId",
+                        "applicationToken",
+                        "practitionerStatus"
+                      ],
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "applicationToken": {
+                          "type": "string",
+                          "description": "Limited 10-minute practitioner application credential"
+                        },
+                        "practitionerStatus": {
+                          "type": "string",
+                          "description": "New applications are pending. Legacy verification reports the current status."
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }
@@ -3979,7 +4527,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefreshTokenDto"
+                "$ref": "#/components/schemas/LogoutDto"
               }
             }
           }
@@ -4011,7 +4559,7 @@
             "JWT": []
           }
         ],
-        "summary": "Logout and revoke the current session token family",
+        "summary": "Logout and revoke the current session token family or application session (works even after access expiry)",
         "tags": [
           "Auth"
         ]
@@ -4533,7 +5081,7 @@
     },
     "/v1/organizations/register": {
       "post": {
-        "description": "Creates a pending organization, registers its primary owner/administrator, and dispatches a verification code. Platform admin approval is required before full activation.",
+        "description": "Stages an organization registration and dispatches an email verification OTP to the prospective owner/admin. The organization, owner user, and membership are persisted only after OTP verification. Platform admin approval is required before activation.",
         "operationId": "OrganizationsController_registerOrganization",
         "parameters": [],
         "requestBody": {
@@ -4548,7 +5096,14 @@
         },
         "responses": {
           "201": {
-            "description": "Organization successfully registered"
+            "description": "Organization registration staged and email OTP challenge issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationRegistrationResponseDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Validation failed"
@@ -4557,7 +5112,7 @@
             "description": "Official email or admin email/phone already registered"
           }
         },
-        "summary": "Register a new healthcare organization (Hospital / Clinic / Laboratory)",
+        "summary": "Initiate healthcare organization registration (OTP-first)",
         "tags": [
           "Organizations"
         ]
@@ -5171,6 +5726,47 @@
         ]
       }
     },
+    "/v1/admin/admins/{id}/mfa/reset": {
+      "post": {
+        "operationId": "AdminController_resetAdminMfa",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Admin User UUID",
+            "schema": {
+              "example": "c0000000-0000-4000-8000-000000000001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MFA reset and sessions revoked"
+          },
+          "404": {
+            "description": "Admin not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Reset TOTP MFA enrollment and revoke sessions for an admin (Super Admin only)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/v1/admin/feature-flags": {
       "get": {
         "operationId": "AdminController_listFeatureFlags",
@@ -5772,10 +6368,9 @@
         ]
       }
     },
-    "/v1/admin/practitioners/{id}/verification": {
-      "patch": {
-        "deprecated": true,
-        "operationId": "AdminController_updatePractitionerVerification",
+    "/v1/admin/practitioners/{id}/revoke": {
+      "post": {
+        "operationId": "AdminController_revokePractitioner",
         "parameters": [
           {
             "name": "id",
@@ -5793,14 +6388,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdatePractitionerVerificationDto"
+                "$ref": "#/components/schemas/RevokePractitionerDto"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Practitioner verification status updated",
+            "description": "Practitioner approval revoked and tokens invalidated",
             "content": {
               "application/json": {
                 "schema": {
@@ -5810,7 +6405,7 @@
             }
           },
           "400": {
-            "description": "Validation error",
+            "description": "Missing revocation reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -5838,6 +6433,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Practitioner is not approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5845,7 +6450,7 @@
             "JWT": []
           }
         ],
-        "summary": "Update or revoke practitioner credential verification status",
+        "summary": "Revoke an approved practitioner verification (sets rejected, suspends solo org, revokes sessions, audited)",
         "tags": [
           "Admin"
         ]
@@ -6433,6 +7038,180 @@
         ]
       }
     },
+    "/v1/practitioners/me/application": {
+      "get": {
+        "operationId": "PractitionersController_getMyApplication",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Practitioner application returned"
+          },
+          "404": {
+            "description": "Application not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Get practitioner application status, rejection reason, and uploaded credentials",
+        "tags": [
+          "Practitioner Profile"
+        ]
+      }
+    },
+    "/v1/practitioners/me/credentials": {
+      "post": {
+        "operationId": "PractitionersController_uploadCredential",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Credential file (PDF, JPEG, PNG <= 5MB)"
+                  },
+                  "docType": {
+                    "type": "string",
+                    "enum": [
+                      "pmdc_license",
+                      "license",
+                      "degree",
+                      "cnic_front",
+                      "cnic_back",
+                      "national_id",
+                      "experience_letter",
+                      "other"
+                    ],
+                    "default": "pmdc_license"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Credential document uploaded"
+          },
+          "400": {
+            "description": "Validation error or invalid file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Upload a practitioner verification credential document (PDF, JPEG, PNG <= 5MB)",
+        "tags": [
+          "Practitioner Profile"
+        ]
+      }
+    },
+    "/v1/practitioners/me/credentials/{id}": {
+      "delete": {
+        "operationId": "PractitionersController_deleteCredential",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Practitioner Credential UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Credential document deleted"
+          },
+          "400": {
+            "description": "Credential is no longer pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Delete an uploaded practitioner credential (only allowed while pending review)",
+        "tags": [
+          "Practitioner Profile"
+        ]
+      }
+    },
+    "/v1/practitioners/me/application/resubmit": {
+      "post": {
+        "operationId": "PractitionersController_resubmitApplication",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResubmitPractitionerApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Application resubmitted for review"
+          },
+          "400": {
+            "description": "Application not rejected or missing pending credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Resubmit a rejected practitioner application after uploading replacement credentials",
+        "tags": [
+          "Practitioner Profile"
+        ]
+      }
+    },
     "/v1/directory/practitioners": {
       "get": {
         "operationId": "DirectoryController_list",
@@ -6613,6 +7392,42 @@
           "ai"
         ]
       },
+      "RlsHealthDto": {
+        "type": "object",
+        "properties": {
+          "enforced": {
+            "type": "boolean",
+            "example": true
+          },
+          "role": {
+            "type": "object",
+            "example": "healthdastaan_app",
+            "nullable": true
+          },
+          "isSuperuser": {
+            "type": "boolean",
+            "example": false
+          },
+          "bypassRls": {
+            "type": "boolean",
+            "example": false
+          },
+          "appUrlConfigured": {
+            "type": "boolean",
+            "example": true
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enforced",
+          "role",
+          "isSuperuser",
+          "bypassRls",
+          "appUrlConfigured"
+        ]
+      },
       "ReadinessResponseDto": {
         "type": "object",
         "properties": {
@@ -6647,6 +7462,9 @@
               "ok",
               "down"
             ]
+          },
+          "rls": {
+            "$ref": "#/components/schemas/RlsHealthDto"
           }
         },
         "required": [
@@ -6654,7 +7472,8 @@
           "version",
           "time",
           "db",
-          "hapi"
+          "hapi",
+          "rls"
         ]
       },
       "ErrorResponseDto": {
@@ -6928,11 +7747,6 @@
       "CreateObservationDto": {
         "type": "object",
         "properties": {
-          "organizationId": {
-            "type": "string",
-            "example": "00000000-0000-4000-8000-000000000001",
-            "description": "Healthcare organization or clinic UUID"
-          },
           "encounterId": {
             "type": "string",
             "example": "a0000000-0000-4000-8000-000000000001",
@@ -6942,6 +7756,15 @@
             "type": "string",
             "example": "vital-signs",
             "description": "Observation classification (e.g. vital-signs, laboratory, social-history)"
+          },
+          "codeSystem": {
+            "type": "string",
+            "enum": [
+              "http://loinc.org"
+            ],
+            "example": "http://loinc.org",
+            "description": "Terminology system URI for the observation code (allowlist: http://loinc.org)",
+            "default": "http://loinc.org"
           },
           "code": {
             "type": "string",
@@ -6979,7 +7802,63 @@
           "unit": {
             "type": "string",
             "example": "mmHg",
-            "description": "UCUM standard unit of measure (e.g. mmHg, bpm, mg/dL)"
+            "description": "Human-readable unit of measure (e.g. mmHg, bpm, mg/dL)"
+          },
+          "unitCode": {
+            "type": "string",
+            "enum": [
+              "/min",
+              "{beats}/min",
+              "{score}",
+              "{count}",
+              "1",
+              "%",
+              "mmHg",
+              "mm[Hg]",
+              "kPa",
+              "mg/dL",
+              "g/dL",
+              "mmol/L",
+              "umol/L",
+              "ug/dL",
+              "ug/L",
+              "ng/mL",
+              "pg/mL",
+              "mEq/L",
+              "U/L",
+              "IU/L",
+              "mIU/L",
+              "10*3/uL",
+              "10*6/uL",
+              "10*9/L",
+              "10*12/L",
+              "fL",
+              "pg",
+              "kg",
+              "g",
+              "mg",
+              "ug",
+              "cm",
+              "m",
+              "kg/m2",
+              "mL",
+              "L",
+              "dL",
+              "mL/min",
+              "mL/min/{1.73_m2}",
+              "Cel",
+              "[degF]",
+              "[pH]",
+              "[lb_av]",
+              "[in_i]",
+              "ms",
+              "s",
+              "min",
+              "h",
+              "d"
+            ],
+            "example": "mm[Hg]",
+            "description": "UCUM standard unit code (e.g. mm[Hg], /min, mg/dL, g/dL, Cel)"
           },
           "components": {
             "type": "object",
@@ -7047,6 +7926,62 @@
             "example": "mmHg",
             "description": "Updated unit of measure"
           },
+          "unitCode": {
+            "type": "string",
+            "enum": [
+              "/min",
+              "{beats}/min",
+              "{score}",
+              "{count}",
+              "1",
+              "%",
+              "mmHg",
+              "mm[Hg]",
+              "kPa",
+              "mg/dL",
+              "g/dL",
+              "mmol/L",
+              "umol/L",
+              "ug/dL",
+              "ug/L",
+              "ng/mL",
+              "pg/mL",
+              "mEq/L",
+              "U/L",
+              "IU/L",
+              "mIU/L",
+              "10*3/uL",
+              "10*6/uL",
+              "10*9/L",
+              "10*12/L",
+              "fL",
+              "pg",
+              "kg",
+              "g",
+              "mg",
+              "ug",
+              "cm",
+              "m",
+              "kg/m2",
+              "mL",
+              "L",
+              "dL",
+              "mL/min",
+              "mL/min/{1.73_m2}",
+              "Cel",
+              "[degF]",
+              "[pH]",
+              "[lb_av]",
+              "[in_i]",
+              "ms",
+              "s",
+              "min",
+              "h",
+              "d"
+            ],
+            "example": "mm[Hg]",
+            "description": "Updated UCUM standard unit code"
+          },
           "components": {
             "type": "object",
             "description": "Updated multi-component JSON object"
@@ -7076,11 +8011,6 @@
       "CreateConditionDto": {
         "type": "object",
         "properties": {
-          "organizationId": {
-            "type": "string",
-            "example": "00000000-0000-4000-8000-000000000001",
-            "description": "Healthcare organization UUID"
-          },
           "encounterId": {
             "type": "string",
             "example": "a0000000-0000-4000-8000-000000000001",
@@ -7277,11 +8207,6 @@
       "CreateMedicationStatementDto": {
         "type": "object",
         "properties": {
-          "organizationId": {
-            "type": "string",
-            "example": "00000000-0000-4000-8000-000000000001",
-            "description": "Healthcare organization UUID (defaults to system org)"
-          },
           "code": {
             "type": "string",
             "example": "197361",
@@ -7372,11 +8297,6 @@
       "CreateAllergyDto": {
         "type": "object",
         "properties": {
-          "organizationId": {
-            "type": "string",
-            "example": "00000000-0000-4000-8000-000000000001",
-            "description": "Healthcare organization UUID"
-          },
           "substanceCode": {
             "type": "string",
             "example": "70618",
@@ -7412,6 +8332,47 @@
             "example": "active",
             "description": "Clinical status of the allergy"
           },
+          "category": {
+            "type": "string",
+            "enum": [
+              "food",
+              "medication",
+              "environment",
+              "biologic"
+            ],
+            "example": "medication",
+            "description": "Allergy category (food | medication | environment | biologic)"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "allergy",
+              "intolerance"
+            ],
+            "example": "allergy",
+            "description": "Mechanism type (allergy | intolerance)"
+          },
+          "criticality": {
+            "type": "string",
+            "enum": [
+              "low",
+              "high",
+              "unable_to_assess"
+            ],
+            "example": "high",
+            "description": "Potential clinical harm criticality (low | high | unable_to_assess)"
+          },
+          "verificationStatus": {
+            "type": "string",
+            "enum": [
+              "unconfirmed",
+              "confirmed",
+              "refuted",
+              "entered_in_error"
+            ],
+            "example": "unconfirmed",
+            "description": "Verification certainty (unconfirmed | confirmed | refuted | entered_in_error)"
+          },
           "recordedDate": {
             "type": "string",
             "example": "2026-11-10T10:00:00.000Z",
@@ -7435,6 +8396,47 @@
             ],
             "example": "resolved",
             "description": "Updated allergy clinical status"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "food",
+              "medication",
+              "environment",
+              "biologic"
+            ],
+            "example": "medication",
+            "description": "Updated allergy category"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "allergy",
+              "intolerance"
+            ],
+            "example": "allergy",
+            "description": "Updated mechanism type (allergy | intolerance)"
+          },
+          "criticality": {
+            "type": "string",
+            "enum": [
+              "low",
+              "high",
+              "unable_to_assess"
+            ],
+            "example": "low",
+            "description": "Updated clinical criticality"
+          },
+          "verificationStatus": {
+            "type": "string",
+            "enum": [
+              "unconfirmed",
+              "confirmed",
+              "refuted",
+              "entered_in_error"
+            ],
+            "example": "confirmed",
+            "description": "Updated verification status"
           },
           "severity": {
             "type": "string",
@@ -7859,7 +8861,8 @@
           },
           "phone": {
             "type": "string",
-            "example": "+923001234567"
+            "example": "+923001234567",
+            "description": "Required mobile phone number (E.164 or PK 03XXXXXXXXX)"
           },
           "password": {
             "type": "string",
@@ -7905,7 +8908,7 @@
               "other",
               "unknown"
             ],
-            "default": "unknown"
+            "example": "female"
           },
           "nationalId": {
             "type": "string",
@@ -7924,8 +8927,10 @@
           }
         },
         "required": [
+          "phone",
           "password",
-          "nationality_code"
+          "nationality_code",
+          "gender"
         ]
       },
       "RegisterResponseDto": {
@@ -7959,6 +8964,18 @@
           "phone": {
             "type": "string",
             "example": "+923001234567"
+          },
+          "channel": {
+            "type": "string",
+            "example": "phone",
+            "enum": [
+              "phone",
+              "email"
+            ]
+          },
+          "retryAfterSeconds": {
+            "type": "number",
+            "example": 60
           }
         },
         "required": [
@@ -8233,6 +9250,17 @@
             "example": "SecurePassword123!",
             "description": "Account password"
           },
+          "portal": {
+            "type": "string",
+            "enum": [
+              "mobile",
+              "doctor",
+              "org",
+              "admin"
+            ],
+            "example": "mobile",
+            "description": "Explicit portal intent evaluated server-side before issuing a full session"
+          },
           "deviceToken": {
             "type": "string",
             "example": "fcm_device_token_abc",
@@ -8421,12 +9449,196 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserProfileSummaryDto"
+          },
+          "mfaRequired": {
+            "type": "boolean",
+            "example": true
+          },
+          "mfaToken": {
+            "type": "string",
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "enrolled": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
+      "MfaSetupDto": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": "string",
+            "description": "Single-purpose MFA enrollment challenge token returned by admin password login"
+          }
+        }
+      },
+      "MfaSetupResponseDto": {
+        "type": "object",
+        "properties": {
+          "otpauthUri": {
+            "type": "string",
+            "example": "otpauth://totp/HealthDastaan:master.admin%40healthdastaan.com?secret=...&issuer=HealthDastaan"
+          },
+          "expiresAt": {
+            "type": "string",
+            "example": "2026-12-06T12:05:00.000Z"
           }
         },
         "required": [
+          "otpauthUri",
+          "expiresAt"
+        ]
+      },
+      "RateLimitedResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "example": 429,
+            "description": "HTTP status code",
+            "enum": [
+              429
+            ]
+          },
+          "errorCode": {
+            "type": "string",
+            "example": "RATE_LIMITED",
+            "description": "Machine-readable error identifier",
+            "enum": [
+              "RATE_LIMITED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "Too many failed MFA attempts. Please wait and try again.",
+            "description": "Human-readable error description"
+          },
+          "requestId": {
+            "type": "string",
+            "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
+            "description": "Unique request tracing UUID"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 300,
+            "description": "Seconds to wait when the MFA attempt limit supplies a retry delay"
+          }
+        },
+        "required": [
+          "statusCode",
+          "errorCode",
+          "message",
+          "requestId"
+        ]
+      },
+      "MfaSetupVerifyDto": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": "string",
+            "description": "Single-purpose MFA enrollment challenge token returned by admin password login"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456",
+            "description": "6-digit TOTP code from authenticator app"
+          }
+        },
+        "required": [
+          "mfaToken",
+          "code"
+        ]
+      },
+      "MfaSetupVerifyResponseDto": {
+        "type": "object",
+        "properties": {
+          "enrolled": {
+            "type": "boolean",
+            "example": true
+          },
+          "recoveryCodes": {
+            "example": [
+              "ABCD-1234",
+              "EF56-7890"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "accessToken": {
+            "type": "string",
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "refreshToken": {
+            "type": "string",
+            "example": "d9b2d63d-a233-4123-8478-f99a987d6e42"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserProfileSummaryDto"
+          }
+        },
+        "required": [
+          "enrolled",
+          "recoveryCodes",
           "accessToken",
           "refreshToken",
           "user"
+        ]
+      },
+      "MfaChallengeDto": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": "string",
+            "description": "Single-purpose MFA challenge token returned by admin password login"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456",
+            "description": "6-digit TOTP code from authenticator app"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "example": "ABCD-EF12",
+            "description": "Single-use recovery code issued during MFA enrollment"
+          }
+        },
+        "required": [
+          "mfaToken"
+        ]
+      },
+      "MfaRegenerateRecoveryCodesDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "123456",
+            "description": "Fresh 6-digit TOTP code confirming current MFA possession"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "MfaRecoveryCodesResponseDto": {
+        "type": "object",
+        "properties": {
+          "recoveryCodes": {
+            "example": [
+              "ABCD-1234",
+              "EF56-7890"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "recoveryCodes"
         ]
       },
       "VerifyOtpDto": {
@@ -8468,31 +9680,6 @@
           "purpose"
         ]
       },
-      "MessageResponseDto": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string",
-            "example": "Operation completed successfully"
-          },
-          "userId": {
-            "type": "string",
-            "example": "c0000000-0000-4000-8000-000000000001"
-          },
-          "roles": {
-            "example": [
-              "patient"
-            ],
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "message"
-        ]
-      },
       "ResendOtpDto": {
         "type": "object",
         "properties": {
@@ -8514,6 +9701,47 @@
         },
         "required": [
           "identifier"
+        ]
+      },
+      "MessageResponseDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "Operation completed successfully"
+          },
+          "userId": {
+            "type": "string",
+            "example": "c0000000-0000-4000-8000-000000000001"
+          },
+          "roles": {
+            "example": [
+              "patient"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "applicationToken": {
+            "type": "string",
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "practitionerStatus": {
+            "type": "string",
+            "example": "pending"
+          },
+          "organizationId": {
+            "type": "string",
+            "example": "11111111-2222-3333-4444-555555555555"
+          },
+          "retryAfterSeconds": {
+            "type": "number",
+            "example": 60
+          }
+        },
+        "required": [
+          "message"
         ]
       },
       "ForgotPasswordDto": {
@@ -8649,6 +9877,20 @@
           "roles",
           "user"
         ]
+      },
+      "LogoutDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "example": "d9b2d63d-a233-4123-8478-f99a987d6e42",
+            "description": "The refresh token string to revoke the session family"
+          },
+          "applicationToken": {
+            "type": "string",
+            "description": "Optional limited practitioner application token to revoke"
+          }
+        }
       },
       "ClientCredentialsLoginDto": {
         "type": "object",
@@ -8856,6 +10098,110 @@
           "admin_email",
           "admin_password",
           "nationality_code"
+        ]
+      },
+      "StagedOrganizationDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          },
+          "official_email": {
+            "type": "string",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type_code",
+          "status",
+          "official_email",
+          "phone"
+        ]
+      },
+      "StagedOrganizationOwnerDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "full_name",
+          "role"
+        ]
+      },
+      "OrganizationRegistrationResponseDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Opaque reference to the staged OTP challenge"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Compatibility alias for challengeId"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "email"
+            ]
+          },
+          "expiresIn": {
+            "type": "integer",
+            "example": 600,
+            "description": "Challenge lifetime in seconds"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "example": 60,
+            "description": "Resend cooldown in seconds"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/StagedOrganizationDto"
+          },
+          "admin": {
+            "$ref": "#/components/schemas/StagedOrganizationOwnerDto"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "challengeId",
+          "userId",
+          "channel",
+          "expiresIn",
+          "retryAfterSeconds",
+          "organization",
+          "admin",
+          "message"
         ]
       },
       "CreateApiClientDto": {
@@ -9114,28 +10460,19 @@
           "reason"
         ]
       },
-      "UpdatePractitionerVerificationDto": {
+      "RevokePractitionerDto": {
         "type": "object",
         "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "approved",
-              "rejected"
-            ],
-            "example": "approved",
-            "description": "Target verification status (approved, rejected, or pending)"
-          },
           "reason": {
             "type": "string",
-            "example": "Verified against PMDC registry",
-            "description": "Administrative review notes or rejection reason",
+            "example": "Medical license suspended by PMDC",
+            "description": "Mandatory reason explaining why an approved practitioner verification is being revoked",
+            "minLength": 3,
             "maxLength": 500
           }
         },
         "required": [
-          "status"
+          "reason"
         ]
       },
       "UpdateOrganizationStatusDto": {
@@ -9315,6 +10652,27 @@
           "feeCurrency": {
             "type": "string",
             "example": "PKR"
+          }
+        }
+      },
+      "ResubmitPractitionerApplicationDto": {
+        "type": "object",
+        "properties": {
+          "registrationNumber": {
+            "type": "string",
+            "example": "PMC-123456-P"
+          },
+          "licensingAuthority": {
+            "type": "string",
+            "example": "PMDC"
+          },
+          "qualification": {
+            "type": "string",
+            "example": "MBBS, FCPS"
+          },
+          "bio": {
+            "type": "string",
+            "example": "Updated license document attached."
           }
         }
       }

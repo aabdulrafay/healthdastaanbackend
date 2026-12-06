@@ -54,25 +54,19 @@ export class ListPractitionersQueryDto {
   limit?: number = 20;
 }
 
-export class UpdatePractitionerVerificationDto {
+export class RevokePractitionerDto {
   @ApiProperty({
-    enum: ApprovalStatus,
-    example: ApprovalStatus.approved,
-    description: 'Target verification status (approved, rejected, or pending)',
-  })
-  @IsEnum(ApprovalStatus)
-  status: ApprovalStatus;
-
-  @ApiPropertyOptional({
-    example: 'Verified against PMDC registry',
-    description: 'Administrative review notes or rejection reason',
+    example: 'Medical license suspended by PMDC',
+    description: 'Mandatory reason explaining why an approved practitioner verification is being revoked',
+    minLength: 3,
     maxLength: 500,
   })
-  @IsOptional()
+  @IsNotEmpty({ message: 'Revocation reason is required' })
   @IsString()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @MaxLength(500)
-  reason?: string;
+  @MinLength(3, { message: 'Revocation reason must be at least 3 characters' })
+  @MaxLength(500, { message: 'Revocation reason cannot exceed 500 characters' })
+  reason: string;
 }
 
 export class ApprovePractitionerDto {
