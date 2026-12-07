@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
@@ -544,5 +544,138 @@ describe('Authentication Module (e2e)', () => {
         refreshToken: refreshToken,
       })
       .expect(401);
+  });
+});
+
+describe('OTP Console Mode (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  const originalConsoleEnabled = process.env.OTP_CONSOLE_ENABLED;
+  const originalConsoleUntil = process.env.OTP_CONSOLE_UNTIL;
+  const originalSmsProviderUrl = process.env.SMS_PROVIDER_URL;
+
+  const testRunId = `${Date.now().toString().slice(-6)}9`;
+  const consolePatientEmail = `console_patient_${testRunId}@test.com`;
+  const consolePatientPhone = `+92301${testRunId.padStart(7, '0')}`;
+  let createdUserId = '';
+
+  beforeAll(async () => {
+    process.env.OTP_CONSOLE_ENABLED = 'true';
+    process.env.OTP_CONSOLE_UNTIL = '2099-12-31';
+    delete process.env.SMS_PROVIDER_URL;
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+
+    prisma = app.get<PrismaService>(PrismaService);
+  });
+
+  afterAll(async () => {
+    try {
+      await prisma?.pendingRegistration.deleteMany({
+        where: { email: consolePatientEmail },
+      });
+      if (createdUserId) {
+        await prisma?.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
+          await tx.patientIdentifier.deleteMany({
+            where: { patient: { userId: createdUserId } },
+          });
+          await tx.patient.deleteMany({ where: { userId: createdUserId } });
+        });
+        await prisma?.refreshToken.deleteMany({ where: { userId: createdUserId } });
+        await prisma?.verificationCode.deleteMany({ where: { userId: createdUserId } });
+        await prisma?.user.deleteMany({ where: { id: createdUserId } });
+      }
+    } catch {
+      // best-effort cleanup
+    }
+
+    if (originalConsoleEnabled === undefined) delete process.env.OTP_CONSOLE_ENABLED;
+    else process.env.OTP_CONSOLE_ENABLED = originalConsoleEnabled;
+
+    if (originalConsoleUntil === undefined) delete process.env.OTP_CONSOLE_UNTIL;
+    else process.env.OTP_CONSOLE_UNTIL = originalConsoleUntil;
+
+    if (originalSmsProviderUrl === undefined) delete process.env.SMS_PROVIDER_URL;
+    else process.env.SMS_PROVIDER_URL = originalSmsProviderUrl;
+
+    if (app) {
+      await app.close();
+    }
+  });
+
+  it('captures OTP from server console log during patient registration and verifies account without leaking OTP in API responses or DB', async () => {
+    const logSpy = jest.spyOn(Logger.prototype, 'log');
+
+    try {
+      const registerRes = await request(app.getHttpServer())
+        .post('/v1/auth/register/patient')
+        .send({
+          email: consolePatientEmail,
+          phone: consolePatientPhone,
+          password: 'StrongPassword123!',
+          nationality_code: 'PK',
+          givenName: 'Console',
+          familyName: 'Tester',
+          dob: '1997-04-12',
+          gender: 'male',
+        })
+        .expect(201);
+
+      createdUserId = registerRes.body.userId;
+
+      const otpLogLine = logSpy.mock.calls
+        .map((call) => String(call[0]))
+        .find((msg) => msg.includes('[DEV SMS OTP] purpose=verify_account'));
+
+      expect(otpLogLine).toBeDefined();
+      const codeMatch = otpLogLine!.match(/code=(\d{6})/);
+      expect(codeMatch).toBeTruthy();
+      const capturedCode = codeMatch![1];
+
+      expect(JSON.stringify(registerRes.body)).not.toContain(capturedCode);
+
+      const pendingRow = await prisma.pendingRegistration.findUnique({
+        where: { id: createdUserId },
+      });
+      expect(pendingRow).toBeDefined();
+      expect(pendingRow?.codeHash).not.toBe(capturedCode);
+      expect(JSON.stringify(pendingRow?.payloadJson)).not.toContain(capturedCode);
+
+      const auditRows = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+        tx.auditLog.findMany({
+          where: { resourceId: createdUserId },
+        }),
+      );
+      for (const row of auditRows) {
+        expect(JSON.stringify(row.metadata)).not.toContain(capturedCode);
+      }
+
+      const verifyRes = await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({
+          userId: createdUserId,
+          code: capturedCode,
+          purpose: 'verify_account',
+        })
+        .expect(200);
+
+      expect(verifyRes.body.message).toContain('verified');
+      expect(JSON.stringify(verifyRes.body)).not.toContain(capturedCode);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
