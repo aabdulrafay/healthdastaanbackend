@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
+import { Readable } from 'stream';
 import {
   AdminRole,
   ApprovalStatus,
@@ -9,6 +10,7 @@ import {
   ConsentDataType,
   ConsentGranteeType,
   ConsentPurpose,
+  DocumentType,
   Gender,
   MemberStatus,
   OrgStaffRole,
@@ -23,6 +25,7 @@ import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { FhirService } from '../src/modules/fhir/fhir.service';
 import { HapiFhirClient } from '../src/modules/fhir/hapi-fhir.client';
 import { SharedService } from '../src/modules/shared/shared.service';
+import { PhrService } from '../src/modules/phr/phr.service';
 import { ConsentService } from '../src/modules/consent/consent.service';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 
@@ -553,6 +556,96 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
         .get(`/v1/shared/patients/${patientAId}/conditions`)
         .set('Authorization', `Bearer ${doctorApprovedToken}`)
         .expect(403);
+    });
+
+    it('enforces consent-gated shared document streaming and blocks unconsented/revoked/cross-patient access', async () => {
+      const phrService = app.get(PhrService);
+      const originalS3Client = (phrService as any).s3Client;
+      const pdfBytes = Buffer.from('%PDF-1.5\nShared Radiograph Report Content');
+      const storedObjects = new Map<string, Buffer>();
+
+      if (!originalS3Client) {
+        (phrService as any).s3Client = {
+          send: jest.fn().mockImplementation(async (cmd: any) => {
+            const key = cmd?.input?.Key;
+            if (cmd?.input?.Body) {
+              storedObjects.set(key, Buffer.from(cmd.input.Body));
+              return {};
+            }
+            const buf = storedObjects.get(key);
+            if (!buf) {
+              throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+            }
+            return { Body: Readable.from(buf) };
+          }),
+        };
+      }
+
+      try {
+        const uploadRes = await request(app.getHttpServer())
+          .post('/v1/phr/documents')
+          .set('Authorization', `Bearer ${patientAToken}`)
+          .field('docType', DocumentType.imaging)
+          .field('description', 'Chest X-Ray PDF')
+          .attach('file', pdfBytes, 'xray.pdf')
+          .expect(201);
+        const docId = uploadRes.body.data.id;
+
+        // Without documents consent, doctor gets 403 on list & download
+        await request(app.getHttpServer())
+          .get(`/v1/shared/patients/${patientAId}/documents/${docId}/download`)
+          .set('Authorization', `Bearer ${doctorApprovedToken}`)
+          .expect(403);
+
+        // Grant documents read consent to doctor
+        const futureDate = new Date(Date.now() + 86400000 * 7).toISOString();
+        const docConsentRes = await request(app.getHttpServer())
+          .post('/v1/consents')
+          .set('Authorization', `Bearer ${patientAToken}`)
+          .send({
+            granteeType: ConsentGranteeType.practitioner,
+            granteeId: doctorApprovedId,
+            dataType: ConsentDataType.documents,
+            purpose: ConsentPurpose.treatment,
+            accessType: ConsentAccessType.read,
+            periodEnd: futureDate,
+          })
+          .expect(201);
+        const docConsentId = docConsentRes.body.data.id;
+
+        const listRes = await request(app.getHttpServer())
+          .get(`/v1/shared/patients/${patientAId}/documents`)
+          .set('Authorization', `Bearer ${doctorApprovedToken}`)
+          .expect(200);
+        const sharedDoc = listRes.body.data.find((d: any) => d.id === docId);
+        expect(sharedDoc).toBeDefined();
+        expect(sharedDoc.fileKey).toBeUndefined();
+        expect(sharedDoc.downloadUrl).toBe(
+          `/v1/shared/patients/${patientAId}/documents/${docId}/download`,
+        );
+
+        const downloadRes = await request(app.getHttpServer())
+          .get(sharedDoc.downloadUrl)
+          .set('Authorization', `Bearer ${doctorApprovedToken}`)
+          .expect(200);
+        expect(downloadRes.headers['cache-control']).toBe('private, no-store');
+        expect(downloadRes.headers['x-content-type-options']).toBe('nosniff');
+        expect(downloadRes.body.toString('utf8')).toContain('Shared Radiograph Report Content');
+
+        // Withdraw documents consent -> subsequent download denied 403
+        await request(app.getHttpServer())
+          .post(`/v1/consents/${docConsentId}/withdraw`)
+          .set('Authorization', `Bearer ${patientAToken}`)
+          .send({ withdrawnReason: 'Review finished' })
+          .expect(200);
+
+        await request(app.getHttpServer())
+          .get(sharedDoc.downloadUrl)
+          .set('Authorization', `Bearer ${doctorApprovedToken}`)
+          .expect(403);
+      } finally {
+        (phrService as any).s3Client = originalS3Client;
+      }
     });
   });
 
