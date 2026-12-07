@@ -567,6 +567,7 @@ export class IdentityService {
           deletedDuplicateIdentifiers: identResult.deletedDuplicates,
           movedClinicalRecordIds: clinicalResult.movedIds,
           supersededConsents: clinicalResult.supersededConsents,
+          supersededFhirPatientResourceIds: clinicalResult.supersededFhirPatientResourceIds,
           accountTransferred,
           mergedAt: new Date().toISOString(),
           mergedByUserId: doneByUserId,
@@ -713,6 +714,7 @@ export class IdentityService {
             snapshot.movedClinicalRecordIds,
             tx,
             snapshot.supersededConsents,
+            snapshot.supersededFhirPatientResourceIds,
           );
         }
 
@@ -745,7 +747,15 @@ export class IdentityService {
           }
         }
 
-        // Step 4: Restore source patient givenName and user account
+        // Step 4: Revert target's transferred userId FIRST so restoring source.userId does not violate @unique
+        if (snapshot.accountTransferred) {
+          await tx.patient.update({
+            where: { id: historyRecord.patientId },
+            data: { userId: null },
+          });
+        }
+
+        // Restore source patient givenName and user account
         await tx.patient.update({
           where: { id: historyRecord.otherPatientId! },
           data: {
@@ -753,14 +763,6 @@ export class IdentityService {
             userId: snapshot.accountTransferred ? sourceSnapshot.userId : undefined,
           },
         });
-
-        // If user account was transferred to target, revert target's account
-        if (snapshot.accountTransferred) {
-          await tx.patient.update({
-            where: { id: historyRecord.patientId },
-            data: { userId: null },
-          });
-        }
 
         // Step 5: Append undo record (append-only table)
         await tx.patientMergeHistory.create({
