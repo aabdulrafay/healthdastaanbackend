@@ -25,7 +25,9 @@ RUN npm prune --omit=dev
 
 # --- Stage 3: Runtime ---
 FROM node:22-alpine AS runtime
-RUN apk add --no-cache curl openssl
+RUN apk add --no-cache curl openssl && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg /usr/local/bin/corepack
 WORKDIR /app
 
 ENV NODE_ENV=production \
@@ -44,4 +46,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD curl -f http://localhost:3000/v1/health || exit 1
 
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/src/main"]
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/src/main"]
