@@ -97,7 +97,7 @@ export type EnvConfig = z.infer<typeof envSchema>;
 export function validateEnv(config: Record<string, unknown>): EnvConfig {
   const result = envSchema.safeParse(config);
   if (!result.success) {
-    const errors = result.error.errors
+    const errors = result.error.issues
       .map((err) => `${err.path.join('.')}: ${err.message}`)
       .join('\n');
     throw new Error(`Environment validation failed. The app refused to start:\n${errors}`);

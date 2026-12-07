@@ -6,7 +6,6 @@ on:
       - main
       - development
       - rafay
-      - develop
   pull_request:
     branches:
       - main
@@ -34,10 +33,10 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Audit NPM Dependencies for Critical CVEs
+      - name: Audit NPM Dependencies (High/Critical)
         run: |
-          echo "Scanning Node.js dependencies for critical vulnerabilities..."
-          npm audit --audit-level=critical
+          echo "Scanning Node.js dependencies for high and critical vulnerabilities..."
+          npm audit --audit-level=high
 
   pip-audit:
     name: Python Dependency Vulnerability Audit
