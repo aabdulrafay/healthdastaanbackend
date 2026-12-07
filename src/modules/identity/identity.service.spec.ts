@@ -685,6 +685,49 @@ describe('IdentityService', () => {
       );
       expect(result.message).toContain('undo completed successfully');
     });
+
+    it('should clear target userId before restoring source userId when accountTransferred is true', async () => {
+      repo.findMergeHistoryById.mockResolvedValue(
+        makeMergeHistoryRecord({
+          snapshot: {
+            sourcePatientSnapshot: { id: 'patient-bbb', givenName: 'Ali', userId: 'user-bbb' },
+            targetPatientSnapshot: { id: 'patient-aaa', givenName: 'Ali', userId: null },
+            sourceIdentifiers: [],
+            movedIdentifierIds: [],
+            deletedDuplicateIdentifiers: [],
+            movedClinicalRecordIds: {},
+            accountTransferred: true,
+            mergedAt: new Date().toISOString(),
+            mergedByUserId: 'admin-user-id',
+          },
+        }) as any,
+      );
+      repo.findUndoForMerge.mockResolvedValue(null);
+      repo.isPatientMerged.mockResolvedValue({ isMerged: false });
+
+      const patientUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
+      const mockTx = {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        patientMergeHistory: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockResolvedValue({ id: 'undo-hist-1' }),
+        },
+        patient: {
+          update: jest.fn().mockImplementation(async (args) => {
+            patientUpdates.push(args);
+            return {};
+          }),
+        },
+      };
+      prisma.withContext.mockImplementation(async (_ctx, fn) => fn(mockTx as any));
+
+      await service.undoMerge('merge-hist-001', 'admin-id', '127.0.0.1');
+
+      expect(patientUpdates).toEqual([
+        { where: { id: 'patient-aaa' }, data: { userId: null } },
+        { where: { id: 'patient-bbb' }, data: { givenName: 'Ali', userId: 'user-bbb' } },
+      ]);
+    });
   });
 
   // =========================================================================

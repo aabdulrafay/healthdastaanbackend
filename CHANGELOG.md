@@ -1,12 +1,27 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ---
 
 ## [Unreleased]
+
+### Fixed
+- **Identity Merge Completeness & FHIR Consistency (`DEF-HIGH-25`, `fix/def-high-25-identity-merge`)**:
+  - Updated `IdentityRepository.reassignClinicalRecords` and `reverseClinicalRecords` to transfer and reverse `recommendationFeedback`, `rating`, `extractionQueue`, `patientEmbedding`, and non-`Patient` `fhirResource` rows while preserving immutable audit/history (`audit_log`, `patient_merge_history`, `identity_review_tasks`) and soft-marking `Patient`-typed `fhir_resources` during merge.
+  - Eliminated silent exception swallowing in merge/undo clinical reassignment so database errors roll back atomically.
+  - Fixed `IdentityService.undoMerge` to clear `target.userId` before restoring `source.userId` when `accountTransferred` is true (preventing `P2002` on `patients_user_id_key`).
+  - Expanded `moveClinicalRecord` encounter cascades to `immunization`, `procedure`, and linked `extractionQueue` items (plus `rating` on `appointment` moves), and updated `OutboxUtil.queueFhirSyncInTx` conflict updates to rewrite `patient_id`/`organization_id` alongside enqueueing merge/undo/move FHIR re-syncs.
+- **Backend CI & CD Role Provisioning (`fix/ci-psql-role-provisioning`)**:
+  - Stripped Prisma's `?schema=public` query parameter from `DATABASE_URL_UNPOOLED` before invoking `psql` in `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` (`Provision Restricted NOBYPASSRLS Application Role`), resolving `psql: error: invalid URI query parameter: "schema"`.
+  - Preserved `rls`, `db`, `hapi`, and `status` fields on `503 SERVICE_UNAVAILABLE` responses from `/v1/health/ready` in `GlobalExceptionFilter` so readiness checks report RLS compliance even when HAPI FHIR is offline in CI.
+
+### Changed
+- **S2-6 Cross-Repo Verification & Gate G3 Assessment (`docs/s2-6-verification`)**:
+  - Updated `docs/05-quality/reports/TEST_REPORT_2026-12-06.md` with full isolated verification results across all 4 repositories (`838` automated tests, Android dev debug APK, live loopback `UC-01..UC-12` + `TEST_ADMIN_LIVE=1` MFA, and `29`-code error parity), separating confirmed coding defects from environment-dependent blockers.
+  - Updated `docs/05-quality/DEFECTS.md`, `docs/05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md`, and `docs/README.md` (recording `S2-01` Admin MFA end-to-end pass, closing verified `S2-05..S2-21` client items, recording residual `DEF-HIGH-05` mobile `403` fallback, and retaining Gate G3 = `NO`).
 
 ### Fixed
 - Made admin TOTP steps single-use across sign-in verification and recovery-code regeneration. Recovery-code rotation now commits the step claim and replacement hashes together. Documented MFA `429 RATE_LIMITED` retry timing in OpenAPI.

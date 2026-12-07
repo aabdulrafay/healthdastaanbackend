@@ -6,6 +6,8 @@ import {
   PatientMergeHistory,
 } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
+import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
+import { queueFhirSyncInTx, QueueFhirSyncParams } from '../fhir/outbox.util';
 import { QueryReviewTasksDto, MovableClinicalResourceType } from './dto';
 
 // ---------------------------------------------------------------------------
@@ -82,7 +84,65 @@ export interface ReassignClinicalRecordsResult {
   counts: Record<string, number>;
   movedIds: Record<string, string[]>;
   supersededConsents: Record<string, unknown>[];
+  supersededFhirPatientResourceIds: string[];
 }
+
+/**
+ * Classification of patient-linked clinical/ancillary models transferred on merge and reversed on undo.
+ * Append-only/historical provenance models (`auditLog`, `patientMergeHistory`, `identityReviewTask`)
+ * and `Patient`-typed `fhirResources` are intentionally excluded from blind reassignment.
+ */
+const CLINICAL_PATIENT_MODELS: ReadonlyArray<{
+  model: keyof Prisma.TransactionClient;
+  label: string;
+  fhirType?: QueueFhirSyncParams['resourceType'];
+}> = [
+  { model: 'patientContact', label: 'patientContacts' },
+  { model: 'medicationDoseLog', label: 'medicationDoseLogs' },
+  { model: 'encounter', label: 'encounters', fhirType: 'Encounter' },
+  { model: 'observation', label: 'observations', fhirType: 'Observation' },
+  { model: 'condition', label: 'conditions', fhirType: 'Condition' },
+  { model: 'medicationRequest', label: 'medicationRequests', fhirType: 'MedicationRequest' },
+  { model: 'medicationStatement', label: 'medicationStatements', fhirType: 'MedicationStatement' },
+  { model: 'allergyIntolerance', label: 'allergyIntolerances', fhirType: 'AllergyIntolerance' },
+  { model: 'documentReference', label: 'documentReferences', fhirType: 'DocumentReference' },
+  { model: 'appointment', label: 'appointments' },
+  { model: 'moodEntry', label: 'moodEntries' },
+  { model: 'assessment', label: 'assessments' },
+  { model: 'aiConversation', label: 'aiConversations' },
+  { model: 'carePlan', label: 'carePlans' },
+  { model: 'recommendation', label: 'recommendations' },
+  { model: 'recommendationFeedback', label: 'recommendationFeedbacks' },
+  { model: 'patientEmbedding', label: 'patientEmbeddings' },
+  { model: 'immunization', label: 'immunizations' },
+  { model: 'procedure', label: 'procedures' },
+  { model: 'extractionQueue', label: 'extractionQueueItems' },
+  { model: 'rating', label: 'ratings' },
+  { model: 'reminder', label: 'reminders' },
+  { model: 'lifestyleLog', label: 'lifestyleLogs' },
+];
+
+const FHIR_TYPE_BY_LABEL: Readonly<Record<string, QueueFhirSyncParams['resourceType']>> = {
+  encounters: 'Encounter',
+  observations: 'Observation',
+  conditions: 'Condition',
+  medicationRequests: 'MedicationRequest',
+  medicationStatements: 'MedicationStatement',
+  allergyIntolerances: 'AllergyIntolerance',
+  documentReferences: 'DocumentReference',
+};
+
+const MOVABLE_RESOURCE_FHIR_TYPE: Readonly<
+  Partial<Record<MovableClinicalResourceType, QueueFhirSyncParams['resourceType']>>
+> = {
+  [MovableClinicalResourceType.encounter]: 'Encounter',
+  [MovableClinicalResourceType.observation]: 'Observation',
+  [MovableClinicalResourceType.condition]: 'Condition',
+  [MovableClinicalResourceType.medication_request]: 'MedicationRequest',
+  [MovableClinicalResourceType.medication_statement]: 'MedicationStatement',
+  [MovableClinicalResourceType.allergy_intolerance]: 'AllergyIntolerance',
+  [MovableClinicalResourceType.document_reference]: 'DocumentReference',
+};
 
 @Injectable()
 export class IdentityRepository {
@@ -490,8 +550,9 @@ export class IdentityRepository {
   // -------------------------------------------------------------------------
 
   /**
-   * Reassigns clinical records from source to target across all 18 clinical models.
-   * Tracks exact moved IDs for complete reversibility during undo.
+   * Reassigns clinical records from source to target across all transferable patient-linked tables.
+   * Tracks exact moved IDs for complete reversibility during undo, fails atomically on DB error,
+   * and enqueues FHIR outbox updates for both Patient records and transferred FHIR resources.
    */
   async reassignClinicalRecords(
     sourcePatientId: string,
@@ -500,116 +561,139 @@ export class IdentityRepository {
   ): Promise<ReassignClinicalRecordsResult> {
     const counts: Record<string, number> = {};
     const movedIds: Record<string, string[]> = {};
+    const fhirItemsToSync: QueueFhirSyncParams[] = [];
 
-    const moveModel = async (model: keyof Prisma.TransactionClient, label: string) => {
-      try {
-        const repo = (tx as any)[model];
-        if (!repo || typeof repo.findMany !== 'function' || typeof repo.updateMany !== 'function') {
-          counts[label] = 0;
-          movedIds[label] = [];
-          return;
-        }
-
-        const existing = await repo.findMany({
-          where: { patientId: sourcePatientId },
-          select: { id: true },
-        });
-
-        if (existing.length === 0) {
-          counts[label] = 0;
-          movedIds[label] = [];
-          return;
-        }
-
-        const ids = existing.map((r: any) => r.id);
-        const updateResult = await repo.updateMany({
-          where: { id: { in: ids } },
-          data: { patientId: targetPatientId },
-        });
-
-        counts[label] = updateResult.count;
-        movedIds[label] = ids;
-      } catch {
+    for (const { model, label, fhirType } of CLINICAL_PATIENT_MODELS) {
+      const repo = (tx as any)[model];
+      if (!repo || typeof repo.findMany !== 'function' || typeof repo.updateMany !== 'function') {
         counts[label] = 0;
         movedIds[label] = [];
+        continue;
       }
-    };
 
-    // Reassign core clinical entities
-    await moveModel('patientContact', 'patientContacts');
-    await moveModel('medicationDoseLog', 'medicationDoseLogs');
-    await moveModel('encounter', 'encounters');
-    await moveModel('observation', 'observations');
-    await moveModel('condition', 'conditions');
-    await moveModel('medicationRequest', 'medicationRequests');
-    await moveModel('medicationStatement', 'medicationStatements');
-    await moveModel('allergyIntolerance', 'allergyIntolerances');
-    await moveModel('documentReference', 'documentReferences');
-    await moveModel('appointment', 'appointments');
-    await moveModel('moodEntry', 'moodEntries');
-    await moveModel('assessment', 'assessments');
-    await moveModel('aiConversation', 'aiConversations');
-    await moveModel('carePlan', 'carePlans');
-    await moveModel('recommendation', 'recommendations');
-    await moveModel('immunization', 'immunizations');
-    await moveModel('procedure', 'procedures');
-    await moveModel('reminder', 'reminders');
-    await moveModel('lifestyleLog', 'lifestyleLogs');
-
-    // Consents: Handle partial unique constraint (consents_active_unique_idx)
-    try {
-      const sourceConsents = await tx.consent.findMany({ where: { patientId: sourcePatientId } });
-      const targetConsents = await tx.consent.findMany({
-        where: { patientId: targetPatientId, status: 'active' },
+      const existing = await repo.findMany({
+        where: { patientId: sourcePatientId },
+        select: fhirType ? { id: true, organizationId: true } : { id: true },
       });
 
-      const activeTargetConsentKeys = new Set(
-        targetConsents.map(
-          (c) => `${c.granteeType}|${c.granteeId}|${c.dataType}|${c.purpose}|${c.accessType}`,
-        ),
-      );
+      if (existing.length === 0) {
+        counts[label] = 0;
+        movedIds[label] = [];
+        continue;
+      }
 
-      const movedConsentIds: string[] = [];
-      const supersededConsents: Record<string, unknown>[] = [];
-      for (const sc of sourceConsents) {
-        const key = `${sc.granteeType}|${sc.granteeId}|${sc.dataType}|${sc.purpose}|${sc.accessType}`;
-        if (sc.status === 'active' && activeTargetConsentKeys.has(key)) {
-          // Supersede duplicate active grant to avoid constraint violation
-          await tx.consent.update({
-            where: { id: sc.id },
-            data: {
-              status: 'withdrawn',
-              withdrawnAt: new Date(),
-              withdrawnReason: 'Superseded by existing active consent on merged target patient',
-            },
+      const ids = existing.map((r: any) => r.id);
+      const updateResult = await repo.updateMany({
+        where: { id: { in: ids } },
+        data: { patientId: targetPatientId },
+      });
+
+      counts[label] = updateResult.count;
+      movedIds[label] = ids;
+
+      if (fhirType) {
+        for (const r of existing as Array<{ id: string; organizationId?: string | null }>) {
+          fhirItemsToSync.push({
+            patientId: targetPatientId,
+            organizationId: r.organizationId || SYSTEM_ORGANIZATION_ID,
+            resourceType: fhirType,
+            resourceId: r.id,
           });
-          supersededConsents.push({
-            id: sc.id,
-            previousStatus: sc.status,
-            previousWithdrawnAt: sc.withdrawnAt,
-            previousWithdrawnReason: sc.withdrawnReason,
-          });
-        } else {
-          await tx.consent.update({
-            where: { id: sc.id },
-            data: { patientId: targetPatientId },
-          });
-          movedConsentIds.push(sc.id);
         }
       }
-      counts['consents'] = movedConsentIds.length;
-      movedIds['consents'] = movedConsentIds;
-      return { counts, movedIds, supersededConsents };
-    } catch {
-      counts['consents'] = 0;
-      movedIds['consents'] = [];
-      return { counts, movedIds, supersededConsents: [] };
     }
+
+    // Reassign non-Patient cached FHIR resources so local FHIR queries stay aligned with RLS,
+    // while retaining historical Patient-typed snapshots on source (soft-marked deleted during merge).
+    let supersededFhirPatientResourceIds: string[] = [];
+    const fhirRepo = (tx as any).fhirResource;
+    if (fhirRepo && typeof fhirRepo.findMany === 'function' && typeof fhirRepo.updateMany === 'function') {
+      const clinicalFhirRows = await fhirRepo.findMany({
+        where: { patientId: sourcePatientId, resourceType: { not: 'Patient' } },
+        select: { id: true },
+      });
+      if (clinicalFhirRows.length > 0) {
+        const fhirIds = clinicalFhirRows.map((r: any) => r.id);
+        const res = await fhirRepo.updateMany({
+          where: { id: { in: fhirIds } },
+          data: { patientId: targetPatientId },
+        });
+        counts['fhirResources'] = res.count;
+        movedIds['fhirResources'] = fhirIds;
+      } else {
+        counts['fhirResources'] = 0;
+        movedIds['fhirResources'] = [];
+      }
+
+      const sourcePatientFhirRows = await fhirRepo.findMany({
+        where: { patientId: sourcePatientId, resourceType: 'Patient', isDeleted: false },
+        select: { id: true },
+      });
+      if (sourcePatientFhirRows.length > 0) {
+        supersededFhirPatientResourceIds = sourcePatientFhirRows.map((r: any) => r.id);
+        await fhirRepo.updateMany({
+          where: { id: { in: supersededFhirPatientResourceIds } },
+          data: { isDeleted: true },
+        });
+      }
+    }
+
+    // Consents: Handle partial unique constraint (consents_active_unique_idx) atomically
+    const sourceConsents = await tx.consent.findMany({ where: { patientId: sourcePatientId } });
+    const targetConsents = await tx.consent.findMany({
+      where: { patientId: targetPatientId, status: 'active' },
+    });
+
+    const activeTargetConsentKeys = new Set(
+      targetConsents.map(
+        (c) => `${c.granteeType}|${c.granteeId}|${c.dataType}|${c.purpose}|${c.accessType}`,
+      ),
+    );
+
+    const movedConsentIds: string[] = [];
+    const supersededConsents: Record<string, unknown>[] = [];
+    for (const sc of sourceConsents) {
+      const key = `${sc.granteeType}|${sc.granteeId}|${sc.dataType}|${sc.purpose}|${sc.accessType}`;
+      if (sc.status === 'active' && activeTargetConsentKeys.has(key)) {
+        // Supersede duplicate active grant to avoid constraint violation without reassigning ownership
+        await tx.consent.update({
+          where: { id: sc.id },
+          data: {
+            status: 'withdrawn',
+            withdrawnAt: new Date(),
+            withdrawnReason: 'Superseded by existing active consent on merged target patient',
+          },
+        });
+        supersededConsents.push({
+          id: sc.id,
+          previousStatus: sc.status,
+          previousWithdrawnAt: sc.withdrawnAt,
+          previousWithdrawnReason: sc.withdrawnReason,
+        });
+      } else {
+        await tx.consent.update({
+          where: { id: sc.id },
+          data: { patientId: targetPatientId },
+        });
+        movedConsentIds.push(sc.id);
+      }
+    }
+    counts['consents'] = movedConsentIds.length;
+    movedIds['consents'] = movedConsentIds;
+
+    // Enqueue FHIR outbox re-syncs for both Patient identities and all moved FHIR resources
+    await this.enqueuePatientAndResourceSyncs(
+      tx,
+      [sourcePatientId, targetPatientId],
+      fhirItemsToSync,
+    );
+
+    return { counts, movedIds, supersededConsents, supersededFhirPatientResourceIds };
   }
 
   /**
    * Reverses clinical records ownership using the exact moved IDs captured during merge.
-   * Also restores superseded consents if recorded in snapshot.
+   * Restores superseded consents, Patient FHIR snapshot visibility, and queues FHIR outbox re-sync.
    */
   async reverseClinicalRecords(
     targetPatientId: string,
@@ -617,31 +701,15 @@ export class IdentityRepository {
     movedIds: Record<string, string[]>,
     tx: Prisma.TransactionClient,
     supersededConsents?: Record<string, unknown>[],
+    supersededFhirPatientResourceIds?: string[],
   ): Promise<Record<string, number>> {
     const reversedCounts: Record<string, number> = {};
-
-    const labelToModel: Record<string, keyof Prisma.TransactionClient> = {
-      patientContacts: 'patientContact',
-      medicationDoseLogs: 'medicationDoseLog',
-      encounters: 'encounter',
-      observations: 'observation',
-      conditions: 'condition',
-      medicationRequests: 'medicationRequest',
-      medicationStatements: 'medicationStatement',
-      allergyIntolerances: 'allergyIntolerance',
-      documentReferences: 'documentReference',
-      consents: 'consent',
-      appointments: 'appointment',
-      moodEntries: 'moodEntry',
-      assessments: 'assessment',
-      aiConversations: 'aiConversation',
-      carePlans: 'carePlan',
-      recommendations: 'recommendation',
-      immunizations: 'immunization',
-      procedures: 'procedure',
-      reminders: 'reminder',
-      lifestyleLogs: 'lifestyleLog',
-    };
+    const labelToModel: Record<string, keyof Prisma.TransactionClient> = Object.fromEntries([
+      ...CLINICAL_PATIENT_MODELS.map((m) => [m.label, m.model]),
+      ['consents', 'consent'],
+      ['fhirResources', 'fhirResource'],
+    ]);
+    const fhirItemsToSync: QueueFhirSyncParams[] = [];
 
     for (const [label, ids] of Object.entries(movedIds)) {
       if (!Array.isArray(ids) || ids.length === 0) {
@@ -649,8 +717,21 @@ export class IdentityRepository {
         continue;
       }
       const model = labelToModel[label];
+      if (!model) {
+        reversedCounts[label] = 0;
+        continue;
+      }
       const repo = (tx as any)[model];
       if (repo && typeof repo.updateMany === 'function') {
+        const fhirType = FHIR_TYPE_BY_LABEL[label];
+        let movedRows: Array<{ id: string; organizationId?: string | null }> = [];
+        if (fhirType && typeof repo.findMany === 'function') {
+          movedRows = await repo.findMany({
+            where: { id: { in: ids }, patientId: targetPatientId },
+            select: { id: true, organizationId: true },
+          });
+        }
+
         const res = await repo.updateMany({
           where: {
             id: { in: ids },
@@ -659,29 +740,83 @@ export class IdentityRepository {
           data: { patientId: sourcePatientId },
         });
         reversedCounts[label] = res.count;
+
+        if (fhirType) {
+          for (const row of movedRows) {
+            fhirItemsToSync.push({
+              patientId: sourcePatientId,
+              organizationId: row.organizationId || SYSTEM_ORGANIZATION_ID,
+              resourceType: fhirType,
+              resourceId: row.id,
+            });
+          }
+        }
       }
+    }
+
+    if (
+      Array.isArray(supersededFhirPatientResourceIds) &&
+      supersededFhirPatientResourceIds.length > 0 &&
+      typeof (tx as any).fhirResource?.updateMany === 'function'
+    ) {
+      await (tx as any).fhirResource.updateMany({
+        where: { id: { in: supersededFhirPatientResourceIds }, patientId: sourcePatientId },
+        data: { isDeleted: false },
+      });
     }
 
     // Restore superseded consents back to their original status
     if (supersededConsents && supersededConsents.length > 0) {
       for (const sc of supersededConsents as any[]) {
-        try {
-          await tx.consent.update({
-            where: { id: sc.id },
-            data: {
-              status: sc.previousStatus,
-              withdrawnAt: sc.previousWithdrawnAt ? new Date(sc.previousWithdrawnAt) : null,
-              withdrawnReason: sc.previousWithdrawnReason ?? null,
-              patientId: sourcePatientId,
-            },
-          });
-        } catch {
-          // Ignore if consent record was removed
-        }
+        await tx.consent.update({
+          where: { id: sc.id },
+          data: {
+            status: sc.previousStatus,
+            withdrawnAt: sc.previousWithdrawnAt ? new Date(sc.previousWithdrawnAt) : null,
+            withdrawnReason: sc.previousWithdrawnReason ?? null,
+            patientId: sourcePatientId,
+          },
+        });
       }
     }
 
+    await this.enqueuePatientAndResourceSyncs(
+      tx,
+      [sourcePatientId, targetPatientId],
+      fhirItemsToSync,
+    );
+
     return reversedCounts;
+  }
+
+  private async enqueuePatientAndResourceSyncs(
+    tx: Prisma.TransactionClient,
+    patientIds: string[],
+    resourceItems: QueueFhirSyncParams[],
+  ): Promise<void> {
+    if (typeof (tx as any).$executeRaw !== 'function') {
+      return;
+    }
+
+    const uniquePatientIds = Array.from(new Set(patientIds.filter(Boolean)));
+    if (uniquePatientIds.length > 0 && typeof (tx as any).patient?.findMany === 'function') {
+      const patients = await tx.patient.findMany({
+        where: { id: { in: uniquePatientIds } },
+        select: { id: true, createdByOrganizationId: true },
+      });
+      for (const p of patients) {
+        await queueFhirSyncInTx(tx, {
+          patientId: p.id,
+          organizationId: p.createdByOrganizationId || SYSTEM_ORGANIZATION_ID,
+          resourceType: 'Patient',
+          resourceId: p.id,
+        });
+      }
+    }
+
+    for (const item of resourceItems) {
+      await queueFhirSyncInTx(tx, item);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -732,22 +867,49 @@ export class IdentityRepository {
     });
 
     const childRecordIdsMoved: Record<string, string[]> = {};
+    const movedDocIds: string[] =
+      resourceType === MovableClinicalResourceType.document_reference ? [recordId] : [];
+    const fhirItemsToSync: QueueFhirSyncParams[] = [];
 
-    // If moving an encounter, cascade reassignment to child records
+    const primaryFhirType = MOVABLE_RESOURCE_FHIR_TYPE[resourceType];
+    if (primaryFhirType) {
+      fhirItemsToSync.push({
+        patientId: targetPatientId,
+        organizationId: record.organizationId || SYSTEM_ORGANIZATION_ID,
+        resourceType: primaryFhirType,
+        resourceId: recordId,
+      });
+    }
+
+    // If moving an encounter, cascade reassignment to attached child records
     if (resourceType === MovableClinicalResourceType.encounter) {
-      const cascadeModels: Array<[keyof Prisma.TransactionClient, string]> = [
-        ['observation', 'observations'],
-        ['condition', 'conditions'],
-        ['medicationRequest', 'medicationRequests'],
-        ['documentReference', 'documentReferences'],
+      const cascadeModels: Array<{
+        model: keyof Prisma.TransactionClient;
+        label: string;
+        fhirType?: QueueFhirSyncParams['resourceType'];
+      }> = [
+        { model: 'observation', label: 'observations', fhirType: 'Observation' },
+        { model: 'condition', label: 'conditions', fhirType: 'Condition' },
+        {
+          model: 'medicationRequest',
+          label: 'medicationRequests',
+          fhirType: 'MedicationRequest',
+        },
+        {
+          model: 'documentReference',
+          label: 'documentReferences',
+          fhirType: 'DocumentReference',
+        },
+        { model: 'immunization', label: 'immunizations' },
+        { model: 'procedure', label: 'procedures' },
       ];
 
-      for (const [childModel, childLabel] of cascadeModels) {
+      for (const { model: childModel, label: childLabel, fhirType } of cascadeModels) {
         const childRepo = (tx as any)[childModel];
         if (childRepo && typeof childRepo.findMany === 'function') {
           const children = await childRepo.findMany({
             where: { encounterId: recordId, patientId: sourcePatientId },
-            select: { id: true },
+            select: fhirType ? { id: true, organizationId: true } : { id: true },
           });
           if (children.length > 0) {
             const cIds = children.map((c: any) => c.id);
@@ -756,10 +918,75 @@ export class IdentityRepository {
               data: { patientId: targetPatientId },
             });
             childRecordIdsMoved[childLabel] = cIds;
+            if (childLabel === 'documentReferences') {
+              movedDocIds.push(...cIds);
+            }
+            if (fhirType) {
+              for (const child of children as Array<{ id: string; organizationId?: string | null }>) {
+                fhirItemsToSync.push({
+                  patientId: targetPatientId,
+                  organizationId: child.organizationId || SYSTEM_ORGANIZATION_ID,
+                  resourceType: fhirType,
+                  resourceId: child.id,
+                });
+              }
+            }
           }
         }
       }
     }
+
+    // Cascade extractionQueue items tied to moved documents
+    if (movedDocIds.length > 0 && typeof (tx as any).extractionQueue?.findMany === 'function') {
+      const extractionRows = await (tx as any).extractionQueue.findMany({
+        where: { documentReferenceId: { in: movedDocIds }, patientId: sourcePatientId },
+        select: { id: true },
+      });
+      if (extractionRows.length > 0) {
+        const exIds = extractionRows.map((e: any) => e.id);
+        await (tx as any).extractionQueue.updateMany({
+          where: { id: { in: exIds } },
+          data: { patientId: targetPatientId },
+        });
+        childRecordIdsMoved['extractionQueueItems'] = exIds;
+      }
+    }
+
+    // Cascade rating tied to a moved appointment
+    if (
+      resourceType === MovableClinicalResourceType.appointment &&
+      typeof (tx as any).rating?.findMany === 'function'
+    ) {
+      const ratingRows = await (tx as any).rating.findMany({
+        where: { appointmentId: recordId, patientId: sourcePatientId },
+        select: { id: true },
+      });
+      if (ratingRows.length > 0) {
+        const ratingIds = ratingRows.map((r: any) => r.id);
+        await (tx as any).rating.updateMany({
+          where: { id: { in: ratingIds } },
+          data: { patientId: targetPatientId },
+        });
+        childRecordIdsMoved['ratings'] = ratingIds;
+      }
+    }
+
+    // Keep cached non-Patient FHIR resources and pending outbox sync jobs aligned
+    const movedFhirResourceIds = fhirItemsToSync.map((item) => item.resourceId);
+    if (
+      movedFhirResourceIds.length > 0 &&
+      typeof (tx as any).fhirResource?.updateMany === 'function'
+    ) {
+      await (tx as any).fhirResource.updateMany({
+        where: {
+          patientId: sourcePatientId,
+          resourceId: { in: movedFhirResourceIds },
+          resourceType: { not: 'Patient' },
+        },
+        data: { patientId: targetPatientId },
+      });
+    }
+    await this.enqueuePatientAndResourceSyncs(tx, [], fhirItemsToSync);
 
     return {
       primaryRecordMoved: true,
