@@ -9,6 +9,11 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Fixed
+- **Identity Merge Completeness & FHIR Consistency (`DEF-HIGH-25`, `fix/def-high-25-identity-merge`)**:
+  - Updated `IdentityRepository.reassignClinicalRecords` and `reverseClinicalRecords` to transfer and reverse `recommendationFeedback`, `rating`, `extractionQueue`, `patientEmbedding`, and non-`Patient` `fhirResource` rows while preserving immutable audit/history (`audit_log`, `patient_merge_history`, `identity_review_tasks`) and soft-marking `Patient`-typed `fhir_resources` during merge.
+  - Eliminated silent exception swallowing in merge/undo clinical reassignment so database errors roll back atomically.
+  - Fixed `IdentityService.undoMerge` to clear `target.userId` before restoring `source.userId` when `accountTransferred` is true (preventing `P2002` on `patients_user_id_key`).
+  - Expanded `moveClinicalRecord` encounter cascades to `immunization`, `procedure`, and linked `extractionQueue` items (plus `rating` on `appointment` moves), and updated `OutboxUtil.queueFhirSyncInTx` conflict updates to rewrite `patient_id`/`organization_id` alongside enqueueing merge/undo/move FHIR re-syncs.
 - **Backend CI & CD Role Provisioning (`fix/ci-psql-role-provisioning`)**:
   - Stripped Prisma's `?schema=public` query parameter from `DATABASE_URL_UNPOOLED` before invoking `psql` in `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` (`Provision Restricted NOBYPASSRLS Application Role`), resolving `psql: error: invalid URI query parameter: "schema"`.
   - Preserved `rls`, `db`, `hapi`, and `status` fields on `503 SERVICE_UNAVAILABLE` responses from `/v1/health/ready` in `GlobalExceptionFilter` so readiness checks report RLS compliance even when HAPI FHIR is offline in CI.

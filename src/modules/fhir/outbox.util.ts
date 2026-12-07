@@ -47,6 +47,8 @@ export async function queueFhirSyncInTx(
     ON CONFLICT ("resource_type", "resource_id")
     WHERE "status" IN ('pending', 'processing')
     DO UPDATE SET
+      "patient_id" = EXCLUDED."patient_id",
+      "organization_id" = EXCLUDED."organization_id",
       "action" = EXCLUDED."action",
       "next_attempt_at" = CURRENT_TIMESTAMP,
       "updated_at" = CURRENT_TIMESTAMP
