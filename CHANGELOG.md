@@ -11,6 +11,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ### Fixed
 - **Backend CI & CD Role Provisioning (`fix/ci-psql-role-provisioning`)**:
   - Stripped Prisma's `?schema=public` query parameter from `DATABASE_URL_UNPOOLED` before invoking `psql` in `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` (`Provision Restricted NOBYPASSRLS Application Role`), resolving `psql: error: invalid URI query parameter: "schema"`.
+  - Preserved `rls`, `db`, `hapi`, and `status` fields on `503 SERVICE_UNAVAILABLE` responses from `/v1/health/ready` in `GlobalExceptionFilter` so readiness checks report RLS compliance even when HAPI FHIR is offline in CI.
 
 ### Changed
 - **S2-6 Cross-Repo Verification & Gate G3 Assessment (`docs/s2-6-verification`)**:
