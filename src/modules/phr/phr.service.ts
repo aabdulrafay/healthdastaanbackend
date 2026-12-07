@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PhrRepository } from './phr.repository';
+import { QueryTimelineDto } from './dto/timeline.dto';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
@@ -250,6 +251,20 @@ export class PhrService {
   // ============================================================================
   // 1. PATIENT PROFILE & IDENTIFIERS
   // ============================================================================
+
+  async getTimeline(user: AuthenticatedUser, query: QueryTimelineDto) {
+    if (!user.roles.includes('patient')) {
+      throw new ForbiddenException('Patient role required');
+    }
+    const from = query.from ? new Date(query.from) : null;
+    const to = query.to ? new Date(query.to) : null;
+    if ((from && !Number.isFinite(from.getTime())) || (to && !Number.isFinite(to.getTime())) ||
+        (from && to && from > to)) {
+      throw new BadRequestException('Timeline date range is invalid');
+    }
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    return this.phrRepository.findTimeline(patientId, query.types, from, to, query.page, query.limit, ctx);
+  }
 
   async getProfile(user: AuthenticatedUser) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
