@@ -9,6 +9,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Fixed
+- Protected login and consent withdrawal from disablement, rejected unapproved flags, and documented authoritative flag metadata and audited updates (DEF-MED-15).
 - **Dependency Vulnerabilities & Security Workflow Hardening (`CI-02` / `CI-03`, `fix/ci-02-03-security-deps`)**:
   - Upgraded `zod` (`^4.6.7`, updated `ZodError.issues` in `src/config/env.validation.ts`), aligned `prisma`/`@prisma/client` (`6.12.0`), and applied targeted npm `overrides` (`body-parser`, `multer`, `js-yaml`, `lodash`, `picomatch`, `tmp`, `glob`) without major NestJS upgrades — eliminating all `16` High/Critical advisories (`npm audit --audit-level=high` exits `0`).
   - Hardened `.github/workflows/container-scan.yml` (pinned `trivy-action` SHA `v0.36.0`, blocking `exit-code: '1'`, added `ai-service/Dockerfile` scan), raised `.github/workflows/dependency-audit.yml` to `--audit-level=high`, removed dead `develop` branch triggers, and stripped unused global `npm`/`corepack` from `Dockerfile` runtime stage (`./node_modules/.bin/prisma`).

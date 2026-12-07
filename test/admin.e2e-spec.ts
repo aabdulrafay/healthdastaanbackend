@@ -134,7 +134,44 @@ describe('Admin & Feature Flags System (e2e)', () => {
 
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body)).toBe(true);
-      expect(res.body.some((f: any) => f.key === 'auth.forgot_password')).toBe(true);
+      const forgotFlag = res.body.find((f: any) => f.key === 'auth.forgot_password');
+      expect(forgotFlag).toBeDefined();
+      expect(forgotFlag.isProtected).toBe(false);
+      const withdrawFlag = res.body.find((f: any) => f.key === 'consents.withdraw');
+      expect(withdrawFlag).toMatchObject({
+        isProtected: true,
+        criticality: 'critical',
+        category: 'compliance',
+      });
+    });
+
+    it('PATCH /v1/admin/feature-flags/:key should reject disabling protected safeguard flags (403) and unknown flags (404)', async () => {
+      await request(app.getHttpServer())
+        .patch('/v1/admin/feature-flags/consents.withdraw')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          isEnabled: false,
+          reason: 'Attempting unsafe safeguard disable',
+        })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .patch('/v1/admin/feature-flags/auth.login')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          isEnabled: false,
+          reason: 'Attempting unsafe login disable',
+        })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .patch('/v1/admin/feature-flags/unknown.unapproved_flag')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          isEnabled: false,
+          reason: 'Unknown flag check',
+        })
+        .expect(404);
     });
 
     it('PATCH /v1/admin/feature-flags/:key should reject disabling flag without a reason', async () => {
@@ -161,6 +198,8 @@ describe('Admin & Feature Flags System (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.isEnabled).toBe(false);
       expect(res.body.disabledReason).toContain('maintenance');
+      expect(res.body.lastToggledBy).toMatchObject({ email: superAdminEmail });
+      expect(res.body.lastToggledAt).toEqual(expect.any(String));
     });
 
     it('POST /v1/auth/forgot-password should return 503 when feature is disabled', async () => {

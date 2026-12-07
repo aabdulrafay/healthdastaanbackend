@@ -2,6 +2,7 @@ import { Readable } from 'stream';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PhrController } from './phr.controller';
 import { PhrService } from './phr.service';
+import { FeatureFlagsService } from '../feature-flags';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 
 describe('PhrController', () => {
@@ -59,6 +60,7 @@ describe('PhrController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [PhrController],
       providers: [
+        { provide: FeatureFlagsService, useValue: { getFlagDetails: jest.fn() } },
         {
           provide: PhrService,
           useValue: service,
