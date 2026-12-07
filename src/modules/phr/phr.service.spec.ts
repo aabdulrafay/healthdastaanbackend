@@ -1,4 +1,10 @@
-import { NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Readable } from 'stream';
 import { PhrService } from './phr.service';
 import { PhrRepository } from './phr.repository';
 import { ConfigService } from '@nestjs/config';
@@ -366,6 +372,8 @@ describe('PhrService', () => {
 
       const mockDocRef = {
         id: 'doc-1',
+        patientId: 'patient-uuid-1',
+        fileKey: 'clinical-documents/patient-uuid-1/test.pdf',
         docType: DocumentType.lab_report,
         mimeType: 'application/pdf',
         fileSize: validPdfBuffer.length,
@@ -377,7 +385,12 @@ describe('PhrService', () => {
         description: 'Lab Report',
       });
 
-      expect(result).toEqual(mockDocRef);
+      expect(result).toMatchObject({
+        id: 'doc-1',
+        docType: DocumentType.lab_report,
+        downloadUrl: '/v1/phr/documents/doc-1/download',
+      });
+      expect((result as any).fileKey).toBeUndefined();
       expect(phrRepository.createDocumentReference).toHaveBeenCalledWith(
         expect.objectContaining({
           patientId: 'patient-uuid-1',
@@ -385,6 +398,74 @@ describe('PhrService', () => {
           checksumSha256: expect.any(String),
         }),
         expect.anything(),
+      );
+    });
+
+    it('should stream authorized patient document binary and sanitize response metadata', async () => {
+      const pdfBytes = Buffer.from('%PDF-1.5\nstream content');
+      const storedDoc = {
+        id: 'doc-1',
+        patientId: 'patient-uuid-1',
+        fileKey: 'clinical-documents/patient-uuid-1/cbc.pdf',
+        fileName: 'cbc.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: pdfBytes.length,
+      };
+      phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
+      (service as any).s3Client = {
+        send: jest.fn().mockResolvedValueOnce({ Body: Readable.from(pdfBytes) }),
+      };
+
+      const streamed = await service.downloadDocument(mockUser, 'doc-1', '127.0.0.1');
+      expect(streamed.contentType).toBe('application/pdf');
+      expect(streamed.fileName).toBe('cbc.pdf');
+
+      phrRepository.findDocumentReferences.mockResolvedValueOnce({
+        items: [storedDoc as any],
+        meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+      });
+      const listed = await service.listDocuments(mockUser, {} as any);
+      expect((listed.items[0] as any).fileKey).toBeUndefined();
+      expect((listed.items[0] as any).downloadUrl).toBe('/v1/phr/documents/doc-1/download');
+    });
+
+    it('should reject download when S3 is unconfigured, object is missing, storage errors, or MIME is unsafe', async () => {
+      const storedDoc = {
+        id: 'doc-1',
+        patientId: 'patient-uuid-1',
+        fileKey: 'clinical-documents/patient-uuid-1/cbc.pdf',
+        fileName: 'cbc.pdf',
+        contentType: 'application/pdf',
+      };
+
+      phrRepository.findDocumentReferenceById.mockResolvedValueOnce({
+        ...storedDoc,
+        contentType: 'image/svg+xml',
+      } as any);
+      await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(
+        BadRequestException,
+      );
+
+      phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
+      (service as any).s3Client = null;
+      await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+
+      phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
+      (service as any).s3Client = {
+        send: jest
+          .fn()
+          .mockRejectedValueOnce(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })),
+      };
+      await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(NotFoundException);
+
+      phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
+      (service as any).s3Client = {
+        send: jest.fn().mockRejectedValueOnce(new Error('ECONNREFUSED')),
+      };
+      await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(
+        ServiceUnavailableException,
       );
     });
   });

@@ -70,7 +70,7 @@
 |---|---|---|---|
 | [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
 | [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Schema architecture (`48` models, `54` enums, `17` migrations), RLS policy groups, role setup | Current | 2026-12-05 |
-| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-06 |
+| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-07 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-05 |
 | [02-architecture/DESIGN_SYSTEM.md](02-architecture/DESIGN_SYSTEM.md) | Shared Clinical Vitality light/dark palette, WCAG ratios, typography, components | Current | 2026-12-05 |
@@ -83,16 +83,16 @@
 | [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, envelopes, pagination, UTC dates, versioning | Current | 2026-12-05 |
 | [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence | Current with historical audit notes | 2026-12-06 |
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-06 |
-| [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-06 |
-| [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-06 |
+| [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-07 |
+| [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-07 |
 | [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | `/v1/auth/*` registration, OTP and login response variants, MFA, refresh, logout, role switching | Current | 2026-12-06 |
 | [03-api/guides/CONSENT.md](03-api/guides/CONSENT.md) | `/v1/consents/*` and `/v1/access-log/me` read/write consent lifecycle | Current | 2026-12-05 |
-| [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, emergency contacts, R2 document uploads | Current | 2026-12-05 |
+| [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, emergency contacts, R2 document uploads | Current | 2026-12-07 |
 | [03-api/guides/SHARED.md](03-api/guides/SHARED.md) | `/v1/shared/patients/*` practitioner/org consent-gated clinical read & write APIs | Current | 2026-12-05 |
 | [03-api/guides/FHIR.md](03-api/guides/FHIR.md) | `/v1/fhir/*` health probe, `$everything` export, single resource read, outbox sync | Current | 2026-12-05 |
 | [03-api/guides/IDENTITY.md](03-api/guides/IDENTITY.md) | `/v1/identity/*` MPI duplicate scoring, review tasks, merge, undo, record move | Current | 2026-12-05 |
 | [03-api/guides/ORGANIZATIONS.md](03-api/guides/ORGANIZATIONS.md) | `/v1/organizations/*` and `/v1/directory/practitioners*` & `/v1/practitioners/me` | Current | 2026-12-06 |
-| [03-api/guides/ADMIN.md](03-api/guides/ADMIN.md) | `/v1/admin/*` user management, MFA reset, practitioner/org verification & revocation, feature flags, audit logs | Current | 2026-12-06 |
+| [03-api/guides/ADMIN.md](03-api/guides/ADMIN.md) | `/v1/admin/*` user management, MFA reset, practitioner/org verification & revocation, feature flags, audit logs | Current | 2026-12-07 |
 | `03-api/guides/APPOINTMENTS.md` | `/v1/appointments/*` scheduling & booking endpoints | **Planned** *(M7-1)* | — |
 
 ### `04-data/` — Data Dictionary
@@ -111,6 +111,7 @@
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, clinical enums, files) from source code | Current | 2026-12-06 |
 | [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |
 | [05-quality/reports/TEST_REPORT_2026-12-05.md](05-quality/reports/TEST_REPORT_2026-12-05.md) | P8 verification report across all 4 repos (`2026-12-05`) | Historical Report | 2026-12-05 |
+| [05-quality/reports/TEST_REPORT_2026-12-07.md](05-quality/reports/TEST_REPORT_2026-12-07.md) | FYP-I stabilization verification and G3 status | Current | 2026-12-07 |
 | [05-quality/reports/TEST_REPORT_2026-12-06.md](05-quality/reports/TEST_REPORT_2026-12-06.md) | S2-6 cross-repo verification, Gate G3 assessment, and S2-2 contract verification | Verification Report | 2026-12-06 |
 | [05-quality/reports/M3_ENGINEERING_AUDIT.md](05-quality/reports/M3_ENGINEERING_AUDIT.md) | M3 Identity audit findings (`M3-AUD-001..015`) | Historical Report | 2026-11-17 |
 | [05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md](05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md) | M3 hardening chronological progress log | Historical Report | 2026-11-17 |

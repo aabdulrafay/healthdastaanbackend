@@ -1,4 +1,10 @@
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim-trixie AS runtime
+
+# Refresh the affected Debian runtime packages before installing Python dependencies.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libssl3t64 openssl openssl-provider-legacy libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -11,13 +11,19 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PhrRepository } from './phr.repository';
+import { QueryTimelineDto } from './dto/timeline.dto';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { DbContext } from 'src/database/db-context';
 import { FileUploadValidator } from 'src/common/validators/file-upload.validator';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { Readable } from 'stream';
 import * as crypto from 'crypto';
+import {
+  ALLOWED_DOCUMENT_STREAM_MIMES,
+  DocumentStreamResult,
+} from 'src/common/utils/document-stream.util';
 import {
   ConsentDataType,
   ConsentGranteeType,
@@ -245,6 +251,20 @@ export class PhrService {
   // ============================================================================
   // 1. PATIENT PROFILE & IDENTIFIERS
   // ============================================================================
+
+  async getTimeline(user: AuthenticatedUser, query: QueryTimelineDto) {
+    if (!user.roles.includes('patient')) {
+      throw new ForbiddenException('Patient role required');
+    }
+    const from = query.from ? new Date(query.from) : null;
+    const to = query.to ? new Date(query.to) : null;
+    if ((from && !Number.isFinite(from.getTime())) || (to && !Number.isFinite(to.getTime())) ||
+        (from && to && from > to)) {
+      throw new BadRequestException('Timeline date range is invalid');
+    }
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    return this.phrRepository.findTimeline(patientId, query.types, from, to, query.page, query.limit, ctx);
+  }
 
   async getProfile(user: AuthenticatedUser) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
@@ -1099,7 +1119,94 @@ export class PhrService {
       metadata: { docType: dto.docType },
     });
 
-    return doc;
+    return this.sanitizeDocumentRecord(doc);
+  }
+
+  private sanitizeDocumentRecord<T extends Record<string, any>>(
+    doc: T,
+    downloadUrl?: string,
+  ): Omit<T, 'fileKey'> & { downloadUrl: string } {
+    const { fileKey: _ignoredFileKey, ...rest } = doc;
+    return {
+      ...rest,
+      downloadUrl: downloadUrl ?? `/v1/phr/documents/${doc.id}/download`,
+    };
+  }
+
+  async streamDocumentByVerifiedRecord(
+    doc: {
+      id: string;
+      patientId: string;
+      fileKey?: string | null;
+      fileName?: string | null;
+      contentType?: string | null;
+      sizeBytes?: number | null;
+    },
+    actorUserId: string,
+    actionCode: string,
+    ipAddress?: string,
+  ): Promise<DocumentStreamResult> {
+    const rawMime = (doc.contentType || '').split(';')[0].trim().toLowerCase();
+    const contentType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    if (!ALLOWED_DOCUMENT_STREAM_MIMES.has(contentType)) {
+      throw new BadRequestException(
+        `Document content type '${doc.contentType || 'unknown'}' is not permitted for streaming`,
+      );
+    }
+
+    if (!this.s3Client) {
+      throw new ServiceUnavailableException(
+        'Object storage is not configured in this environment',
+      );
+    }
+
+    if (!doc.fileKey) {
+      throw new NotFoundException(`Document binary key is missing for '${doc.id}'`);
+    }
+
+    let responseBody: unknown;
+    try {
+      const response = await this.s3Client.send(
+        new GetObjectCommand({
+          Bucket: this.bucketName,
+          Key: doc.fileKey,
+        }),
+      );
+      responseBody = response?.Body;
+    } catch (err: any) {
+      const statusCode = err?.$metadata?.httpStatusCode;
+      if (err?.name === 'NoSuchKey' || err?.Code === 'NoSuchKey' || statusCode === 404) {
+        throw new NotFoundException('Document binary is missing in storage');
+      }
+      this.logger.error(`Failed retrieving clinical document ${doc.id}: ${err?.message || err}`);
+      throw new ServiceUnavailableException(
+        'Document storage retrieval failed. Please try again later.',
+      );
+    }
+
+    if (!responseBody) {
+      throw new NotFoundException('Document object is empty or missing in storage');
+    }
+
+    void this.auditService?.log({
+      actorUserId,
+      patientId: doc.patientId,
+      actionCode,
+      resourceType: 'DocumentReference',
+      resourceId: doc.id,
+      ipAddress,
+      metadata: {
+        contentType,
+        fileName: doc.fileName || 'document',
+      },
+    });
+
+    return {
+      stream: responseBody as Readable,
+      contentType,
+      fileName: doc.fileName || 'document',
+      sizeBytes: doc.sizeBytes ?? undefined,
+    };
   }
 
   async listDocuments(user: AuthenticatedUser, query: QueryDocumentsDto) {
@@ -1108,7 +1215,11 @@ export class PhrService {
       query?.patientId,
       ConsentDataType.documents,
     );
-    return this.phrRepository.findDocumentReferences(patientId, query, ctx);
+    const result = await this.phrRepository.findDocumentReferences(patientId, query, ctx);
+    return {
+      ...result,
+      items: (result.items || []).map((doc: any) => this.sanitizeDocumentRecord(doc)),
+    };
   }
 
   async getDocument(user: AuthenticatedUser, id: string) {
@@ -1118,7 +1229,21 @@ export class PhrService {
       throw new NotFoundException(`Document reference with ID '${id}' not found`);
     }
     await this.verifyClinicalAccess(user, doc.patientId, ConsentDataType.documents);
-    return doc;
+    return this.sanitizeDocumentRecord(doc);
+  }
+
+  async downloadDocument(
+    user: AuthenticatedUser,
+    id: string,
+    ipAddress?: string,
+  ): Promise<DocumentStreamResult> {
+    const ctx = await this.buildQueryContext(user);
+    const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
+    if (!doc) {
+      throw new NotFoundException(`Document reference with ID '${id}' not found`);
+    }
+    await this.verifyClinicalAccess(user, doc.patientId, ConsentDataType.documents);
+    return this.streamDocumentByVerifiedRecord(doc, user.id, 'PHR_DOCUMENT_DOWNLOAD', ipAddress);
   }
 
   async updateDocument(user: AuthenticatedUser, id: string, dto: UpdateDocumentDto) {
@@ -1136,7 +1261,7 @@ export class PhrService {
       resourceType: 'DocumentReference',
       resourceId: updated.id,
     });
-    return updated;
+    return this.sanitizeDocumentRecord(updated);
   }
 
   // ============================================================================

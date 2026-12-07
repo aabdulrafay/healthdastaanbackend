@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-06",
+  "lastUpdated": "2026-12-07",
   "fallback": {
     "codePattern": "HTTP_<statusCode>",
     "messageEn": "We could not complete this request.",
@@ -32,7 +32,7 @@
       "httpStatus": 403,
       "availability": "current",
       "meaning": "Action denied",
-      "when": "Role guard, ownership or consent check, or account or portal restriction",
+      "when": "Role guard, ownership or consent check, account or portal restriction, or protected feature flag disablement",
       "messageEn": "You do not have access to this action.",
       "messageUr": "آپ کو اس کارروائی کی اجازت نہیں ہے۔",
       "clientAction": "Show Access denied with a return route. Keep the current session when only one action is denied."

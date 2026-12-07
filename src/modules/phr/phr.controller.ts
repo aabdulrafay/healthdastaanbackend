@@ -1,3 +1,4 @@
+import { FeatureFlagsGuard, RequireFeatureFlag } from '../feature-flags';
 import {
   Controller,
   Get,
@@ -7,6 +8,7 @@ import {
   Body,
   Param,
   Query,
+  Res,
   UseGuards,
   UseInterceptors,
   UploadedFile,
@@ -18,6 +20,7 @@ import {
 import {
   ApiTags,
   ApiOperation,
+  ApiProduces,
   ApiResponse,
   ApiBearerAuth,
   ApiConsumes,
@@ -26,8 +29,9 @@ import {
   ApiProperty,
 } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { PhrService } from './phr.service';
+import { QueryTimelineDto, TimelinePageDto } from './dto/timeline.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -35,6 +39,7 @@ import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-us
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { ClinicalFileUploadInterceptor } from './upload.interceptor';
 import { envelope } from 'src/common/utils/envelope.util';
+import { pipeSecureDocumentResponse } from 'src/common/utils/document-stream.util';
 
 class PhrEnvelopeResponseDto {
   @ApiProperty({ example: true })
@@ -121,6 +126,23 @@ export class PhrController {
   async getProfile(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     const data = await this.phrService.getProfile(user);
     return this.envelope(data, req);
+  }
+
+  @Get('me/timeline')
+  @Roles('patient')
+  @ApiOperation({ summary: 'List the current patient?s clinical timeline' })
+  @ApiResponse({ status: HttpStatus.OK, type: TimelinePageDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid timeline filters', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, type: ErrorResponseDto })
+  async getTimeline(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryTimelineDto,
+    @Req() req: Request,
+  ) {
+    const page = await this.phrService.getTimeline(user, query);
+    return this.envelope(page, req);
   }
 
   @Patch('me')
@@ -635,6 +657,8 @@ export class PhrController {
   // ============================================================================
 
   @Post('documents')
+  @UseGuards(FeatureFlagsGuard)
+  @RequireFeatureFlag('phr.document_upload')
   @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(FileInterceptor('file'), ClinicalFileUploadInterceptor)
@@ -719,6 +743,29 @@ export class PhrController {
   ) {
     const data = await this.phrService.getDocument(user, id);
     return this.envelope(data, req);
+  }
+
+  @Get(['documents/:id/download', 'me/documents/:id/download'])
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'DocumentReference UUID', example: 'a0000000-0000-4000-8000-000000000001' })
+  @ApiOperation({
+    summary: 'Stream clinical document binary via authenticated backend proxy',
+  })
+  @ApiProduces('application/pdf', 'image/jpeg', 'image/png')
+  @ApiResponse({ status: HttpStatus.OK, description: 'Document binary stream' })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Document or binary not found', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.SERVICE_UNAVAILABLE, description: 'Object storage unavailable', type: ErrorResponseDto })
+  async downloadDocument(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('disposition') disposition: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const file = await this.phrService.downloadDocument(user, id, req.ip);
+    pipeSecureDocumentResponse(res, file, disposition);
   }
 
   @Patch('documents/:id')

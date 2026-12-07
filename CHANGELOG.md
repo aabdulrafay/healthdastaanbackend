@@ -9,6 +9,15 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Fixed
+- Added the patient-scoped Book of Life timeline across seven clinical record types (DEF-HIGH-14).
+- Protected login and consent withdrawal from disablement, rejected unapproved flags, and documented authoritative flag metadata and audited updates (DEF-MED-15).
+- Patched the AI service Debian runtime OpenSSL and zstd packages (CI-03).
+- **Dependency Vulnerabilities & Security Workflow Hardening (`CI-02` / `CI-03`, `fix/ci-02-03-security-deps`)**:
+  - Upgraded `zod` (`^4.6.7`, updated `ZodError.issues` in `src/config/env.validation.ts`), aligned `prisma`/`@prisma/client` (`6.12.0`), and applied targeted npm `overrides` (`body-parser`, `multer`, `js-yaml`, `lodash`, `picomatch`, `tmp`, `glob`) without major NestJS upgrades — eliminating all `16` High/Critical advisories (`npm audit --audit-level=high` exits `0`).
+  - Hardened `.github/workflows/container-scan.yml` (pinned `trivy-action` SHA `v0.36.0`, blocking `exit-code: '1'`, added `ai-service/Dockerfile` scan), raised `.github/workflows/dependency-audit.yml` to `--audit-level=high`, removed dead `develop` branch triggers, and stripped unused global `npm`/`corepack` from `Dockerfile` runtime stage (`./node_modules/.bin/prisma`).
+- **Clinical Document Proxy Streaming & Viewers (`DEF-HIGH-31`, `fix/def-high-31-document-viewer`)**:
+  - Added `GET /v1/phr/documents/:id/download` (+ `/v1/phr/me/documents/:id/download` alias) and consent-gated `GET /v1/shared/patients/:patientId/documents/:documentId/download` using shared hardened S3/R2 binary streaming (`Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, sanitized `Content-Disposition`, MIME whitelist, `403`/`404`/`503` handling, pre-disclosure consent recheck, and immutable audit logging).
+  - Removed raw storage `fileKey` from patient & shared `DocumentReference` API responses and attached authoritative backend-proxy `downloadUrl` paths (`BR-M6-02`).
 - **Identity Merge Completeness & FHIR Consistency (`DEF-HIGH-25`, `fix/def-high-25-identity-merge`)**:
   - Updated `IdentityRepository.reassignClinicalRecords` and `reverseClinicalRecords` to transfer and reverse `recommendationFeedback`, `rating`, `extractionQueue`, `patientEmbedding`, and non-`Patient` `fhirResource` rows while preserving immutable audit/history (`audit_log`, `patient_merge_history`, `identity_review_tasks`) and soft-marking `Patient`-typed `fhir_resources` during merge.
   - Eliminated silent exception swallowing in merge/undo clinical reassignment so database errors roll back atomically.

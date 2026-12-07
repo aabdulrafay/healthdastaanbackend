@@ -1,6 +1,6 @@
 # Operations Runbook
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `NOBYPASSRLS` database role setup, Prisma migrate/seed procedures, isolated test-branch safety, FHIR outbox recovery, and Super Admin TOTP MFA enrollment
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** `NOBYPASSRLS` database role setup, Prisma migrate/seed procedures, isolated test-branch safety, FHIR outbox recovery, and Super Admin TOTP MFA enrollment
 
 ---
 
@@ -88,3 +88,7 @@ Platform administrators (`role = 'admin'` or possessing an `admin_profiles` row)
 When `NODE_ENV=production`:
 - Startup (`PrismaService.onModuleInit`) refuses to boot if `DATABASE_URL_APP` is unset or if `pg_roles` reports `rolsuper = true` or `rolbypassrls = true` for `current_user`.
 - `GET /v1/health/ready` reports `rls: { enforced, role, isSuperuser, bypassRls, appUrlConfigured }` and returns `503` in production if RLS is not enforced.
+
+## AI service container security
+
+The Python 3.12 slim Trixie image upgrades the installed OpenSSL and zstd runtime packages from Debian before installing Python dependencies. Verify changes in the blocking Trivy container workflow using the rebuilt AI service image.
