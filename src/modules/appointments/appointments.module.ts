@@ -1,10 +1,21 @@
 import { Module } from '@nestjs/common';
-import { AppointmentsController } from './appointments.controller';
-import { AppointmentsService } from './appointments.service';
+import { AuditModule } from '../audit/audit.module';
+import { FeatureFlagsModule } from '../feature-flags';
+import {
+  AppointmentsController,
+  DirectorySlotsController,
+  PractitionersAppointmentsController,
+} from './appointments.controller';
 import { AppointmentsRepository } from './appointments.repository';
+import { AppointmentsService } from './appointments.service';
 
 @Module({
-  controllers: [AppointmentsController],
+  imports: [AuditModule, FeatureFlagsModule],
+  controllers: [
+    AppointmentsController,
+    PractitionersAppointmentsController,
+    DirectorySlotsController,
+  ],
   providers: [AppointmentsService, AppointmentsRepository],
   exports: [AppointmentsService],
 })

@@ -1,8 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AppointmentsController } from './appointments.controller';
-import { AppointmentsService } from './appointments.service';
-import { AppointmentsRepository } from './appointments.repository';
 import { PrismaService } from 'src/database/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { FeatureFlagsService } from '../feature-flags';
+import { AppointmentsController } from './appointments.controller';
+import { AppointmentsRepository } from './appointments.repository';
+import { AppointmentsService } from './appointments.service';
 
 describe('AppointmentsController', () => {
   let controller: AppointmentsController;
@@ -13,9 +15,15 @@ describe('AppointmentsController', () => {
       providers: [
         AppointmentsService,
         AppointmentsRepository,
+        { provide: PrismaService, useValue: {} },
+        { provide: AuditService, useValue: { log: jest.fn(), logInTransaction: jest.fn() } },
         {
-          provide: PrismaService,
-          useValue: {},
+          provide: FeatureFlagsService,
+          useValue: {
+            getFlagDetails: jest
+              .fn()
+              .mockResolvedValue({ isEnabled: true, disabledReason: null }),
+          },
         },
       ],
     }).compile();

@@ -337,6 +337,11 @@ enum AppointmentType {
   in_person
 }
 
+enum FeeBand {
+  day
+  night
+}
+
 enum RecommendationType {
   expert
   self_help
@@ -456,6 +461,7 @@ model User {
   mfaChallenges           MfaChallenge[]
   mfaRecoveryCodes        MfaRecoveryCode[]
   applicationSessions     ApplicationSession[]
+  cancelledAppointments   Appointment[]            @relation("AppointmentCancelledBy")
 
   @@map("users")
 }
@@ -915,6 +921,7 @@ model PractitionerRole {
   languages      String[]    @map("languages")
   serviceMode    ServiceMode @default(both) @map("service_mode")
   feeAmount      Decimal?    @map("fee_amount") @db.Decimal(10, 2)
+  feeNightAmount Decimal?    @map("fee_night_amount") @db.Decimal(10, 2)
   feeCurrency    String      @default("PKR") @map("fee_currency")
   isActive       Boolean     @default(true) @map("is_active")
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1334,14 +1341,16 @@ model IdempotencyKey {
 // ============================================================================
 
 model AvailabilitySlot {
-  id                 String   @id @default(uuid()) @map("id") @db.Uuid
-  organizationId     String   @map("organization_id") @db.Uuid
-  practitionerRoleId String   @map("practitioner_role_id") @db.Uuid
-  startTime          DateTime @map("start_time") @db.Timestamptz(6)
-  endTime            DateTime @map("end_time") @db.Timestamptz(6)
-  isBooked           Boolean  @default(false) @map("is_booked")
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                 String          @id @default(uuid()) @map("id") @db.Uuid
+  organizationId     String          @map("organization_id") @db.Uuid
+  practitionerRoleId String          @map("practitioner_role_id") @db.Uuid
+  startTime          DateTime        @map("start_time") @db.Timestamptz(6)
+  endTime            DateTime        @map("end_time") @db.Timestamptz(6)
+  slotType           AppointmentType @default(in_person) @map("slot_type")
+  meetingLink        String?         @map("meeting_link")
+  isBooked           Boolean         @default(false) @map("is_booked")
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
   organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1367,6 +1376,13 @@ model Appointment {
   startTime          DateTime          @map("start_time") @db.Timestamptz(6)
   endTime            DateTime          @map("end_time") @db.Timestamptz(6)
   jitsiLink          String?           @map("jitsi_link")
+  feeAmount          Decimal?          @map("fee_amount") @db.Decimal(10, 2)
+  feeCurrency        String            @default("PKR") @map("fee_currency")
+  feeBand            FeeBand?          @map("fee_band")
+  cancelledByUserId  String?           @map("cancelled_by_user_id") @db.Uuid
+  cancelReason       String?           @map("cancel_reason")
+  cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  completedAt        DateTime?         @map("completed_at") @db.Timestamptz(6)
   sourceSystem       String?           @map("source_system")
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1376,6 +1392,7 @@ model Appointment {
   patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
   practitionerRole PractitionerRole  @relation(fields: [practitionerRoleId], references: [id], onDelete: Restrict)
   slot             AvailabilitySlot? @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  cancelledByUser  User?             @relation("AppointmentCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
   encounters       Encounter[]
   rating           Rating?
 
@@ -1384,6 +1401,7 @@ model Appointment {
   @@index([patientId])
   @@index([practitionerRoleId])
   @@index([slotId])
+  @@index([cancelledByUserId])
   @@map("appointments")
 }
 
