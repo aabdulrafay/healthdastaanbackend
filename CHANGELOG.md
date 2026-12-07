@@ -9,6 +9,9 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Fixed
+- **Clinical Document Proxy Streaming & Viewers (`DEF-HIGH-31`, `fix/def-high-31-document-viewer`)**:
+  - Added `GET /v1/phr/documents/:id/download` (+ `/v1/phr/me/documents/:id/download` alias) and consent-gated `GET /v1/shared/patients/:patientId/documents/:documentId/download` using shared hardened S3/R2 binary streaming (`Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, sanitized `Content-Disposition`, MIME whitelist, `403`/`404`/`503` handling, pre-disclosure consent recheck, and immutable audit logging).
+  - Removed raw storage `fileKey` from patient & shared `DocumentReference` API responses and attached authoritative backend-proxy `downloadUrl` paths (`BR-M6-02`).
 - **Identity Merge Completeness & FHIR Consistency (`DEF-HIGH-25`, `fix/def-high-25-identity-merge`)**:
   - Updated `IdentityRepository.reassignClinicalRecords` and `reverseClinicalRecords` to transfer and reverse `recommendationFeedback`, `rating`, `extractionQueue`, `patientEmbedding`, and non-`Patient` `fhirResource` rows while preserving immutable audit/history (`audit_log`, `patient_merge_history`, `identity_review_tasks`) and soft-marking `Patient`-typed `fhir_resources` during merge.
   - Eliminated silent exception swallowing in merge/undo clinical reassignment so database errors roll back atomically.
