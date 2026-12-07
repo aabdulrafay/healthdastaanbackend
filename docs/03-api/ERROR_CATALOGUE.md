@@ -1,6 +1,6 @@
 # API error catalogue
 
-> **Status:** Current standard · **Last updated:** 2026-12-06
+> **Status:** Current standard · **Last updated:** 2026-12-07
 
 Every standard HTTP error has this envelope.
 
@@ -23,7 +23,7 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 |---|---:|---|---|---|---|---|---|
 | `BAD_REQUEST` | 400 | current | Request could not be accepted | DTO, UUID or multipart validation, domain input rejection, or Prisma P2003 | Check your entries and try again. | اپنی درج کردہ معلومات دیکھیں اور دوبارہ کوشش کریں۔ | Inline on the form with a field error only when the field is known. Otherwise show an alert. |
 | `UNAUTHORIZED` | 401 | current | Authentication failed | JWT guard, missing or invalid token, or legacy auth rejection | We could not verify your sign-in. Try again. | ہم آپ کے سائن اِن کی تصدیق نہیں کر سکے۔ دوبارہ کوشش کریں۔ | Inline on Sign in. On protected screens use the approved refresh flow once, then redirect to Sign in if it fails. |
-| `FORBIDDEN` | 403 | current | Action denied | Role guard, ownership or consent check, or account or portal restriction | You do not have access to this action. | آپ کو اس کارروائی کی اجازت نہیں ہے۔ | Show Access denied with a return route. Keep the current session when only one action is denied. |
+| `FORBIDDEN` | 403 | current | Action denied | Role guard, ownership or consent check, account or portal restriction, or protected feature flag disablement | You do not have access to this action. | آپ کو اس کارروائی کی اجازت نہیں ہے۔ | Show Access denied with a return route. Keep the current session when only one action is denied. |
 | `NOT_FOUND` | 404 | current | Requested resource unavailable | Missing route or record, access concealed as missing, or Prisma P2025 | This item is unavailable. | یہ چیز دستیاب نہیں ہے۔ | Show an inline alert or page state with Return to list. |
 | `METHOD_NOT_ALLOWED` | 405 | filter mapping | Method unavailable | Filter mapping for an HTTP 405 exception | This action is unavailable. | یہ کارروائی دستیاب نہیں ہے۔ | Show an alert and offer navigation back. |
 | `CONFLICT` | 409 | current | Conflicting state | Duplicate, stale state, or Prisma P2002 | We could not complete this request. Review the details and try again. | درخواست مکمل نہیں ہو سکی۔ تفصیلات دیکھ کر دوبارہ کوشش کریں۔ | Inline on forms. Refresh the affected item for state conflicts. |

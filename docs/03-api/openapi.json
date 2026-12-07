@@ -5995,7 +5995,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "List of feature flags"
+            "description": "List of feature flags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeatureFlagResponseDto"
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "Forbidden",
@@ -6013,7 +6023,7 @@
             "JWT": []
           }
         ],
-        "summary": "List all system feature flags and operational state",
+        "summary": "List approved feature flags and effective operational state",
         "tags": [
           "Admin"
         ]
@@ -6046,7 +6056,34 @@
         },
         "responses": {
           "200": {
-            "description": "Feature flag updated"
+            "description": "Feature flag updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureFlagResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid flag state or missing disable reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied or mandatory safeguard disablement rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
           },
           "404": {
             "description": "Feature flag key not found",
@@ -10681,6 +10718,144 @@
             "description": "Account administrative status"
           }
         }
+      },
+      "FeatureFlagActorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role"
+        ]
+      },
+      "FeatureFlagResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "auth",
+              "compliance",
+              "telehealth",
+              "infrastructure"
+            ]
+          },
+          "criticality": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "isProtected": {
+            "type": "boolean"
+          },
+          "protectedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "affectedApis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disabledReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "disabledBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "disabledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastToggledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Recorded time of the active disablement, when available"
+          },
+          "lastToggledBy": {
+            "nullable": true,
+            "description": "Recorded actor for the active disablement, when available",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeatureFlagActorDto"
+              }
+            ]
+          },
+          "disabledByUser": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeatureFlagActorDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "description",
+          "category",
+          "criticality",
+          "isEnabled",
+          "isProtected",
+          "protectedReason",
+          "affectedApis",
+          "disabledReason",
+          "disabledBy",
+          "disabledAt",
+          "createdAt",
+          "updatedAt",
+          "lastToggledAt",
+          "lastToggledBy",
+          "disabledByUser"
+        ]
       },
       "UpdateFeatureFlagDto": {
         "type": "object",
