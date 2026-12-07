@@ -89,9 +89,10 @@ jobs:
           if ! command -v psql >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
           fi
+          PG_ADMIN_URL="${DATABASE_URL_UNPOOLED%%\?*}"
           sed "s/REPLACE_WITH_SECURE_PASSWORD/healthdastaan_ci_app_secret/g" prisma/sql/create_app_role.sql \
-            | psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1
-          ROLE_FLAGS=$(psql "$DATABASE_URL_UNPOOLED" -tAc "SELECT rolsuper::text || '|' || rolbypassrls::text FROM pg_roles WHERE rolname = 'healthdastaan_app';")
+            | psql "$PG_ADMIN_URL" -v ON_ERROR_STOP=1
+          ROLE_FLAGS=$(psql "$PG_ADMIN_URL" -tAc "SELECT rolsuper::text || '|' || rolbypassrls::text FROM pg_roles WHERE rolname = 'healthdastaan_app';")
           echo "healthdastaan_app flags (rolsuper|rolbypassrls): $ROLE_FLAGS"
           test "$ROLE_FLAGS" = "false|false"
 

@@ -8,6 +8,10 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+### Fixed
+- **Backend CI & CD Role Provisioning (`fix/ci-psql-role-provisioning`)**:
+  - Stripped Prisma's `?schema=public` query parameter from `DATABASE_URL_UNPOOLED` before invoking `psql` in `.github/workflows/backend-ci.yml` and `.github/workflows/deploy.yml` (`Provision Restricted NOBYPASSRLS Application Role`), resolving `psql: error: invalid URI query parameter: "schema"`.
+
 ### Changed
 - **S2-6 Cross-Repo Verification & Gate G3 Assessment (`docs/s2-6-verification`)**:
   - Updated `docs/05-quality/reports/TEST_REPORT_2026-12-06.md` with full isolated verification results across all 4 repositories (`838` automated tests, Android dev debug APK, live loopback `UC-01..UC-12` + `TEST_ADMIN_LIVE=1` MFA, and `29`-code error parity), separating confirmed coding defects from environment-dependent blockers.
