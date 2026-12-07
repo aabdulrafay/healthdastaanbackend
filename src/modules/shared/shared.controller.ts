@@ -4,14 +4,16 @@ import {
   Post,
   Param,
   Body,
+  Query,
   Req,
+  Res,
   UseGuards,
   ParseUUIDPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
-import { Request } from 'express';
+import { ApiTags, ApiOperation, ApiProduces, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
+import { Request, Response } from 'express';
 import { SharedService } from './shared.service';
 import { SharedCreateConditionDto, SharedCreateObservationDto } from './dto/shared.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
@@ -20,6 +22,7 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { envelope } from 'src/common/utils/envelope.util';
+import { pipeSecureDocumentResponse } from 'src/common/utils/document-stream.util';
 
 @ApiTags('Shared Clinical Access (Consent-Gated)')
 @ApiBearerAuth('JWT')
@@ -112,6 +115,32 @@ export class SharedController {
   ) {
     const data = await this.sharedService.listSharedDocuments(user, patientId);
     return envelope(data, req);
+  }
+
+  @Get('patients/:patientId/documents/:documentId/download')
+  @ApiParam({ name: 'patientId', description: 'Patient UUID' })
+  @ApiParam({ name: 'documentId', description: 'DocumentReference UUID' })
+  @ApiOperation({ summary: 'Stream a shared clinical document binary under active read consent' })
+  @ApiProduces('application/pdf', 'image/jpeg', 'image/png')
+  @ApiResponse({ status: HttpStatus.OK, description: 'Document binary stream' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Active read consent for documents is required', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Document or binary not found', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.SERVICE_UNAVAILABLE, description: 'Object storage unavailable', type: ErrorResponseDto })
+  async downloadDocument(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Query('disposition') disposition: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const file = await this.sharedService.downloadSharedDocument(
+      user,
+      patientId,
+      documentId,
+      req.ip,
+    );
+    pipeSecureDocumentResponse(res, file, disposition);
   }
 
   @Post('patients/:patientId/observations')

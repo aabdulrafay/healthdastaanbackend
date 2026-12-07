@@ -2,8 +2,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
+import { Readable } from 'stream';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { PhrService } from '../src/modules/phr/phr.service';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import {
   UserRole,
@@ -636,6 +638,8 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
       expect(res.body.data.docType).toBe(DocumentType.lab_report);
       expect(res.body.data.status).toBe(DocumentStatus.current);
       expect(res.body.data.checksumSha256).toBeDefined();
+      expect(res.body.data.fileKey).toBeUndefined();
+      expect(res.body.data.downloadUrl).toBe(`/v1/phr/documents/${res.body.data.id}/download`);
 
       createdDocumentId = res.body.data.id;
     });
@@ -647,7 +651,69 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .expect(200);
 
       expect(res.body.success).toBe(true);
-      expect(res.body.data.some((d: any) => d.id === createdDocumentId)).toBe(true);
+      const listedDoc = res.body.data.find((d: any) => d.id === createdDocumentId);
+      expect(listedDoc).toBeDefined();
+      expect(listedDoc.fileKey).toBeUndefined();
+      expect(listedDoc.downloadUrl).toBe(`/v1/phr/documents/${createdDocumentId}/download`);
+    });
+
+    it('GET /v1/phr/documents/:id/download & /me/documents/:id/download -> should stream authorized PDF and enforce isolation/storage errors', async () => {
+      const phrService = app.get(PhrService);
+      const originalS3Client = (phrService as any).s3Client;
+      const pdfContent = Buffer.concat([
+        Buffer.from('%PDF-1.5\n'),
+        Buffer.from('Clinical Lab Report PDF Content - Hematology Panel'),
+      ]);
+
+      try {
+        // When storage is unconfigured, download must return 503
+        (phrService as any).s3Client = null;
+        await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(503);
+
+        // With working storage client (real S3 if configured or deterministic fallback), download streams binary safely
+        (phrService as any).s3Client = originalS3Client || {
+          send: jest.fn().mockImplementation(async () => ({
+            Body: Readable.from(pdfContent),
+          })),
+        };
+
+        const downloadRes = await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(200);
+        expect(downloadRes.headers['content-type']).toContain('application/pdf');
+        expect(downloadRes.headers['cache-control']).toBe('private, no-store');
+        expect(downloadRes.headers['x-content-type-options']).toBe('nosniff');
+        expect(downloadRes.body.toString('utf8')).toContain('Clinical Lab Report PDF Content');
+
+        const meAliasRes = await request(app.getHttpServer())
+          .get(`/v1/phr/me/documents/${createdDocumentId}/download?disposition=attachment`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(200);
+        expect(meAliasRes.headers['content-disposition']).toContain('attachment;');
+
+        // Missing storage object -> 404
+        (phrService as any).s3Client = {
+          send: jest
+            .fn()
+            .mockRejectedValueOnce(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })),
+        };
+        await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(404);
+
+        // Cross-patient download must be denied/hidden
+        const crossRes = await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenB}`);
+        expect([403, 404]).toContain(crossRes.status);
+      } finally {
+        (phrService as any).s3Client = originalS3Client;
+      }
     });
 
     it('PATCH /v1/phr/documents/:id -> should update status to superseded', async () => {

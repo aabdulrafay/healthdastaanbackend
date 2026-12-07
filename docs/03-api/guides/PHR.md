@@ -42,7 +42,7 @@ Controller: `src/modules/phr/phr.controller.ts` · Class Guard: `JwtAuthGuard`, 
 | **Conditions** | `POST /v1/phr/conditions`, `GET /v1/phr/conditions`, `GET /v1/phr/conditions/:id`, `PATCH /v1/phr/conditions/:id` | ICD-10 / SNOMED diagnoses & problem list |
 | **Medication Statements** | `POST /v1/phr/medication-statements`, `GET /v1/phr/medication-statements`, `GET /v1/phr/medication-statements/:id`, `PATCH /v1/phr/medication-statements/:id` | Patient-reported medications & OTC adherence |
 | **Allergies** | `POST /v1/phr/allergies`, `GET /v1/phr/allergies`, `GET /v1/phr/allergies/:id`, `PATCH /v1/phr/allergies/:id` | Clinical allergies & adverse reactions |
-| **Documents** | `POST /v1/phr/documents` *(flag: `phr.document_upload`)*, `GET /v1/phr/documents`, `GET /v1/phr/documents/:id`, `PATCH /v1/phr/documents/:id` | `multipart/form-data` (max `5 MB`, PDF/JPEG/PNG, SVG blocked, magic-byte checked) uploaded to R2/MinIO |
+| **Documents** | `POST /v1/phr/documents` *(flag: `phr.document_upload`)*, `GET /v1/phr/documents`, `GET /v1/phr/documents/:id`, `GET /v1/phr/documents/:id/download` *(+ `/v1/phr/me/documents/:id/download`)*, `PATCH /v1/phr/documents/:id` | `multipart/form-data` (max `5 MB`, PDF/JPEG/PNG, SVG blocked, magic-byte checked) uploaded to R2/MinIO and streamed via backend proxy (`no-store`, `nosniff`, zero direct `fileKey` exposure) |
 
 ---
 
