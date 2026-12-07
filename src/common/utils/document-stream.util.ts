@@ -37,7 +37,7 @@ export function pipeSecureDocumentResponse(
       res.status(503).json({
         success: false,
         statusCode: 503,
-        errorCode: 'DOCUMENT_STREAM_ERROR',
+        errorCode: 'SERVICE_UNAVAILABLE',
         message: 'Document stream interrupted while reading from storage.',
       });
     } else {
