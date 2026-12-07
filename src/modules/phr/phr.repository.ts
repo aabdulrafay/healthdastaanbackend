@@ -4,6 +4,7 @@ import { DbContext } from 'src/database/db-context';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { queueFhirSyncInTx } from '../fhir/outbox.util';
 import { Prisma } from '@prisma/client';
+import { TimelineItemDto, TimelineRecordType } from './dto/timeline.dto';
 import {
   QueryEncountersDto,
   QueryObservationsDto,
@@ -21,6 +22,72 @@ export class PhrRepository {
   // ============================================================================
   // 1. PATIENT PROFILE & IDENTIFIERS
   // ============================================================================
+
+  async findTimeline(
+    patientId: string, types: TimelineRecordType[] | undefined, from: Date | null,
+    to: Date | null, page: number, limit: number, ctx: DbContext,
+  ) {
+    const filters = [
+      types ? Prisma.sql`record_type IN (${Prisma.join(types)})` : Prisma.sql`TRUE`,
+      from ? Prisma.sql`event_time >= ${from}` : Prisma.sql`TRUE`,
+      to ? Prisma.sql`event_time <= ${to}` : Prisma.sql`TRUE`,
+    ];
+
+    const [result] = await this.prisma.withContext(ctx, (tx) =>
+      tx.$queryRaw<Array<{ items: TimelineItemDto[]; total: number }>>`
+        WITH records AS (
+          SELECT id, organization_id, 'encounter' AS record_type, period_start AS event_time,
+                 reason AS title, encounter_class::text AS summary, status::text AS status,
+                 NULL::text AS verification_status
+          FROM encounters WHERE patient_id = ${patientId}::uuid AND status <> 'entered_in_error'
+          UNION ALL
+          SELECT id, organization_id, 'observation', effective_time, COALESCE(code_display, code),
+                 NULLIF(CONCAT_WS(' ', COALESCE(value_string, trim_scale(value_numeric)::text),
+                   CASE WHEN value_string IS NOT NULL OR value_numeric IS NOT NULL THEN unit END), ''),
+                 status::text, NULL
+          FROM observations WHERE patient_id = ${patientId}::uuid AND is_active AND status <> 'entered_in_error'
+          UNION ALL
+          SELECT id, organization_id, 'condition', COALESCE(onset_date::timestamp AT TIME ZONE 'UTC', created_at),
+                 COALESCE(code_display, code), NULL, clinical_status::text, verification_status::text
+          FROM conditions WHERE patient_id = ${patientId}::uuid AND verification_status <> 'entered_in_error'
+          UNION ALL
+          SELECT id, organization_id, 'medication_request', authored_on, code_display,
+                 dosage_text, status::text, NULL
+          FROM medication_requests WHERE patient_id = ${patientId}::uuid AND status <> 'entered_in_error'
+          UNION ALL
+          SELECT id, organization_id, 'medication_statement', COALESCE(effective_start, created_at),
+                 code_display, dosage_text, status::text, NULL
+          FROM medication_statements WHERE patient_id = ${patientId}::uuid AND status <> 'entered_in_error'
+          UNION ALL
+          SELECT id, organization_id, 'allergy', recorded_date, substance_display, reaction,
+                 clinical_status::text, verification_status::text
+          FROM allergy_intolerances WHERE patient_id = ${patientId}::uuid
+            AND verification_status IS DISTINCT FROM 'entered_in_error'
+          UNION ALL
+          SELECT id, organization_id, 'document', uploaded_at, file_name, description, status::text, NULL
+          FROM document_references WHERE patient_id = ${patientId}::uuid AND status = 'current'
+        ), filtered AS (
+          SELECT * FROM records WHERE ${Prisma.join(filters, ' AND ')}
+        ), page_items AS (
+          SELECT filtered.id AS "recordId", record_type AS "recordType", event_time AS "timestamp",
+                 title, NULLIF(summary, '') AS summary, filtered.organization_id AS "organizationId",
+                 CASE WHEN filtered.organization_id = ${SYSTEM_ORGANIZATION_ID}::uuid THEN NULL ELSE organizations.name END AS "sourceLabel",
+                 filtered.organization_id = ${SYSTEM_ORGANIZATION_ID}::uuid AS "isSelfReported",
+                 verification_status AS "verificationStatus", filtered.status
+          FROM filtered
+          LEFT JOIN organizations ON organizations.id = filtered.organization_id
+          ORDER BY event_time DESC, filtered.id ASC, record_type ASC
+          LIMIT ${limit} OFFSET ${(page - 1) * limit}
+        )
+        SELECT COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY "timestamp" DESC, "recordId", "recordType") FROM page_items p), '[]'::jsonb) AS items,
+               (SELECT count(*)::int FROM filtered) AS total
+      `,
+    );
+    return {
+      items: result.items.map((item) => ({ ...item, timestamp: new Date(item.timestamp).toISOString() })),
+      meta: { page, limit, total: result.total, totalPages: Math.ceil(result.total / limit) },
+    };
+  }
 
   async findPatientByUserId(userId: string) {
     return this.prisma.withContext({ userId }, (tx) =>
