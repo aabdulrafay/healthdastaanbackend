@@ -16,11 +16,15 @@ import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
 import { OtpPurpose, PractitionerCategoryDto } from './dto';
 import { MailService } from '../mail/mail.service';
+import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 describe('AuthService', () => {
   let service: AuthService;
   let repository: jest.Mocked<AuthRepository>;
   let mailService: jest.Mocked<MailService>;
+  let auditService: jest.Mocked<AuditService>;
+  let notificationsService: jest.Mocked<NotificationsService>;
 
   const mockUser: any = {
     id: '11111111-1111-4111-8111-111111111111',
@@ -168,6 +172,15 @@ describe('AuthService', () => {
       sendEmail: jest.fn().mockResolvedValue({ success: true }),
     };
 
+    const mockAudit = {
+      log: jest.fn().mockResolvedValue({}),
+      logInTransaction: jest.fn().mockResolvedValue({}),
+    };
+
+    const mockNotifications = {
+      sendSmsOtp: jest.fn().mockResolvedValue({ success: true, simulated: true }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
@@ -175,12 +188,16 @@ describe('AuthService', () => {
         { provide: JwtService, useValue: mockJwt },
         { provide: ConfigService, useValue: mockConfig },
         { provide: MailService, useValue: mockMail },
+        { provide: AuditService, useValue: mockAudit },
+        { provide: NotificationsService, useValue: mockNotifications },
       ],
     }).compile();
 
     service = module.get<AuthService>(AuthService);
     repository = module.get(AuthRepository);
     mailService = module.get(MailService);
+    auditService = module.get(AuditService);
+    notificationsService = module.get(NotificationsService);
   });
 
   it('should be defined', () => {
@@ -739,6 +756,159 @@ describe('AuthService', () => {
       expect(resp.errorCode).toBe('PRACTITIONER_NOT_APPROVED');
       expect(resp.applicationToken).toBeDefined();
       expect(repository.createApplicationSession).toHaveBeenCalled();
+    });
+  });
+
+  describe('OTP Leakage & Storage Safety Checks', () => {
+    it('never leaks OTP in registerPatient response, pending_registrations payload, or audit_log metadata', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.findUserByPhone.mockResolvedValueOnce(null);
+      repository.createPendingRegistration.mockResolvedValueOnce({
+        id: 'challenge-safety-patient',
+        email: 'safety_pat@example.com',
+        phone: '+923001234500',
+      } as any);
+
+      const res = await service.registerPatient({
+        email: 'safety_pat@example.com',
+        phone: '+923001234500',
+        gender: 'female',
+        dob: '1995-03-10',
+        password: 'Password123!',
+        nationality_code: 'PK',
+        fullName: 'Safety Patient',
+      });
+
+      const sentCode = (notificationsService.sendSmsOtp as jest.Mock).mock.calls[0][1] as string;
+      expect(sentCode).toMatch(/^\d{6}$/);
+      expect(JSON.stringify(res)).not.toContain(sentCode);
+
+      const stagedArg = repository.createPendingRegistration.mock.calls[0][0] as any;
+      expect(stagedArg.codeHash).toBe(
+        crypto.createHash('sha256').update(sentCode).digest('hex'),
+      );
+      expect(stagedArg.codeHash).not.toBe(sentCode);
+      expect(JSON.stringify(stagedArg.payloadJson)).not.toContain(sentCode);
+
+      const auditArg = (auditService.log as jest.Mock).mock.calls[0][0];
+      expect(JSON.stringify(auditArg)).not.toContain(sentCode);
+    });
+
+    it('never leaks OTP in registerPractitioner, resendOtp, or forgotPassword responses, DB writes, or audit metadata', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.createPendingRegistration.mockResolvedValueOnce({
+        id: 'challenge-safety-doc',
+        email: 'safety_doc@example.com',
+      } as any);
+
+      const docRes = await service.registerPractitioner({
+        email: 'safety_doc@example.com',
+        password: 'Password123!',
+        nationality_code: 'PK',
+        registrationCountry: 'PK',
+        fullName: 'Dr. Safety',
+        registrationNumber: 'PMDC-SAFE-1',
+        category: PractitionerCategoryDto.general_physician,
+      });
+
+      const docCode = (mailService.sendOtpEmail as jest.Mock).mock.calls[0][2] as string;
+      expect(docCode).toMatch(/^\d{6}$/);
+      expect(JSON.stringify(docRes)).not.toContain(docCode);
+      const docStaged = repository.createPendingRegistration.mock.calls[0][0] as any;
+      expect(docStaged.codeHash).toBe(crypto.createHash('sha256').update(docCode).digest('hex'));
+      expect(JSON.stringify(docStaged.payloadJson)).not.toContain(docCode);
+      expect(JSON.stringify((auditService.log as jest.Mock).mock.calls)).not.toContain(docCode);
+
+      repository.findLatestPendingRegistrationByIdentifier.mockResolvedValueOnce({
+        id: 'challenge-safety-patient',
+        channel: 'phone',
+        phone: '+923001234500',
+        payloadJson: { givenName: 'Safety' },
+      } as any);
+
+      const resendRes = await service.resendOtp({
+        identifier: '+923001234500',
+        purpose: OtpPurpose.VERIFY_ACCOUNT,
+      });
+      const resentCode = (notificationsService.sendSmsOtp as jest.Mock).mock.calls[0][1] as string;
+      expect(JSON.stringify(resendRes)).not.toContain(resentCode);
+      expect(repository.rotatePendingRegistrationOtp).toHaveBeenCalledWith(
+        'challenge-safety-patient',
+        crypto.createHash('sha256').update(resentCode).digest('hex'),
+        expect.any(Date),
+      );
+
+      repository.findUserByEmail.mockResolvedValueOnce({ ...mockUser, adminProfile: null });
+      const forgotRes = await service.forgotPassword({ identifier: mockUser.email });
+      const resetCode = (mailService.sendOtpEmail as jest.Mock).mock.calls[1][2] as string;
+      expect(JSON.stringify(forgotRes)).not.toContain(resetCode);
+      expect(repository.createVerificationCode).toHaveBeenCalledWith(
+        expect.objectContaining({
+          codeHash: crypto.createHash('sha256').update(resetCode).digest('hex'),
+        }),
+        expect.anything(),
+      );
+      expect(JSON.stringify((auditService.log as jest.Mock).mock.calls)).not.toContain(resetCode);
+    });
+
+    it('never leaks OTP in verifyOtp or resetPassword error responses', async () => {
+      const realCode = '246810';
+      const realHash = crypto.createHash('sha256').update(realCode).digest('hex');
+
+      repository.findPendingRegistrationById.mockResolvedValueOnce({
+        id: 'challenge-err-1',
+        registrationType: UserRole.patient,
+        email: 'err@example.com',
+        phone: '+923001112299',
+        channel: 'phone',
+        codeHash: realHash,
+        attempts: 0,
+        expiresAt: new Date(Date.now() + 60_000),
+        consumedAt: null,
+        payloadJson: {},
+      } as any);
+
+      let verifyErr: any;
+      try {
+        await service.verifyOtp({
+          userId: 'challenge-err-1',
+          code: '000000',
+          purpose: OtpPurpose.VERIFY_ACCOUNT,
+        });
+      } catch (err) {
+        verifyErr = err;
+      }
+
+      expect(verifyErr).toBeInstanceOf(BadRequestException);
+      expect(JSON.stringify(verifyErr.getResponse())).not.toContain(realCode);
+      expect(JSON.stringify(verifyErr.getResponse())).not.toContain('000000');
+      expect(JSON.stringify(verifyErr.getResponse())).not.toContain(realHash);
+
+      repository.findActiveVerificationCode.mockResolvedValueOnce({
+        id: 'vc-err-1',
+        userId: mockUser.id,
+        purpose: 'reset_password',
+        codeHash: realHash,
+        attempts: 0,
+        expiresAt: new Date(Date.now() + 60_000),
+      } as any);
+      repository.findUserById.mockResolvedValueOnce({ ...mockUser, adminProfile: null });
+
+      let resetErr: any;
+      try {
+        await service.resetPassword({
+          userId: mockUser.id,
+          code: '000000',
+          newPassword: 'NewStrongPassword123!',
+        });
+      } catch (err) {
+        resetErr = err;
+      }
+
+      expect(resetErr).toBeInstanceOf(BadRequestException);
+      expect(JSON.stringify(resetErr.getResponse())).not.toContain(realCode);
+      expect(JSON.stringify(resetErr.getResponse())).not.toContain('000000');
+      expect(JSON.stringify(resetErr.getResponse())).not.toContain(realHash);
     });
   });
 });

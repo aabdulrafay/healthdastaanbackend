@@ -13,7 +13,9 @@ import { OrganizationsService } from './organizations.service';
 import { OrganizationsRepository } from './organizations.repository';
 import { AuditService } from '../audit/audit.service';
 import { OrganizationStatus, OrgStaffRole, PendingRegistrationType } from '@prisma/client';
+import * as crypto from 'crypto';
 import { AuthRepository } from '../auth/auth.repository';
+import { MailService } from '../mail/mail.service';
 
 describe('OrganizationsService', () => {
   let service: OrganizationsService;
@@ -21,6 +23,7 @@ describe('OrganizationsService', () => {
   let authRepo: any;
   let auditService: jest.Mocked<AuditService>;
   let jwtService: jest.Mocked<JwtService>;
+  let mailService: { sendOtpEmail: jest.Mock };
 
   const mockOrg = {
     id: 'org-uuid-1',
@@ -86,6 +89,11 @@ describe('OrganizationsService', () => {
       createPendingRegistration: jest.fn().mockResolvedValue({ id: 'org-challenge-1' }),
     };
 
+    const mockMail = {
+      sendOtpEmail: jest.fn().mockResolvedValue({ success: true }),
+      sendOrganizationStatusEmail: jest.fn().mockResolvedValue({ success: true }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrganizationsService,
@@ -94,6 +102,7 @@ describe('OrganizationsService', () => {
         { provide: AuditService, useValue: mockAudit },
         { provide: JwtService, useValue: mockJwt },
         { provide: ConfigService, useValue: mockConfig },
+        { provide: MailService, useValue: mockMail },
       ],
     }).compile();
 
@@ -102,6 +111,7 @@ describe('OrganizationsService', () => {
     authRepo = module.get(AuthRepository);
     auditService = module.get(AuditService);
     jwtService = module.get(JwtService);
+    mailService = module.get(MailService);
   });
 
   describe('registerOrganization', () => {
@@ -144,6 +154,14 @@ describe('OrganizationsService', () => {
           resourceId: 'org-challenge-1',
         }),
       );
+
+      const sentOtp = mailService.sendOtpEmail.mock.calls[0][2] as string;
+      expect(sentOtp).toMatch(/^\d{6}$/);
+      expect(JSON.stringify(result)).not.toContain(sentOtp);
+      const pendingArg = authRepo.createPendingRegistration.mock.calls[0][0];
+      expect(pendingArg.codeHash).toBe(crypto.createHash('sha256').update(sentOtp).digest('hex'));
+      expect(JSON.stringify(pendingArg.payloadJson)).not.toContain(sentOtp);
+      expect(JSON.stringify(auditService.log.mock.calls)).not.toContain(sentOtp);
     });
 
     it('should throw ConflictException if organization official email already exists', async () => {
