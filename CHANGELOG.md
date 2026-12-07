@@ -8,6 +8,9 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+### Added
+- **Temporary Console OTP Testing Mode (`ADR-032`, `rafay/otp-console`)**: Added `OTP_CONSOLE_ENABLED` (default `"false"`) and `OTP_CONSOLE_UNTIL` (optional ISO cutoff date) via Zod env validation, `ConfigService`, `NotificationsService`, and `MailService` so simulated SMS/email OTP codes print only to the server console during Gate G3 testing without ever appearing in API responses, DB rows, or audit logs.
+
 ### Changed
 - Reconciled `docs/05-quality/reports/TEST_REPORT_2026-12-06.md`, `TEST_REPORT_2026-12-07.md`, `DEFECTS.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, and `docs/README.md` against the verified `development` commits (`bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`: `883` automated tests, loopback `UC-01..UC-12`, live `TEST_ADMIN_LIVE=1` MFA, and explicit environment/device Gate G3 blockers).
 
