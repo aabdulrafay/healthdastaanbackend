@@ -1,6 +1,6 @@
 # Environment Configuration Reference
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
 
 Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.validation.ts`). Missing required keys or key reuse (`CNIC_ENCRYPTION_KEY === CNIC_HMAC_SECRET`) prevents the application from booting.
 
@@ -72,6 +72,10 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | `EMAIL_API_KEY` | No | — | Resend API key. **Omit or leave empty** in dev/test to run `MailService` in simulation/log mode |
 | `EMAIL_FROM` | No | `HealthDastaan <noreply@healthdastaan.com>` | Sender address for transactional emails |
 | `FRONTEND_URL` | No | `https://healthdastaan.com` | Base portal URL linked inside transactional email templates |
+| `SMS_PROVIDER_URL` | No | — | Optional SMS webhook endpoint for OTP delivery; omit to simulate SMS locally |
+| `SMS_PROVIDER_API_KEY` | No | — | Optional Bearer token sent to `SMS_PROVIDER_URL` |
+| `OTP_CONSOLE_ENABLED` | No | `false` | Temporary console OTP mode for testing until Gate G3 (`"true"` or `"false"`). Must be OFF (`false`) before real users |
+| `OTP_CONSOLE_UNTIL` | No | — | Optional ISO cutoff date (e.g., `2026-12-31`). Set `OTP_CONSOLE_UNTIL` so console OTP mode is automatically treated as OFF after that date |
 | `AI_SERVICE_URL` | **Yes** (valid URL) | — | Internal FastAPI service URL (e.g., `http://localhost:8000` or `http://ai-service:8000`) |
 | `LLM_MODEL` | No | `llama3.2` | Configured LLM identifier for AI service |
 | `EMBEDDING_MODEL` | No | `nomic-embed-text` | Configured embedding model identifier |
@@ -86,4 +90,5 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | **Database** | Docker `pgvector:pg16` or Neon dev branch | Isolated Neon staging branch (`DATABASE_URL_APP`) | Dedicated Neon prod (`DATABASE_URL_APP` mandatory `NOBYPASSRLS`) |
 | **Object Storage** | Local MinIO (`:9000`) | Isolated R2 test bucket | Dedicated R2 prod bucket |
 | **Email (`EMAIL_API_KEY`)** | Empty (simulation mode) | Empty or sandbox domain | Verified Resend API key |
+| **Console OTP (`OTP_CONSOLE_ENABLED` / `OTP_CONSOLE_UNTIL`)** | Optional (`false` by default) | Temporary `true` until Gate G3 with `OTP_CONSOLE_UNTIL` set | **Must be `false` (OFF)** before real users |
 | **Swagger (`/v1/docs`)** | Enabled | Optional (`ENABLE_SWAGGER=false` recommended) | Disabled (`NODE_ENV=production`) |

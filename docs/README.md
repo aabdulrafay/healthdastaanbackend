@@ -121,15 +121,15 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (9 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-06 |
-| [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-05 |
+| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (9 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-07 |
+| [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-07 |
 | [06-operations/RUNBOOK.md](06-operations/RUNBOOK.md) | `create_app_role.sql` `NOBYPASSRLS` setup, Prisma migrate/seed, Super Admin MFA enrollment, production RLS startup gate | Current | 2026-12-06 |
 
 ### `07-decisions/` — Architecture Decision Records
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..031` & `ADR-BE-001..015`), newest-first, superseded decisions marked | Current | 2026-12-05 |
+| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..032` & `ADR-BE-001..015`), newest-first, superseded decisions marked | Current | 2026-12-07 |
 
 ### `08-fyp/` — FYP Deliverables *(Planned)*
 
