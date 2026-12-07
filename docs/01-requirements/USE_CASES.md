@@ -1,8 +1,10 @@
 <!-- PASTE AS: healthdastaanbackend/docs/contracts/USE_CASES.md (new file) -->
 
-# HealthDastaan – Priority Use Cases (stabilization, 3 Dec 2026)
+# HealthDastaan – Priority Use Cases (stabilization & M7, 2026-12-07)
 
-These 12 use cases are the priority workflows for stabilization and the demo. They do NOT replace the complete functional specifications. The full scope is in docs/contracts/UNIFIED_SRS_v6.md and docs/contracts/M1-M10_TEAM_REVIEW.md.
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization and M7 Appointments workflows (`UC-01`–`UC-18`)
+
+These 18 use cases are the priority workflows for stabilization, M7 Appointments, and the demo. They do NOT replace the complete functional specifications. The full scope is in `docs/01-requirements/UNIFIED_SRS_v6.md` and `docs/01-requirements/M1-M10_TEAM_REVIEW.md`.
 
 Rules for every use case:
 - Identity, role, patientId, practitionerId and organizationId always come from the token on the backend, checked against the current account state.
@@ -136,6 +138,61 @@ Main flow:
 Must reject: another patient's contacts; invalid phone format.
 Endpoints: GET/POST /v1/phr/me/contacts, PATCH/DELETE /v1/phr/me/contacts/:id.
 Fixed by: P3, P4, P6.
+
+## UC-13 Doctor manages availability slots
+Actor: Doctor (role `practitioner`, mobile and web `/doctor/schedule`). Related: UC-M7-03, UC-M7-04; FR-070; BR-M7-01, BR-M7-02, BR-M7-05.
+Main flow:
+1. An approved, active doctor sets optional day (`feeAmount`) and night (`feeNightAmount`) consultation fees on their profile.
+2. Doctor creates one or many future availability slots (`startTime`, `endTime`, `slotType`: `online` | `in_person`, optional `meetingLink` for online), stored in UTC. Adjacent slots (`endTime === next.startTime`) are allowed.
+3. Doctor lists their slots in a date range (`from`, `to`) and can delete any unbooked slot.
+4. Backend writes `SLOTS_CREATED` / `SLOT_DELETED` to `audit_log`.
+Must reject: pending/rejected/suspended practitioner or unverified organization (403); limited `applicationToken` (403); slot in the past or `endTime <= startTime` (400); overlapping slot with an existing slot or within the same batch (409 `SLOT_OVERLAP`); deleting a booked slot (409 `SLOT_ALREADY_BOOKED`) or another doctor's slot (403).
+Endpoints: PATCH /v1/practitioners/me, POST /v1/practitioners/me/slots, GET /v1/practitioners/me/slots, DELETE /v1/practitioners/me/slots/:id.
+
+## UC-14 Patient views a doctor's free slots with fee
+Actor: Patient (mobile). Related: UC-M7-01, UC-M7-02, UC-M7-05; FR-054, FR-055, FR-056, FR-070; BR-M7-01.
+Main flow:
+1. Patient opens an approved, active doctor's profile and requests free future availability slots within optional `from`/`to` bounds.
+2. Backend filters strictly to unbooked (`isBooked = false`) future slots for active roles in verified organizations.
+3. For each slot, the backend computes `feeBand` (`night` if `startTime` in `Asia/Karachi` is `22:00`–`05:59`, `day` for `06:00`–`21:59`) and `feeAmount` / `feeCurrency` from `practitioner_roles`.
+Must reject: unapproved, rejected, or suspended practitioner (404); past or already-booked slots never appear.
+Endpoints: GET /v1/directory/practitioners/:id/slots.
+
+## UC-15 Patient books an appointment slot
+Actor: Patient (mobile). Related: UC-M7-06, UC-M7-14, UC-M7-15; FR-056; BR-M7-01, BR-M7-03, BR-M7-04, BR-M7-05, BR-M7-07.
+Main flow:
+1. Patient selects a free future slot and submits `{ slotId, reason }`.
+2. Backend resolves `patientId` strictly from the token, rechecks practitioner/role/organization eligibility, and atomically claims `availability_slots` (`isBooked = false -> true`) inside a transaction guarded by the partial unique index `appointments_slot_id_active_uidx`.
+3. Backend computes and snapshots `feeAmount`, `feeCurrency`, and `feeBand` onto `appointments`, copies `meetingLink` (`jitsiLink`) if `online`, sets status `booked`, and writes `APPOINTMENT_BOOKED` to `audit_log`.
+4. Booking does not grant clinical consent automatically (`BR-M7-07`).
+Must reject: concurrent or duplicate booking of the same slot (409 `SLOT_ALREADY_BOOKED`); non-patient role or limited `applicationToken` (403); past slot or missing reason (400); unapproved/inactive doctor or organization (403/400).
+Endpoints: POST /v1/appointments.
+
+## UC-16 Patient and doctor view appointments
+Actors: Patient (mobile), Doctor (mobile and web `/doctor/schedule`). Related: UC-M7-07, UC-M7-08; FR-056, FR-072, FR-116.
+Main flow:
+1. Patient lists their own appointments (optional `status`, `from`, `to`), seeing doctor details, clinic/type, time, computed fee/band, and status (`booked`, `fulfilled`, `cancelled`, etc.).
+2. Approved doctor lists their own assigned appointments (optional `from`, `to`, `status`), seeing minimal patient identity (name, gender) and booking details.
+Must reject: patient seeing another patient's appointments (RLS + token `patientId`); doctor seeing another doctor's appointments; non-patient on `/me` or pending/non-practitioner on `/practitioners/me/appointments` (403); limited `applicationToken` (403).
+Endpoints: GET /v1/appointments/me, GET /v1/practitioners/me/appointments.
+
+## UC-17 Cancel an appointment
+Actors: Patient (mobile), Assigned Doctor (mobile and web `/doctor/schedule`). Related: UC-M7-09, UC-M7-10; FR-116, FR-171; BR-M7-04, BR-M7-06.
+Main flow:
+1. Patient or assigned doctor submits `{ reason }` before `appointment.startTime`.
+2. Backend verifies caller ownership/assignment from the token, confirms status is cancellable (`booked` / `pending` / `arrived`) and `now < startTime`.
+3. Inside one transaction, backend sets `status = cancelled`, `cancelledByUserId`, `cancelReason`, `cancelledAt`, frees the linked slot (`isBooked = false`), and writes `APPOINTMENT_CANCELLED` to `audit_log`.
+Must reject: cancelling after `startTime` or cancelling an already `cancelled` / `fulfilled` appointment (400 `APPOINTMENT_NOT_CANCELLABLE`); cancelling another patient's or another doctor's appointment (403); missing/blank reason (400); limited `applicationToken` (403).
+Endpoints: POST /v1/appointments/:id/cancel.
+
+## UC-18 Doctor completes an appointment
+Actor: Assigned Doctor (mobile and web `/doctor/schedule`). Related: UC-M7-12, UC-M7-13, UC-M7-16; FR-117; BR-M7-07.
+Main flow:
+1. After `appointment.startTime`, the assigned approved doctor submits optional `{ notes }`.
+2. Backend verifies doctor assignment, active status (`booked` / `arrived`), and `now >= startTime`.
+3. Inside one transaction, backend transitions `appointments.status` to `fulfilled` (`completedAt = now`), creates a linked `Encounter` (`appointmentId`, `status: finished`, `encounterClass: virtual` for `online` or `ambulatory` for `in_person`, `periodStart: startTime`, `periodEnd: now`), queues `Encounter` in `fhir_sync_outbox`, and writes `APPOINTMENT_COMPLETED` to `audit_log`.
+Must reject: completing before `startTime` or completing a `cancelled` / already `fulfilled` appointment (400 `APPOINTMENT_NOT_COMPLETABLE`); completing by another doctor or non-practitioner (403); pending practitioner or limited `applicationToken` (403).
+Endpoints: POST /v1/appointments/:id/complete.
 
 ## Demo flow (all 12 use cases joined)
 1. Patient registers and verifies OTP (UC-01).
