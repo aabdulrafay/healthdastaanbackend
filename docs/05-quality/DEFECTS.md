@@ -1,6 +1,6 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
@@ -25,18 +25,12 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 
 | ID | Severity | Repo | File | Use Case | Status | Summary |
 |---|---|---|---|---|---|---|
-| **`S2-05`** | **High** | `healthdastaanweb`, `healthdastaanmobileapp` *(Backend **Closed** `526c87b`)* | Client signup / awaiting-approval views | `UC-03`, `UC-04` | **Closed (Code/Automated; Live device/real-MinIO pending)** | Backend `applicationToken` and credential upload/delete/resubmit endpoints closed in `526c87b`; Web (`s2-4-onboarding.spec.ts`), Mobile (`s2_application_test.dart`), and live loopback S3 stream passed. Real MinIO and Android device UI checks pending. |
-| **`S2-06`** | **High** | `healthdastaanweb` *(Backend **Closed** `526c87b`)* | `src/features/org/OrganizationRegistrationForm.tsx` | `UC-M8-01`, `BR-M1-01` | **Closed (Code/Loopback; Live email pending)** | Backend OTP-first organization staging in `pending_registrations` closed in `526c87b`; Web Playwright (`s2-4-onboarding.spec.ts`) and live loopback org OTP→admin approve→login passed. Live email delivery remains simulated. |
-| **`S2-07`** | **Medium** | `healthdastaanmobileapp` *(Backend **Closed** `526c87b`)* | `allergies_list_screen.dart`, vital presets | `UC-05`, `M4-G01` | **Closed (Code/Unit; Live device pending)** | Mobile `S2-3` implemented allergy `category`/`type`/`criticality` & LOINC/UCUM vital presets (`s2_contract_models_test.dart` PASS); live Android device check pending. |
-| **`S2-09`** | **High** | `healthdastaanmobileapp` | `lib/features/phr/presentation/documents/upload_document_screen.dart` | `UC-05`, `M6` | **Closed (Code/Unit; Live device pending)** | Mobile `S2-3` replaced dummy `%PDF-1.5` payload with `ClinicalFile.pick()` file picker (`upload_document_screen.dart:89`); live Android device file-pick check pending. |
-| **`S2-10`** | **High** | `healthdastaanmobileapp` | `app_config.dart`, `secure_storage_service.dart`, `book_of_life_tab_screen.dart` | `UC-02`, `UC-11`, `NFR-19` | **Closed (Code/Unit)** | Mobile `S2-3` throws `StateError` on missing dev/staging `API_BASE_URL`, pins `RSA_ECB_OAEPwithSHA_256andMGF1Padding` + `AES_GCM_NoPadding` in `FlutterSecureStorage`, and keeps FHIR export dialog read-only. |
-| **`S2-11`** | **Medium** | `healthdastaanweb` | `src/app/org/reports/page.tsx`, `src/app/org/settings/page.tsx:61`, `src/components/forms/ContactInquiryForm.tsx:23`, `src/app/doctor/page.tsx:71` | `UC-08`, `UC-09` | **Closed (Web)** | Web dashboards use backend counts with honest empty and error states. Contact and unavailable screens show planned states. |
-| **`DEF-HIGH-05`** *(residual)* | **High** | Mobile | `auth_repository_impl.dart` | `UC-02` | **Resolved** | Integrated in Mobile at `455fa83`. Authorization rejections clear cached authentication. Offline fallback requires an intact access token. Unit and widget CI passed. |
-| **`DEF-HIGH-31`** | **High** | `healthdastaanbackend`, `healthdastaanmobileapp`, `healthdastaanweb` | `src/modules/phr/`, `src/modules/shared/`, `document_viewer_screen.dart`, `doctor/records/page.tsx` | `UC-M6-07` | **Resolved** *(Automated / Stubbed Storage)* | Implemented `GET /v1/phr/documents/:id/download` (+ `/me/documents/:id/download`), `GET /v1/shared/patients/:patientId/documents/:id/download`, stripped `fileKey` from metadata responses, wired mobile in-memory `DocumentViewerScreen` (`pdfrx` PDF + `InteractiveViewer` image), and added web BFF binary streaming + doctor document preview/download. *(Physical Android device + real MinIO/R2 live test pending external services.)* |
-| **`DEF-MED-15`** | **Medium** | Backend, Admin | `feature-flags.service.ts`, `app/feature-flags/page.tsx` | `UC-M9-13`, `UC-M9-14`, `BR-M9-09` | **Resolved (automated)** | Protected login and consent withdrawal remain enabled. The Backend denies unapproved keys and audits mutations and protected denials. Admin renders effective state and recorded metadata. Isolated Backend admin E2E passed 19/19, and the Backend and Admin GitHub checks passed on the feature branches. |
-| **`DEF-HIGH-14`** | **High** | Backend, Mobile | `phr.repository.ts`, `book_timeline.dart` | `UC-05`, `UC-M4-17` | **Resolved (automated)** | Patient-scoped timeline and truthful blood type display implemented. Documents use the recorded upload time because the document model does not store a report date. The timeline and isolation scenarios passed in the 36-test PHR E2E suite. |
 | **`DEF-M5-ING`** | **Medium** | `healthdastaanbackend` | `src/modules/fhir/` | `UC-M5-01`..`09` | **Deferred (FYP-II)** | Inbound external FHIR Bundle ingestion (`POST /v1/fhir`) and `IdempotencyKey` middleware are not yet implemented. |
 | **`DEF-M7-00`** | **Medium** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `src/modules/appointments/appointments.controller.ts` | `UC-M7-01`..`16` | **Planned (`M7-1`)** | Appointments module is an unbuilt stub (`0` routes); scheduled for `M7-1`..`M7-4`. |
+| **`U-01..U-25`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 below | Cross-cutting | **Open (Cross-client / U4 pending)** | Single-repo UI passes (`S2-5`, `U2`, `U3`) resolved individual items; cross-client consistency, Admin English-only `app/layout.tsx` (`U-21`), and physical-device U4 verification remain Open. |
+| **`CI-01`, `CI-04`, `CI-05`** | **Medium** | All / `web`, `admin`, `mobile` | See §2.3 below | CI/CD hygiene | **Open** | Stale `origin/stagging` branch vs `staging` (`CI-01`), Web/Admin `.dockerignore` omitting `env`/`.env` (`CI-04`), and env-gated synthetic E2E branches (`CI-05`). |
+
+*(Previously tracked coding defects `S2-05`–`S2-11`, `DEF-HIGH-05`, `DEF-HIGH-14`, `DEF-HIGH-31`, `DEF-MED-15`, `CI-02`, and `CI-03` are now resolved in code/automated suites and recorded in Section 3 / §2.3 below; physical Android device, real MinIO, real HAPI R4, and live comms remain pending external/device infrastructure.)*
 
 ---
 
@@ -122,7 +116,7 @@ All findings are **Open**, based on static inspection. Paths are relative to the
 
 ### Admin client design implementation (S2-5)
 
-Admin portions addressed on `fix/s2-5-admin` cover colour roles and dark palette (U-01/U-02), type scale (U-04), button spacing and hit areas (U-05/U-09), shared card elevation (U-06), reduced motion (U-07), labelled fields (U-10), MFA forms (U-11), catalogue status chips (U-13), shared table layout and page headers (U-14/U-15), required reasons in destructive confirmations (U-16), error messages and list-state recovery (U-17?U-19), display formats and masking (U-22), authoritative dashboard totals (U-23), and shared focus treatment (U-24). These implementation notes apply to admin only. Live visual and keyboard verification remains pending. Cross-client findings remain tracked above.
+Admin portions addressed on `fix/s2-5-admin` cover colour roles and dark palette (U-01/U-02), type scale (U-04), button spacing and hit areas (U-05/U-09), shared card elevation (U-06), reduced motion (U-07), labelled fields (U-10), MFA forms (U-11), catalogue status chips (U-13), shared table layout and page headers (U-14/U-15), required reasons in destructive confirmations (U-16), error messages and list-state recovery (U-17–U-19), display formats and masking (U-22), authoritative dashboard totals (U-23), and shared focus treatment (U-24). These implementation notes apply to admin only. Live visual and keyboard verification remains pending. Cross-client findings remain tracked above.
 
 ### Mobile U2 design implementation progress
 
@@ -147,7 +141,7 @@ The U3 follow-up web gate passed lint, typecheck, 81 unit tests, 32 Playwright s
 - **S2-6 (pending live verification).** Check deployed sign-in, OTP delivery and recovery with authorized test accounts. Exercise profile reads, clinical writeback and API-client actions in an approved isolated environment.
 - **U4 (pending manual verification).** Check assistive technology, keyboard traversal, touch targets, English and Urdu, both themes, and text resizing and reflow on real devices.
 
-- **S2-6 Verification Update (`2026-12-06`):** Executed all offline/isolated suites across all 4 repositories (`838` automated tests + Android debug APK + live loopback API & `TEST_ADMIN_LIVE=1` Playwright MFA). See [TEST_REPORT_2026-12-06.md](reports/TEST_REPORT_2026-12-06.md) for the separation of confirmed coding defects (`DEF-HIGH-25`, `DEF-HIGH-05` residual, `DEF-HIGH-31`, `DEF-MED-15`, `CI-01..CI-05`, Admin Urdu/RTL) from environment-dependent verification blockers (no Docker/MinIO/HAPI FHIR binary, no physical Android device or AVD).
+- **S2-6 Verification Update (`2026-12-07`):** Executed all isolated local suites and verified remote GitHub Actions across all 4 `development` branches (`bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`: **883** local automated tests PASS + live isolated loopback `UC-01..UC-12` + `TEST_ADMIN_LIVE=1` Playwright MFA + `29/29` error parity + live Web Chromium DOM checks). See [TEST_REPORT_2026-12-06.md](reports/TEST_REPORT_2026-12-06.md) and [TEST_REPORT_2026-12-07.md](reports/TEST_REPORT_2026-12-07.md) for verified closed coding defects vs remaining environment-dependent blockers (no Docker/MinIO/real HAPI binary, no Android SDK/emulator/physical device).
 
 ---
 
@@ -166,10 +160,15 @@ Recorded during the Phase 2 cross-repo CI/CD readiness audit (`fix/s2-2-ci`); **
 
 ---
 
-## 3. Closed Defects (Resolved in P2–S2-2 Stabilization, 2026-12-04 to 2026-12-06)
+## 3. Closed Defects (Resolved in P2–S2-6 Stabilization, 2026-12-04 to 2026-12-07)
 
 | ID | Severity | Repo(s) | Use Case | Resolution Summary |
 |---|---|---|---|---|
+| **`DEF-HIGH-05`** *(residual)* | **High** | `healthdastaanmobileapp` | `UC-02` | `AuthRepositoryImpl.getCurrentUser()` clears tokens/cached user JSON on `401`/`403`/`404` or corrupted session and limits offline fallback to `NetworkException` with intact token (`455fa83`; `119/119` mobile tests PASS). |
+| **`DEF-HIGH-14`** | **High** | `healthdastaanbackend`, `healthdastaanmobileapp` | `UC-05`, `UC-M4-17` | Added unified patient-scoped `/v1/phr/me/timeline` (`phr.e2e-spec.ts` `36/36` PASS) and Mobile chronological `book_timeline.dart` with localized unrecorded blood type (`0cc71b9`). |
+| **`DEF-HIGH-31`** | **High** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `UC-M6-07`, `BR-M6-02..03` | Implemented backend binary streaming (`/v1/phr/documents/:id/download`, `/me/documents/:id/download`, `/v1/shared/patients/:patientId/documents/:id/download`), removed raw `fileKey`, added Web BFF streaming & preview, and Mobile in-memory `DocumentViewerScreen` (`pdfrx` + `InteractiveViewer`). Real storage/device walkthrough pending external infra. |
+| **`DEF-MED-15`** | **Medium** | `healthdastaanbackend`, `healthdastaanadmin` | `UC-M9-13..14`, `BR-M9-09` | Protected critical flags (`auth.login`, `consents.withdraw`), enforced approved-key whitelist & audit logging (`admin.e2e-spec.ts` `19/19` PASS), and displayed read-only safeguard metadata in Admin (`d2c8d54`). |
+| **`S2-05`..`S2-11`, `S2-13`..`S2-22`** | **High / Medium** | Cross-stack | `UC-01`..`UC-12`, `UC-M8-01` | Closed in code/automated suites across `526c87b`, `bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`; on-device Android & live email/MinIO checks pending external/device infra. |
 | **`S2-01`** | **Critical** | `healthdastaanbackend` | `UC-02`, `UC-M1-19`, `FR-097` | Enforced mandatory Admin TOTP MFA (`/v1/auth/mfa/*`), AES-256-GCM secret encryption, 10 hashed single-use recovery codes, step-replay guard, rate-limiting, audit logs, admin MFA reset, and `MfaVerifiedGuard` across `/v1/admin/*` and `/v1/identity/*` (`526c87b`). |
 | **`S2-01`** | **Critical** | `healthdastaanadmin` | `UC-02`, `UC-M1-19`, `FR-097` | Admin implementation closed. Live sign-in, throttling and recovery-code verification against the isolated dev database remain pending. |
 | **`S2-12`** | **Medium** | `healthdastaanadmin` | `UC-04`, `UC-M9` | Admin implementation closed. Dashboard totals use `meta.total`. Directory failures surface a retry, and compliance staff navigation matches backend review-queue permissions. Live environment verification remains pending. |
