@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -9,6 +9,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Changed
+- Recorded the partial U4 browser review and remaining cross-client verification gaps.
 - Reconciled `docs/05-quality/reports/TEST_REPORT_2026-12-06.md`, `TEST_REPORT_2026-12-07.md`, `DEFECTS.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, and `docs/README.md` against the verified `development` commits (`bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`: `883` automated tests, loopback `UC-01..UC-12`, live `TEST_ADMIN_LIVE=1` MFA, and explicit environment/device Gate G3 blockers).
 
 ### Fixed

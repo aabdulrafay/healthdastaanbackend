@@ -1,6 +1,6 @@
 # HealthDastaan Requirements Traceability Matrix (RTM — S2-6 Verification Update)
 
-- **Last updated:** 2026-12-07
+- **Last updated:** 2026-12-08
 
 - **Audit Date:** 2026-12-03 | **P2–P8 Updates:** 2026-12-04..2026-12-05 | **S2-6 Verification Update:** 2026-12-06..2026-12-07 ([TEST_REPORT_2026-12-06.md](reports/TEST_REPORT_2026-12-06.md), [TEST_REPORT_2026-12-07.md](reports/TEST_REPORT_2026-12-07.md))
 - **Commits:** `healthdastaanbackend@bc2557a` | `healthdastaanweb@3c74ae1` | `healthdastaanadmin@d2c8d54` | `healthdastaanmobileapp@0cc71b9`
@@ -9,6 +9,10 @@
 - **ADMIN MFA RESOLVED (`UC-M1-19` / `FR-097`):** Mandatory Admin TOTP MFA is implemented and verified end-to-end across `healthdastaanbackend` and `healthdastaanadmin` (`live-admin.spec.ts`, `mfa.spec.ts`, `s2-2-security.e2e-spec.ts`). All targeted FYP-I coding defects (`DEF-HIGH-25`, `DEF-HIGH-05`, `DEF-HIGH-31`, `DEF-MED-15`, `DEF-HIGH-14`, `CI-02`, `CI-03`) are resolved in code and automated suites, while Gate **G3** remains **NO** pending Android device/emulator execution, real storage/real HAPI FHIR verification, and open cross-client UI items (`U-01..U-25` in `DEFECTS.md`).
 
 ---
+
+## U4 UI verification
+
+The [U4 review](reports/UI_CONSISTENCY_REVIEW_2026-12-07.md) records Chromium observations from local synthetic sessions and the current branch checks. The browser review verified rendered states and selected interactions. Live integrations and real-device accessibility remain outside this evidence.
 
 ## S2-2 organization OTP and portal contract verification
 
