@@ -1,3 +1,4 @@
+import { FeatureFlagsGuard, RequireFeatureFlag } from '../feature-flags';
 import {
   Controller,
   Get,
@@ -638,6 +639,8 @@ export class PhrController {
   // ============================================================================
 
   @Post('documents')
+  @UseGuards(FeatureFlagsGuard)
+  @RequireFeatureFlag('phr.document_upload')
   @Roles('patient')
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(FileInterceptor('file'), ClinicalFileUploadInterceptor)
