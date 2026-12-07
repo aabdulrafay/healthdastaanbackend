@@ -64,6 +64,14 @@ export default registerAs('app', () => ({
     from: process.env.EMAIL_FROM || 'HealthDastaan <noreply@healthdastaan.com>',
     frontendUrl: process.env.FRONTEND_URL || 'https://healthdastaan.com',
   },
+  sms: {
+    providerUrl: process.env.SMS_PROVIDER_URL || '',
+    providerApiKey: process.env.SMS_PROVIDER_API_KEY || '',
+  },
+  otpConsole: {
+    enabled: process.env.OTP_CONSOLE_ENABLED === 'true',
+    until: process.env.OTP_CONSOLE_UNTIL?.trim() || undefined,
+  },
   defaults: {
     locale: process.env.DEFAULT_LOCALE || 'en-PK',
     timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Karachi',

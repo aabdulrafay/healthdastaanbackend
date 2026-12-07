@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidIsoDateInput } from '../common/utils/otp-console.util';
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -77,6 +78,28 @@ export const envSchema = z.object({
   EMAIL_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default('HealthDastaan <noreply@healthdastaan.com>'),
   FRONTEND_URL: z.string().default('https://healthdastaan.com'),
+
+  // SMS Provider & Temporary Console OTP Testing Switch
+  SMS_PROVIDER_URL: z.string().optional(),
+  SMS_PROVIDER_API_KEY: z.string().optional(),
+  OTP_CONSOLE_ENABLED: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.enum(['true', 'false']).optional().default('false'),
+  ),
+  OTP_CONSOLE_UNTIL: z.preprocess(
+    (val) =>
+      typeof val === 'string' && val.trim() === ''
+        ? undefined
+        : typeof val === 'string'
+          ? val.trim()
+          : val,
+    z
+      .string()
+      .refine(isValidIsoDateInput, {
+        message: 'OTP_CONSOLE_UNTIL must be a valid ISO date (e.g. 2026-12-31)',
+      })
+      .optional(),
+  ),
 
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
