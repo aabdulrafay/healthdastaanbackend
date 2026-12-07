@@ -1,6 +1,6 @@
 # Database Architecture & Row-Level Security (RLS)
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Prisma schema overview (`48` models, `54` enums, `17` SQL migrations), ERDs, fail-closed PostgreSQL RLS policies, and migration conventions
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Prisma schema overview (`50` models, `54` enums, `20` SQL migrations), ERDs, fail-closed PostgreSQL RLS policies, and migration conventions
 
 For column-by-column definitions, foreign keys, and indexes, see [Data Dictionary](../04-data/DATA_DICTIONARY.md).
 
@@ -12,7 +12,7 @@ HealthDastaan runs on **PostgreSQL 16** (Neon managed PostgreSQL in deployed env
 - **`pgcrypto`**: UUID generation (`gen_random_uuid()`) and cryptographic helpers.
 - **`pgvector`**: 384-dimensional vector columns for planned semantic search and RAG (`knowledge_chunks`, `patient_embeddings`).
 - **Fail-Closed Row-Level Security (RLS)**: Enforced via transaction-local PostgreSQL session variables (`set_config(..., true)`) inside `PrismaService.withContext()`.
-- **Schema Count (verified from `prisma/schema.prisma`)**: **48 models** and **54 enums**, managed across **17 SQL migrations** (`prisma/migrations/`).
+- **Schema Count (verified from `prisma/schema.prisma`)**: **50 models** and **54 enums**, managed across **20 SQL migrations** (`prisma/migrations/`).
 
 ---
 
@@ -113,8 +113,8 @@ Standard PostgreSQL superusers and Neon's default owner role (`neondb_owner`) ca
 ### 4.3 RLS Policy Groups
 
 1. **Clinical & Patient-Scoped Tables (`FORCE ROW LEVEL SECURITY`)**:
-   - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `medication_dose_logs`, `allergy_intolerances`, `document_references`, `patient_contacts`, `fhir_resources`, `fhir_sync_outbox`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `goals` (via parent `care_plans`), `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`.
-   - Standard `SELECT` allows matching `organization_id = app_org_id()`, `patient_id = app_patient_id()`, `patient_id = ANY(app_authorized_patient_ids())`, or `app_identity_correction()`.
+   - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `medication_dose_logs`, `allergy_intolerances`, `document_references`, `patient_contacts`, `fhir_resources`, `fhir_sync_outbox`, `availability_slots`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `goals` (via parent `care_plans`), `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`.
+   - Standard `SELECT` allows matching `organization_id = app_org_id()`, `patient_id = app_patient_id()`, `patient_id = ANY(app_authorized_patient_ids())`, or `app_identity_correction()`. `appointments` and `availability_slots` (`20261207191500_m7_1_appointments`) additionally scope to `app_practitioner_id()`.
    - `fhir_sync_outbox` update policy (`20261204130000`) additionally permits `app_is_system()`, `app_is_admin()`, and patient/org owner upsert deduplication (`ON CONFLICT DO UPDATE`).
 2. **Patients & Identifiers (`20261204100000`, `FORCE ROW LEVEL SECURITY`)**:
    - `patients` and `patient_identifiers` were hardened with fail-closed RLS policies allowing access by `app_patient_id()`, `app_user_id()`, `created_by_organization_id = app_org_id()`, `app_authorized_patient_ids()`, `app_identity_correction()`, `app_is_admin()`, or `app_is_system()`.
@@ -123,7 +123,7 @@ Standard PostgreSQL superusers and Neon's default owner role (`neondb_owner`) ca
    - `consents`: Legacy `ELSE true` fallback was removed; access is gated strictly to `patient_id`, `grantee_id` (`app_practitioner_id()` / `app_org_id()`), `app_authorized_patient_ids()`, admin, system, or identity correction.
    - `audit_log`: Legacy `WITH CHECK (true)` was replaced with explicit `actor_user_id`, `patient_id`, `organization_id`, admin, system, or identity correction checks; PostgreSQL triggers block `UPDATE` and `DELETE`.
 4. **Global / Pre-Auth / Directory Tables (No RLS)**:
-   - `users`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patient_merge_history` (append-only trigger), `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `availability_slots`, `idempotency_keys`, `knowledge_chunks`, `device_tokens`, `admin_profiles`, `system_feature_flags`.
+   - `users`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patient_merge_history` (append-only trigger), `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `knowledge_chunks`, `device_tokens`, `admin_profiles`, `system_feature_flags`.
 
 ---
 

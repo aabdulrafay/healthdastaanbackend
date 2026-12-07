@@ -346,6 +346,46 @@
       "messageEn": "Use the portal for your account to sign in.",
       "messageUr": "سائن اِن کے لیے اپنے اکاؤنٹ کا پورٹل استعمال کریں۔",
       "clientAction": "Use optional top-level destination (mobile or admin) to show the matching route. If absent, show the localized wrong-portal state."
+    },
+    {
+      "code": "SLOT_OVERLAP",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Availability slot overlaps an existing slot",
+      "when": "Doctor submits one or more availability slots whose time window overlaps an existing slot or another slot in the same request",
+      "messageEn": "This time slot overlaps with an existing availability slot.",
+      "messageUr": "یہ وقت آپ کے موجودہ دستیاب وقت سے ٹکرا رہا ہے۔",
+      "clientAction": "Show inline on the slot time fields so the doctor can choose non-overlapping times."
+    },
+    {
+      "code": "SLOT_ALREADY_BOOKED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Availability slot is already booked",
+      "when": "Patient attempts to reserve a slot already claimed by an active appointment, or doctor attempts to delete a booked slot",
+      "messageEn": "This time slot is no longer available. Choose another slot.",
+      "messageUr": "یہ وقت اب دستیاب نہیں ہے۔ براہِ کرم کوئی دوسرا وقت منتخب کریں۔",
+      "clientAction": "Refresh available slots and prompt the user to select another time."
+    },
+    {
+      "code": "APPOINTMENT_NOT_CANCELLABLE",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Appointment cannot be cancelled",
+      "when": "Patient or doctor attempts to cancel an appointment that is not active or whose start time has already passed",
+      "messageEn": "This appointment can no longer be cancelled.",
+      "messageUr": "یہ اپائنٹمنٹ اب منسوخ نہیں کی جا سکتی۔",
+      "clientAction": "Refresh appointments and disable cancellation for past or closed appointments."
+    },
+    {
+      "code": "APPOINTMENT_NOT_COMPLETABLE",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Appointment cannot be completed",
+      "when": "Assigned doctor attempts to complete an appointment before its scheduled start time or when its status is not booked/arrived",
+      "messageEn": "This appointment cannot be completed yet or is no longer active.",
+      "messageUr": "یہ اپائنٹمنٹ ابھی مکمل نہیں کی جا سکتی یا اب فعال نہیں ہے۔",
+      "clientAction": "Refresh appointment details and allow completion only after the scheduled start time."
     }
   ]
 }

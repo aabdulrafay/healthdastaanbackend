@@ -1,8 +1,8 @@
-# HealthDastaan Database Data Dictionary (`50` Tables — S2-2 Hardened)
+# HealthDastaan Database Data Dictionary (`50` Tables — M7-1 Appointments Updated)
 
-- **Last Updated:** 2026-12-06 (`fix/s2-2-backend`)
-- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`50` tables, `53` enums), `prisma/migrations/*` (`19` migrations), `prisma/sql/create_app_role.sql`
-- **Backend Branch:** `fix/s2-2-backend`
+- **Last Updated:** 2026-12-07 (`feat/m7-1-appointments`)
+- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`50` tables, `54` enums), `prisma/migrations/*` (`20` migrations), `prisma/sql/create_app_role.sql`
+- **Backend Branch:** `feat/m7-1-appointments`
 
 > **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
 > - **Fail-Closed RLS (`consents`, `audit_log`) & Forced Patient RLS (`patients`, `patient_identifiers`):** Replaced `ELSE true` / `WITH CHECK (true)` fallbacks with `app_is_admin()` (`app.is_admin`) and `app_is_system()` (`app.system_context`); enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.
@@ -26,9 +26,10 @@
 
 All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdastaan_app`). Policies use session variables set via `set_config(..., true)` per transaction (`DbContext` / `PrismaService.withContext`).
 
-### A. Tables WITH RLS Enabled & Forced (`29` Tables)
-- **Strict Tenant/Patient Isolation (No `ELSE true` fallback) — `25` Tables** (`20261027113037` + `20261204104000`):
-  - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `allergy_intolerances`, `document_references`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`, `medication_dose_logs`: Policies check `organization_id = app_org_id() OR patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_identity_correction()`.
+### A. Tables WITH RLS Enabled & Forced (`30` Tables)
+- **Strict Tenant/Patient Isolation (No `ELSE true` fallback) — `26` Tables** (`20261027113037` + `20261204104000` + `20261207191500`):
+  - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `allergy_intolerances`, `document_references`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`, `medication_dose_logs`: Policies check `organization_id = app_org_id() OR patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_identity_correction()`. `appointments` (`20261207191500`) additionally permits assigned `app_practitioner_id()`, `app_is_admin()`, and `app_is_system()`.
+  - `availability_slots` (`20261207191500`): RLS enabled & `FORCE`d; permits owning `app_practitioner_id()`, `organization_id = app_org_id()`, booked/unbooked patient operations, `app_is_admin()`, and `app_is_system()`.
   - `patient_contacts`: Scoped to `patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_is_identity_correction() OR app_is_admin() OR app_is_system()`.
   - `fhir_resources`: Same logic guarding nullable `patient_id` (`organization_id = app_org_id() OR (patient_id IS NOT NULL AND ...) OR app_identity_correction()`).
   - `goals`: Scoped via `EXISTS (SELECT 1 FROM care_plans cp WHERE cp.id = goals.care_plan_id AND ...)`.
@@ -37,8 +38,8 @@ All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdast
   - **`audit_log`**: Fail-closed (`ELSE true` and `WITH CHECK (true)` removed). Read requires `app_is_admin()`, `app_is_system()`, `patient_id = app_patient_id()`, `organization_id = app_org_id()`, or `actor_user_id = app_user_id()`; insert requires `app_is_context_set() OR app_is_admin() OR app_is_system()`. Append-only trigger `audit_log_prevent_mutation` blocks all `UPDATE`/`DELETE`.
   - **`patients` & `patient_identifiers`**: RLS enabled & `FORCE`d. Permits `app_patient_id()`, creating/owning `app_org_id()`, `app_authorized_patient_ids()`, `app_is_identity_correction()`, `app_is_admin()`, or `app_is_system()`.
 
-### B. Tables WITHOUT RLS (`21` Tables)
-`users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `mfa_challenges`, `mfa_recovery_codes`, `application_sessions`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `availability_slots`, `knowledge_chunks`, `device_tokens`.
+### B. Tables WITHOUT RLS (`20` Tables)
+`users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `mfa_challenges`, `mfa_recovery_codes`, `application_sessions`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `knowledge_chunks`, `device_tokens`.
 
 ---
 
@@ -318,7 +319,7 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `specialty_code` | `TEXT` | No | — | Role specialty code | `PractitionerRole.specialty` | None. |
 | `languages` | `TEXT[]` | No | — | Spoken languages (`en`, `ur`) | `Practitioner.communication` | No `/v1/practitioners/me` endpoint to edit. |
 | `service_mode` | `ServiceMode` (`enum`) | No | `'both'` | `online\|in_person\|both` | `PractitionerRole.extension` | Same — no edit/directory endpoint. |
-| `fee_amount` / `fee_currency` | `DECIMAL(10,2)` / `TEXT` | Yes / No | `NULL` / `'PKR'` | Consultation fee | Non-FHIR | Same. |
+| `fee_amount` / `fee_night_amount` / `fee_currency` | `DECIMAL(10,2)` / `DECIMAL(10,2)` / `TEXT` | Yes / Yes / No | `NULL` / `NULL` / `'PKR'` | Day (`06:00–21:59`) & night (`22:00–05:59` PKT) consultation fees | Non-FHIR | Editable via `PATCH /v1/practitioners/me`. |
 | `is_active` | `BOOLEAN` | No | `true` | Active role flag | `PractitionerRole.active` | True even before admin verification! |
 | `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
 
@@ -486,25 +487,30 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `status_code` / `response_ref` / `response_body` | `INT` / `TEXT` / `JSONB` | Yes | `NULL` | Cached response state | N/A | Missing `'in_progress'` lock status column (`M5-G06`). |
 | `expires_at` / `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | — / `now()` | Expiration & timestamps | N/A | — |
 
-### Table 27: `availability_slots` — RLS: **NO** (Module M7 Unbuilt)
+### Table 27: `availability_slots` — RLS: **YES** (Strict — `20261207191500_m7_1_appointments`)
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
 |---|---|---|---|---|---|---|
-| `id` | `UUID` (`@id`) | No | `uuid()` | Slot UUID | `Slot.id` | Module M7 (`AppointmentsController`) has 0 endpoints (`DEFERRED` in current baseline). |
-| `organization_id` / `practitioner_role_id` | `UUID` (FKs) | No | — | Owning org & practitioner role | `Schedule.actor` | No exclusion constraint preventing overlapping time intervals (`BR-M7-02`, `M7-G02`: unique `[practitioner_role_id, start_time]` only blocks identical start times, not overlapping `[start, end)`!). |
-| `start_time` / `end_time` | `TIMESTAMPTZ(6)` | No | — | Slot boundaries | `Slot.start` / `Slot.end` | Check constraint `chk_availability_slots_time_order` (`end_time > start_time`). |
-| `is_booked` | `BOOLEAN` | No | `false` | Reservation flag | `Slot.status` (`busy`/`free`) | — |
+| `id` | `UUID` (`@id`) | No | `uuid()` | Slot UUID | `Slot.id` | Managed by `AppointmentsModule` (`UC-13`, `UC-14`). |
+| `organization_id` / `practitioner_role_id` | `UUID` (FKs) | No | — | Owning org & practitioner role | `Schedule.actor` | Service checks interval overlaps with advisory lock on `practitioner_id` (`409 SLOT_OVERLAP`; adjacent allowed). |
+| `start_time` / `end_time` | `TIMESTAMPTZ(6)` | No | — | Slot boundaries (UTC) | `Slot.start` / `Slot.end` | Check constraint `chk_availability_slots_time_order` (`end_time > start_time`). |
+| `slot_type` | `AppointmentType` | No | `'in_person'` | `online` \| `in_person` | `Slot.appointmentType` | Added in `20261207191500`. |
+| `meeting_link` | `TEXT` | Yes | `NULL` | Optional URL for online slots | Extension | Returned only on booked appointments, never on public directory slots. |
+| `is_booked` | `BOOLEAN` | No | `false` | Reservation flag | `Slot.status` (`busy`/`free`) | Claimed atomically on booking and released on cancellation before start. |
 | `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
 
 ### Table 28: `appointments` — RLS: **YES** (Strict) | MPI Dependency: **Reassigned on Merge & Movable**
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
 |---|---|---|---|---|---|---|
-| `id` | `UUID` (`@id`) | No | `uuid()` | Appointment UUID | `Appointment.id` | Module M7 unbuilt (0 endpoints; mobile UI uses mock SnackBar). |
-| `organization_id` / `patient_id` / `practitioner_role_id` | `UUID` (FKs) | No | — | Org, patient, practitioner role | `Appointment.participant` | Reassigned cleanly in `IdentityRepository`. |
+| `id` | `UUID` (`@id`) | No | `uuid()` | Appointment UUID | `Appointment.id` | Managed by `AppointmentsModule` (`UC-15`–`UC-18`). |
+| `organization_id` / `patient_id` / `practitioner_role_id` | `UUID` (FKs) | No | — | Org, patient, practitioner role | `Appointment.participant` | Reassigned cleanly in `IdentityRepository`; RLS includes `app_practitioner_id()`. |
 | `slot_id` | `UUID` (FK->`availability_slots`) | Yes | `NULL` | Reserved slot | `Appointment.slot` | Partial unique index `appointments_slot_id_active_uidx` (`WHERE slot_id IS NOT NULL AND status IN ('pending','booked','arrived')`) enforces `BR-M7-03` atomic single booking. |
 | `status` / `appointment_type` | `AppointmentStatus` / `AppointmentType` | No | — | State & `online\|in_person` | `Appointment.status` / `.appointmentType` | — |
 | `reason` | `TEXT` | Yes | `NULL` | Chief complaint / reason | `Appointment.reasonCode.text` | — |
-| `start_time` / `end_time` | `TIMESTAMPTZ(6)` | No | — | Interval | `Appointment.start` / `.end` | Check constraint `chk_appointments_time_order`. |
-| `jitsi_link` / `source_system` | `TEXT` | Yes | `NULL` | Video URL & source tag | Extension | P3 video consultation scope. |
+| `start_time` / `end_time` | `TIMESTAMPTZ(6)` | No | — | Interval (UTC) | `Appointment.start` / `.end` | Check constraint `chk_appointments_time_order`. |
+| `jitsi_link` / `source_system` | `TEXT` | Yes | `NULL` | Meeting URL & source tag | Extension | Copied from `slot.meeting_link` when `online`. |
+| `fee_amount` / `fee_currency` / `fee_band` | `DECIMAL(10,2)` / `TEXT` / `FeeBand` | Yes / No / Yes | `NULL` / `'PKR'` / `NULL` | Snapshotted consultation fee & `day\|night` band | Non-FHIR | Copied at booking time from `practitioner_roles` using `Asia/Karachi` (`22:00–05:59` = `night`). |
+| `cancelled_by_user_id` / `cancel_reason` / `cancelled_at` | `UUID` / `TEXT` / `TIMESTAMPTZ(6)` | Yes | `NULL` | Cancellation actor, reason & timestamp | `Appointment.cancelationReason` | Set on `POST /v1/appointments/:id/cancel` before `start_time`. |
+| `completed_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Consultation completion timestamp | — | Set on `POST /v1/appointments/:id/complete` alongside linked `Encounter` (`encounters_appointment_id_uidx`). |
 | `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | — | — |
 
 ### Table 29: `mood_entries` — RLS: **YES** (Strict, P2 Unbuilt) | MPI Dependency: **Reassigned on Merge**
@@ -671,10 +677,10 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 
 ---
 
-## 6. Enum Definitions Reference (`47` Enums in `schema.prisma`)
+## 6. Enum Definitions Reference (`54` Enums in `schema.prisma`)
 
 - **Core Identity & Auth:** `UserRole` (`patient`, `practitioner`, `org_staff`, `admin`), `UserStatus` (`pending_verification`, `active`, `suspended`, `locked`, `pending`, `blocked`), `AdminRole` (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`), `Gender` (`male`, `female`, `other`, `unknown`), `IdentifierType` (`cnic_hash`, `cnic`, `passport`, `phone`, `hospital_mrn`, `fhir_id`, `other`), `VerifiedStatus` (`verified`, `unverified`), `MergeAction` (`merge`, `undo`, `move`), `IdentityReviewStatus` (`open`, `confirmed_same`, `confirmed_different`, `dismissed`), `VerificationChannel` (`email`, `phone`), `VerificationPurpose` (`verify_account`, `reset_password`), `DevicePlatform` (`android`, `ios`, `web`).
 - **Organizations & Practitioners:** `OrganizationStatus` (`pending`, `verified`, `suspended`, `rejected`), `MemberStatus` (`invited`, `active`, `suspended`), `OrgStaffRole` (`owner`, `admin`, `staff`), `PractitionerCategory` (14 roles: `psychiatrist`..`peer_support_worker`), `ApprovalStatus` (`pending`, `approved`, `rejected`), `ApiClientStatus` (`active`, `revoked`), `ServiceMode` (`online`, `in_person`, `both`).
 - **PHR & Clinical:** `EncounterStatus`, `EncounterClass`, `ObservationStatus`, `ConditionClinicalStatus`, `ConditionVerificationStatus`, `MedicationRequestStatus`, `MedicationStatementStatus`, `InformationSource`, `AllergyClinicalStatus`, `AllergySeverity`, `DocumentType`, `DocumentStatus`, `ImmunizationStatus`, `ProcedureStatus`.
 - **Consent & Audit:** `ConsentGranteeType` (`organization`, `practitioner`), `ConsentDataType` (11 values: `all`, `demographics`, `vitals`, `labs`, `conditions`, `medications`, `allergies`, `documents`, `encounters`, `mental_health`, `ai_signals`), `ConsentPurpose` (`treatment`, `care_coordination`, `ai_recommendation`, `emergency_access`), `ConsentStatus` (`active`, `withdrawn`, `expired`), `AuditOutcome` (`granted`, `denied`, `success`, `failure`), `ActorType` (`user`, `api_client`).
-- **M7 / Mental Health / P2-P3:** `AppointmentStatus`, `AppointmentType`, `RecommendationType`, `RecommendationStatus`, `CarePlanStatus`, `GoalStatus`, `ExtractionStatus`, `ReminderType`, `ReminderStatus`.
+- **M7 / Mental Health / P2-P3:** `AppointmentStatus`, `AppointmentType`, `FeeBand` (`day`, `night`), `RecommendationType`, `RecommendationStatus`, `CarePlanStatus`, `GoalStatus`, `ExtractionStatus`, `ReminderType`, `ReminderStatus`.
