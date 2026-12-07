@@ -1,6 +1,6 @@
 # HealthDastaan Documentation Hub
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
 
 `healthdastaanbackend/docs/` is the **single documentation hub** for the HealthDastaan platform. Client repositories (`healthdastaanweb`, `healthdastaanadmin`, `healthdastaanmobileapp`) maintain concise repository-specific architecture, design-implementation, decision, and deployment docs and link back here for requirements, standards, API contracts, data dictionary, and quality tracking.
 
@@ -43,7 +43,7 @@
 | [AGENTS.md](../AGENTS.md) | Mandatory Zero-Trust, architecture, requirements, and doc rules | Current | 2026-12-05 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Layering boundaries, DB/CNIC crypto rules, Git & testing workflow | Current | 2026-12-05 |
 | [GEMINI.md](../GEMINI.md) | Gemini agent pointer enforcing `AGENTS.md` | Current | 2026-12-03 |
-| [CHANGELOG.md](../CHANGELOG.md) | Chronological Keep-a-Changelog record of backend changes | Current | 2026-12-06 |
+| [CHANGELOG.md](../CHANGELOG.md) | Chronological Keep-a-Changelog record of backend changes | Current | 2026-12-07 |
 | [DOCS_RESTRUCTURE_PLAN.md](DOCS_RESTRUCTURE_PLAN.md) | D1 inventory, duplicate audit, target map, and wrong-facts ledger | Current | 2026-12-05 |
 
 ### `00-project/` — Project Overview, Roadmap & Glossary
@@ -111,7 +111,7 @@
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, clinical enums, files) from source code | Current | 2026-12-06 |
 | [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |
 | [05-quality/reports/TEST_REPORT_2026-12-05.md](05-quality/reports/TEST_REPORT_2026-12-05.md) | P8 verification report across all 4 repos (`2026-12-05`) | Historical Report | 2026-12-05 |
-| [05-quality/reports/TEST_REPORT_2026-12-06.md](05-quality/reports/TEST_REPORT_2026-12-06.md) | S2-2 authentication contracts, portal routing, and MFA replay verification | Verification Report | 2026-12-06 |
+| [05-quality/reports/TEST_REPORT_2026-12-06.md](05-quality/reports/TEST_REPORT_2026-12-06.md) | S2-6 cross-repo verification, Gate G3 assessment, and S2-2 contract verification | Verification Report | 2026-12-06 |
 | [05-quality/reports/M3_ENGINEERING_AUDIT.md](05-quality/reports/M3_ENGINEERING_AUDIT.md) | M3 Identity audit findings (`M3-AUD-001..015`) | Historical Report | 2026-11-17 |
 | [05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md](05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md) | M3 hardening chronological progress log | Historical Report | 2026-11-17 |
 | [05-quality/reports/M3_TEST_REPORT.md](05-quality/reports/M3_TEST_REPORT.md) | M3 post-hardening verification report | Historical Report | 2026-11-17 |
