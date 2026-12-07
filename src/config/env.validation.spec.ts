@@ -1,0 +1,51 @@
+import { validateEnv } from './env.validation';
+
+describe('validateEnv', () => {
+  const baseValidEnv: Record<string, unknown> = {
+    NODE_ENV: 'test',
+    DATABASE_URL: 'postgresql://user:pass@localhost:5432/healthdastaan_test',
+    JWT_ACCESS_SECRET: 'dev_jwt_access_secret_change_in_production_min_32_chars',
+    JWT_REFRESH_SECRET: 'dev_jwt_refresh_secret_change_in_production_min_32_chars',
+    CNIC_HMAC_SECRET: 'dev_cnic_hmac_secret_key_minimum_32_characters_long',
+    CNIC_ENCRYPTION_KEY: 'dev_cnic_encryption_key_32bytes!',
+    AI_SERVICE_URL: 'http://localhost:8000',
+  };
+
+  it('defaults OTP_CONSOLE_ENABLED to "false" and allows empty OTP_CONSOLE_UNTIL', () => {
+    const parsed = validateEnv({ ...baseValidEnv, OTP_CONSOLE_UNTIL: '' });
+
+    expect(parsed.OTP_CONSOLE_ENABLED).toBe('false');
+    expect(parsed.OTP_CONSOLE_UNTIL).toBeUndefined();
+    expect(parsed.SMS_PROVIDER_URL).toBeUndefined();
+    expect(parsed.SMS_PROVIDER_API_KEY).toBeUndefined();
+  });
+
+  it('accepts OTP_CONSOLE_ENABLED="true", valid ISO date OTP_CONSOLE_UNTIL, and optional SMS settings', () => {
+    const parsed = validateEnv({
+      ...baseValidEnv,
+      OTP_CONSOLE_ENABLED: 'true',
+      OTP_CONSOLE_UNTIL: '2026-12-31',
+      SMS_PROVIDER_URL: 'https://sms.example.com/send',
+      SMS_PROVIDER_API_KEY: 'sms_test_key',
+    });
+
+    expect(parsed.OTP_CONSOLE_ENABLED).toBe('true');
+    expect(parsed.OTP_CONSOLE_UNTIL).toBe('2026-12-31');
+    expect(parsed.SMS_PROVIDER_URL).toBe('https://sms.example.com/send');
+    expect(parsed.SMS_PROVIDER_API_KEY).toBe('sms_test_key');
+  });
+
+  it('rejects invalid OTP_CONSOLE_ENABLED and invalid calendar dates in OTP_CONSOLE_UNTIL', () => {
+    expect(() =>
+      validateEnv({ ...baseValidEnv, OTP_CONSOLE_ENABLED: 'yes' }),
+    ).toThrow(/OTP_CONSOLE_ENABLED/);
+
+    expect(() =>
+      validateEnv({ ...baseValidEnv, OTP_CONSOLE_UNTIL: '2026-02-30' }),
+    ).toThrow(/OTP_CONSOLE_UNTIL/);
+
+    expect(() =>
+      validateEnv({ ...baseValidEnv, OTP_CONSOLE_UNTIL: 'not-a-date' }),
+    ).toThrow(/OTP_CONSOLE_UNTIL/);
+  });
+});

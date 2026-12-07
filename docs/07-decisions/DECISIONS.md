@@ -1,8 +1,20 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..031 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..032 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-031 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-032 to ADR-001, Newest First)
+
+### ADR-032: Temporary Console OTP for Testing
+- **Status**: Accepted, temporary
+- **Context**: During FYP-I Gate G3 device walkthroughs and staging testing, no external SMS gateway (`SMS_PROVIDER_URL`) is provisioned, and staging environments may run without an active `EMAIL_API_KEY`. Because OTP values are redacted from logs by default, testers cannot complete phone or email registration and password-reset flows.
+- **Decision**:
+  1. Introduce a configuration switch (`OTP_CONSOLE_ENABLED`, default `"false"`) paired with an optional ISO expiration date (`OTP_CONSOLE_UNTIL`, e.g., `2026-12-31`), after which console OTP mode automatically behaves as OFF.
+  2. When `SMS_PROVIDER_URL` (for SMS) or `EMAIL_API_KEY` (for email) is unset and console mode is active, log a single `[DEV SMS OTP]` or `[DEV EMAIL OTP]` line with a masked recipient and the OTP code to the server console, plus one startup warning on boot (`onModuleInit`).
+  3. Keep OTP codes strictly absent from all API responses, `audit_log` metadata, `pending_registrations` / `verification_codes` payloads (only SHA-256 `codeHash` stored), and error payloads. When a real provider is configured or console mode is OFF/expired, never log the code.
+- **Consequences**: This is a deliberate, time-limited exception to ADR-025 (PII and credential zero-leakage in observability logs) limited strictly to pre-release testing. **Removal step**: Set `OTP_CONSOLE_ENABLED=false` (and clear `OTP_CONSOLE_UNTIL`) before onboarding real users, and remove `isConsoleOtpActive()` and the `[DEV SMS OTP]` / `[DEV EMAIL OTP]` console branches once production SMS and email providers are permanently configured.
+
+---
+
 
 ### ADR-031: Client Portals, Application Ecosystem & Target User Boundaries
 - **Status**: Accepted & Enforced
@@ -848,3 +860,4 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-022** | Mandatory Automated & E2E Testing Verification Upon API Changes | **P0** | All modules `*.spec.ts`, `test/*.e2e-spec.ts` | **Complete** | Jest test runner (`npm test`, `npm run test:e2e`) |
 | **ADR-BE-015** | FHIR R4 Repository, Mappers & Central HAPI FHIR Server Integration | **P0** | `src/modules/fhir/` | **Complete** | `mappers.spec.ts`, `fhir.*.spec.ts` & `fhir.e2e-spec.ts` |
 | **ADR-031** | Client Portals, Application Ecosystem & Target User Boundaries | **P0** | Platform Architecture, Nginx Routing, CORS | **Complete** | Cross-origin guards & domain specifications |
+| **ADR-032** | Temporary Console OTP for Testing | **P1** | `src/modules/notifications/`, `src/modules/mail/`, `src/config/` | **Accepted (Temporary)** | `notifications.service.spec.ts`, `mail.service.spec.ts`, `auth.e2e-spec.ts` |

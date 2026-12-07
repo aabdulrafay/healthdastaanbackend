@@ -1,6 +1,6 @@
 # Deployment & CI/CD Pipelines
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
 
 > **Release Status Notice:** Environments currently operate on **synthetic data only**. Pre-release gates (`G3` Admin MFA / acceptance gate and `G5` release gate) are **not yet passed** — do not deploy for real patient data.
 
@@ -67,6 +67,14 @@ docker compose up -d --no-deps backend
 ```
 
 For environment variable definitions, see [ENVIRONMENTS.md](ENVIRONMENTS.md). For `healthdastaan_app` `NOBYPASSRLS` setup and recovery procedures, see [RUNBOOK.md](RUNBOOK.md).
+
+### Temporary Console OTP Mode (Pre-Gate G3)
+
+Until an SMS gateway (`SMS_PROVIDER_URL`) is wired for staging walkthroughs, testers can enable temporary console OTP mode for testing until Gate G3:
+
+- `OTP_CONSOLE_ENABLED`: Set to `true` on the staging server only when no SMS provider (or `EMAIL_API_KEY`) is configured; defaults to `false`.
+- `OTP_CONSOLE_UNTIL`: Set `OTP_CONSOLE_UNTIL` to an ISO cutoff date (for example `2026-12-31`); after that date the switch is automatically treated as OFF even if `OTP_CONSOLE_ENABLED=true`.
+- **Mandatory off-switch**: Console OTP mode must be OFF (`OTP_CONSOLE_ENABLED=false`) before real users are onboarded. OTP codes appear only in the server console log and never in API responses, database rows, or audit logs.
 
 ---
 

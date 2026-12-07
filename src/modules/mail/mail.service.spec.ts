@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { MailService } from './mail.service';
@@ -37,6 +38,7 @@ describe('MailService', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    jest.restoreAllMocks();
     jest.clearAllMocks();
   });
 
@@ -44,10 +46,39 @@ describe('MailService', () => {
     expect(service).toBeDefined();
   });
 
-  describe('Simulation Mode (No API Key)', () => {
-    it('should simulate email dispatch when no API key is provided', async () => {
+  describe('Simulation & Console OTP Mode (No API Key)', () => {
+    it('should print OTP code with masked email when EMAIL_API_KEY is empty and console mode is ON', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      const mockConfigConsoleOn = {
+        get: jest.fn((key: string) => {
+          if (key === 'OTP_CONSOLE_ENABLED') return 'true';
+          return undefined;
+        }),
+      };
+      const consoleService = new MailService(mockConfigConsoleOn as any);
+
+      const result = await consoleService.sendOtpEmail(
+        'ali.khan@example.com',
+        'Ali Khan',
+        '847291',
+        'verify_account',
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.simulated).toBe(true);
+      expect(logSpy).toHaveBeenCalledTimes(1);
+      expect(logSpy).toHaveBeenCalledWith(
+        '[DEV EMAIL OTP] purpose=verify_account to=a***@example.com code=847291 expiresIn=10m',
+      );
+    });
+
+    it('should simulate email dispatch WITHOUT logging the OTP code when console mode is OFF', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
       const mockConfigNoKey = {
-        get: jest.fn().mockReturnValue(undefined),
+        get: jest.fn((key: string) => {
+          if (key === 'OTP_CONSOLE_ENABLED') return 'false';
+          return undefined;
+        }),
       };
       const unconfiguredService = new MailService(mockConfigNoKey as any);
 
@@ -60,6 +91,69 @@ describe('MailService', () => {
 
       expect(result.success).toBe(true);
       expect(result.simulated).toBe(true);
+      expect(logSpy).toHaveBeenCalledTimes(1);
+      const loggedLine = logSpy.mock.calls[0][0] as string;
+      expect(loggedLine).not.toContain('847291');
+      expect(loggedLine).toContain('t***@example.com');
+    });
+
+    it('should NOT log the OTP code when OTP_CONSOLE_UNTIL is in the past even if OTP_CONSOLE_ENABLED=true', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+      const mockConfigExpired = {
+        get: jest.fn((key: string) => {
+          if (key === 'OTP_CONSOLE_ENABLED') return 'true';
+          if (key === 'OTP_CONSOLE_UNTIL') return yesterday;
+          return undefined;
+        }),
+      };
+      const expiredService = new MailService(mockConfigExpired as any);
+
+      const result = await expiredService.sendOtpEmail(
+        'doctor@healthdastaan.com',
+        'Dr. Sara',
+        '654321',
+        'reset_password',
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.simulated).toBe(true);
+      expect(logSpy).toHaveBeenCalledTimes(1);
+      const loggedLine = logSpy.mock.calls[0][0] as string;
+      expect(loggedLine).not.toContain('654321');
+    });
+
+    it('should send through Resend without logging the OTP code when EMAIL_API_KEY is set', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      const mockFetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'resend_otp_no_log_1' }),
+      });
+      global.fetch = mockFetch;
+
+      const mockConfigWithKey = {
+        get: jest.fn((key: string) => {
+          if (key === 'app.email.apiKey' || key === 'EMAIL_API_KEY') return 're_live_key';
+          if (key === 'OTP_CONSOLE_ENABLED') return 'true';
+          return undefined;
+        }),
+      };
+      const resendService = new MailService(mockConfigWithKey as any);
+
+      const result = await resendService.sendOtpEmail(
+        'patient@example.com',
+        'Zoya',
+        '445566',
+        'verify_account',
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.messageId).toBe('resend_otp_no_log_1');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      for (const call of logSpy.mock.calls) {
+        expect(String(call[0])).not.toContain('445566');
+      }
     });
   });
 

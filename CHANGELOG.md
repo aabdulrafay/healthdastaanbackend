@@ -8,6 +8,13 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+### Added
+- **M7-1 Appointments Scheduling & Lifecycle (`feat/m7-1-appointments`, `UC-13..UC-18`)**:
+  - Added Prisma migration `20261207191500_m7_1_appointments` (`FeeBand` enum, `practitioner_roles.fee_night_amount`, `availability_slots.slot_type`/`meeting_link` with fail-closed RLS, `appointments` fee snapshot + cancellation/completion columns with `app_practitioner_id()` RLS, and `encounters_appointment_id_uidx`).
+  - Implemented `AppointmentsModule` endpoints guarded by `@RequireFeatureFlag('appointments')`: `POST/GET/DELETE /v1/practitioners/me/slots`, `GET /v1/practitioners/me/appointments`, `GET /v1/directory/practitioners/:id/slots`, `POST /v1/appointments`, `GET /v1/appointments/me`, `POST /v1/appointments/:id/cancel`, and `POST /v1/appointments/:id/complete` (creates finished `Encounter` + queues `fhir_sync_outbox`), plus `feeNightAmount` on `PATCH /v1/practitioners/me` and `Asia/Karachi` `22:00–06:00` day/night fee computation.
+  - Added `SLOT_OVERLAP`, `SLOT_ALREADY_BOOKED`, `APPOINTMENT_NOT_CANCELLABLE`, and `APPOINTMENT_NOT_COMPLETABLE` to `ERROR_CATALOGUE.md` / `error-codes.json` / `GlobalExceptionFilter`, regenerated `docs/03-api/openapi.json`, created `docs/03-api/guides/APPOINTMENTS.md`, and updated `USE_CASES.md`, `API_CATALOGUE.md`, `DATA_DICTIONARY.md`, `DATABASE.md`, and `REQUIREMENTS_TRACEABILITY_MATRIX.md`.
+- **Temporary Console OTP Testing Mode (`ADR-032`, `rafay/otp-console`)**: Added `OTP_CONSOLE_ENABLED` (default `"false"`) and `OTP_CONSOLE_UNTIL` (optional ISO cutoff date) via Zod env validation, `ConfigService`, `NotificationsService`, and `MailService` so simulated SMS/email OTP codes print only to the server console during Gate G3 testing without ever appearing in API responses, DB rows, or audit logs.
+
 ### Changed
 - Recorded the partial U4 browser review and remaining cross-client verification gaps.
 - Reconciled `docs/05-quality/reports/TEST_REPORT_2026-12-06.md`, `TEST_REPORT_2026-12-07.md`, `DEFECTS.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, and `docs/README.md` against the verified `development` commits (`bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`: `883` automated tests, loopback `UC-01..UC-12`, live `TEST_ADMIN_LIVE=1` MFA, and explicit environment/device Gate G3 blockers).
