@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and closed security posture
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and closed security posture
 
 ---
 
@@ -105,3 +105,5 @@ All `S2-01` through `S2-08` controls are implemented and verified in [DEFECTS.md
 - **`S2-07`**: Allergy R4 enums and LOINC/UCUM allowlists enforced in DTOs, service, and mappers.
 - **`S2-08`**: Fail-closed production `DATABASE_URL_APP` + `pg_roles` (`rolsuper = false`, `rolbypassrls = false`) startup gate and `/v1/health/ready` check.
 
+
+Feature flag changes require an MFA-verified administrator with the API control or super-admin role. Login and consent withdrawal remain available, and rejected disablement attempts are audited. Unknown operational flags fail closed.

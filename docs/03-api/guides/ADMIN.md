@@ -1,6 +1,6 @@
 # Admin & Control Plane API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
 
 Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `RolesGuard`, `MfaVerifiedGuard` (`mfaVerified = true` required on every admin endpoint) · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -26,8 +26,8 @@ Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `
 
 | Method | Path | Roles | Purpose |
 |---|---|---|---|
-| `GET` | `/v1/admin/feature-flags` | `super_admin`, `api_control_admin` | List all 9 system feature flags and disabled reasons |
-| `PATCH` | `/v1/admin/feature-flags/:key` | `super_admin`, `api_control_admin` | Enable or disable a feature flag (refreshes cache + writes audit log) |
+| `GET` | `/v1/admin/feature-flags` | `super_admin`, `api_control_admin` | List approved feature flags, effective state and safeguard metadata |
+| `PATCH` | `/v1/admin/feature-flags/:key` | `super_admin`, `api_control_admin` | Change an approved flag and write its audit event in the same transaction |
 | `GET` | `/v1/admin/audit-logs` | `super_admin`, `compliance_admin` | Query immutable `audit_log` entries with filters |
 
 ### Practitioner & Organization Verification
@@ -51,3 +51,7 @@ Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `
 - **`S2-01` Resolved**: Every `/v1/admin/*` and `/v1/identity/*` route enforces `MfaVerifiedGuard` (`403 MFA_REQUIRED` unless `mfaVerified = true` and DB session remains enrolled).
 - **`S2-04` Resolved**: Ambiguous `PATCH /v1/admin/practitioners/:id/verification` has been removed; approvals use `POST .../approve`, pending rejections use `POST .../reject`, and post-approval revocations use `POST .../revoke`.
 
+
+### Feature flag safeguards
+
+`auth.login` and `consents.withdraw` stay available. A valid attempt to disable them returns `403 FORBIDDEN` and records a denied audit event. Unknown or unapproved keys return `404 NOT_FOUND` on updates and fail closed at runtime. The list and update responses include the recorded disablement actor and time when available. Admin shows protected controls as read-only.

@@ -24,6 +24,7 @@ import {
 } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { AdminService } from './admin.service';
+import { FeatureFlagResponseDto } from './dto/feature-flag-response.dto';
 import {
   ListPractitionersQueryDto,
   ListUsersQueryDto,
@@ -216,8 +217,8 @@ export class AdminController {
 
   @Get('feature-flags')
   @Roles('super_admin', 'api_control_admin')
-  @ApiOperation({ summary: 'List all system feature flags and operational state' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'List of feature flags' })
+  @ApiOperation({ summary: 'List approved feature flags and effective operational state' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'List of feature flags', type: [FeatureFlagResponseDto] })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Forbidden', type: ErrorResponseDto })
   async listFeatureFlags() {
     return this.adminService.listFeatureFlags();
@@ -227,8 +228,10 @@ export class AdminController {
   @Roles('super_admin', 'api_control_admin')
   @ApiOperation({ summary: 'Enable or disable a feature flag / API endpoint' })
   @ApiParam({ name: 'key', description: 'Feature flag key', example: 'auth.login' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Feature flag updated' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Feature flag updated', type: FeatureFlagResponseDto })
   @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Feature flag key not found', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid flag state or missing disable reason', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Access denied or mandatory safeguard disablement rejected', type: ErrorResponseDto })
   async updateFeatureFlag(
     @Param('key') key: string,
     @Body() dto: UpdateFeatureFlagDto,
