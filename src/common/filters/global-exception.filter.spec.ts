@@ -222,4 +222,32 @@ describe('GlobalExceptionFilter', () => {
       retryAfterSeconds: 60,
     });
   });
+
+  it('should preserve rls, db, hapi, and status on 503 /v1/health/ready responses', () => {
+    const { ServiceUnavailableException } = require('@nestjs/common');
+    mockRequest.path = '/v1/health/ready';
+    mockRequest.url = '/v1/health/ready';
+
+    const rls = { enforced: true, role: 'healthdastaan_app', isSuperuser: false, bypassRls: false };
+    const exception = new ServiceUnavailableException({
+      status: 'not_ready',
+      db: 'ok',
+      hapi: 'down',
+      rls,
+    });
+
+    filter.catch(exception, mockArgumentsHost);
+
+    expect(mockStatus).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(mockJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 503,
+        errorCode: 'SERVICE_UNAVAILABLE',
+        status: 'not_ready',
+        db: 'ok',
+        hapi: 'down',
+        rls,
+      }),
+    );
+  });
 });

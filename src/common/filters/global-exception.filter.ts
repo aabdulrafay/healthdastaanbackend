@@ -119,6 +119,17 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         ) {
           extraFields.destination = resp.destination;
         }
+        if (
+          statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
+          request?.path === '/v1/health/ready' &&
+          typeof resp.rls === 'object' &&
+          resp.rls !== null
+        ) {
+          if (typeof resp.status === 'string') extraFields.status = resp.status;
+          if (typeof resp.db === 'string') extraFields.db = resp.db;
+          if (typeof resp.hapi === 'string') extraFields.hapi = resp.hapi;
+          extraFields.rls = resp.rls;
+        }
       }
 
       const reqPath = request?.url || '';
