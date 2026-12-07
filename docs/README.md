@@ -87,7 +87,7 @@
 | [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-07 |
 | [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | `/v1/auth/*` registration, OTP and login response variants, MFA, refresh, logout, role switching | Current | 2026-12-06 |
 | [03-api/guides/CONSENT.md](03-api/guides/CONSENT.md) | `/v1/consents/*` and `/v1/access-log/me` read/write consent lifecycle | Current | 2026-12-05 |
-| [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, emergency contacts, R2 document uploads | Current | 2026-12-05 |
+| [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, emergency contacts, R2 document uploads | Current | 2026-12-07 |
 | [03-api/guides/SHARED.md](03-api/guides/SHARED.md) | `/v1/shared/patients/*` practitioner/org consent-gated clinical read & write APIs | Current | 2026-12-05 |
 | [03-api/guides/FHIR.md](03-api/guides/FHIR.md) | `/v1/fhir/*` health probe, `$everything` export, single resource read, outbox sync | Current | 2026-12-05 |
 | [03-api/guides/IDENTITY.md](03-api/guides/IDENTITY.md) | `/v1/identity/*` MPI duplicate scoring, review tasks, merge, undo, record move | Current | 2026-12-05 |

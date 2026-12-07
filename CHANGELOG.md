@@ -9,6 +9,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Fixed
+- Added the patient-scoped Book of Life timeline across seven clinical record types (DEF-HIGH-14).
 - Protected login and consent withdrawal from disablement, rejected unapproved flags, and documented authoritative flag metadata and audited updates (DEF-MED-15).
 - Patched the AI service Debian runtime OpenSSL and zstd packages (CI-03).
 - **Dependency Vulnerabilities & Security Workflow Hardening (`CI-02` / `CI-03`, `fix/ci-02-03-security-deps`)**:
