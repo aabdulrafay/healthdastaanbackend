@@ -43,6 +43,12 @@ export class UpdatePractitionerProfileDto {
   @Min(0)
   feeAmount?: number;
 
+  @ApiPropertyOptional({ example: 3500, description: 'Consultation fee for night slots (22:00-06:00 Asia/Karachi)' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  feeNightAmount?: number;
+
   @ApiPropertyOptional({ example: 'PKR' })
   @IsOptional()
   @IsString()

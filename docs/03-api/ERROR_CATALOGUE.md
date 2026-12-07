@@ -17,7 +17,7 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 
 ## Registry
 
-34 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
+38 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
 
 | Code | HTTP | Availability | Meaning | When | English | Urdu | Client action |
 |---|---:|---|---|---|---|---|---|
@@ -55,6 +55,10 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 | `OTP_EXPIRED` | 400 | current | Verification code expired | Challenge no longer valid | This code has expired. Request a new code. | اس کوڈ کی مدت ختم ہو گئی ہے۔ نیا کوڈ منگوائیں۔ | Show inline with Resend code or Restart when eligible. |
 | `RATE_LIMITED` | 429 | current | Requests temporarily limited | Throttle, resend cooldown or attempt limit reached | Wait before trying again. | دوبارہ کوشش کرنے سے پہلے انتظار کریں۔ | Show inline and honor Retry-After or the server cooldown. |
 | `WRONG_PORTAL` | 403 | current | Portal unavailable for the account | Valid credentials for an active account with no eligible role for this portal | Use the portal for your account to sign in. | سائن اِن کے لیے اپنے اکاؤنٹ کا پورٹل استعمال کریں۔ | Use optional top-level `destination` (`mobile` or `admin`) to show the matching route. If absent, show the localized wrong-portal state. |
+| `SLOT_OVERLAP` | 409 | current | Availability slot overlaps an existing slot | Doctor submits one or more availability slots whose time window overlaps an existing slot or another slot in the same request | This time slot overlaps with an existing availability slot. | یہ وقت آپ کے موجودہ دستیاب وقت سے ٹکرا رہا ہے۔ | Show inline on the slot time fields so the doctor can choose non-overlapping times. |
+| `SLOT_ALREADY_BOOKED` | 409 | current | Availability slot is already booked | Patient attempts to reserve a slot already claimed by an active appointment, or doctor attempts to delete a booked slot | This time slot is no longer available. Choose another slot. | یہ وقت اب دستیاب نہیں ہے۔ براہِ کرم کوئی دوسرا وقت منتخب کریں۔ | Refresh available slots and prompt the user to select another time. |
+| `APPOINTMENT_NOT_CANCELLABLE` | 400 | current | Appointment cannot be cancelled | Patient or doctor attempts to cancel an appointment that is not active or whose start time has already passed | This appointment can no longer be cancelled. | یہ اپائنٹمنٹ اب منسوخ نہیں کی جا سکتی۔ | Refresh appointments and disable cancellation for past or closed appointments. |
+| `APPOINTMENT_NOT_COMPLETABLE` | 400 | current | Appointment cannot be completed | Assigned doctor attempts to complete an appointment before its scheduled start time or when its status is not booked/arrived | This appointment cannot be completed yet or is no longer active. | یہ اپائنٹمنٹ ابھی مکمل نہیں کی جا سکتی یا اب فعال نہیں ہے۔ | Refresh appointment details and allow completion only after the scheduled start time. |
 
 ## Runtime mapping and compatibility
 
