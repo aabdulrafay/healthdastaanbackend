@@ -2,8 +2,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
+import { Readable } from 'stream';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
+import { PhrService } from '../src/modules/phr/phr.service';
+import { TimelineItemDto } from '../src/modules/phr/dto/timeline.dto';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import {
   UserRole,
@@ -53,6 +56,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
   let createdMedStatementId: string;
   let createdAllergyId: string;
   let createdDocumentId: string;
+  let timelineClinicId: string | undefined;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -193,6 +197,10 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
           await tx.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
           await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
         });
+      }
+
+      if (timelineClinicId) {
+        await prisma.organization.delete({ where: { id: timelineClinicId } });
       }
 
       if (userIds.length > 0) {
@@ -636,6 +644,8 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
       expect(res.body.data.docType).toBe(DocumentType.lab_report);
       expect(res.body.data.status).toBe(DocumentStatus.current);
       expect(res.body.data.checksumSha256).toBeDefined();
+      expect(res.body.data.fileKey).toBeUndefined();
+      expect(res.body.data.downloadUrl).toBe(`/v1/phr/documents/${res.body.data.id}/download`);
 
       createdDocumentId = res.body.data.id;
     });
@@ -647,7 +657,69 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .expect(200);
 
       expect(res.body.success).toBe(true);
-      expect(res.body.data.some((d: any) => d.id === createdDocumentId)).toBe(true);
+      const listedDoc = res.body.data.find((d: any) => d.id === createdDocumentId);
+      expect(listedDoc).toBeDefined();
+      expect(listedDoc.fileKey).toBeUndefined();
+      expect(listedDoc.downloadUrl).toBe(`/v1/phr/documents/${createdDocumentId}/download`);
+    });
+
+    it('GET /v1/phr/documents/:id/download & /me/documents/:id/download -> should stream authorized PDF and enforce isolation/storage errors', async () => {
+      const phrService = app.get(PhrService);
+      const originalS3Client = (phrService as any).s3Client;
+      const pdfContent = Buffer.concat([
+        Buffer.from('%PDF-1.5\n'),
+        Buffer.from('Clinical Lab Report PDF Content - Hematology Panel'),
+      ]);
+
+      try {
+        // When storage is unconfigured, download must return 503
+        (phrService as any).s3Client = null;
+        await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(503);
+
+        // With working storage client (real S3 if configured or deterministic fallback), download streams binary safely
+        (phrService as any).s3Client = originalS3Client || {
+          send: jest.fn().mockImplementation(async () => ({
+            Body: Readable.from(pdfContent),
+          })),
+        };
+
+        const downloadRes = await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(200);
+        expect(downloadRes.headers['content-type']).toContain('application/pdf');
+        expect(downloadRes.headers['cache-control']).toBe('private, no-store');
+        expect(downloadRes.headers['x-content-type-options']).toBe('nosniff');
+        expect(downloadRes.body.toString('utf8')).toContain('Clinical Lab Report PDF Content');
+
+        const meAliasRes = await request(app.getHttpServer())
+          .get(`/v1/phr/me/documents/${createdDocumentId}/download?disposition=attachment`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(200);
+        expect(meAliasRes.headers['content-disposition']).toContain('attachment;');
+
+        // Missing storage object -> 404
+        (phrService as any).s3Client = {
+          send: jest
+            .fn()
+            .mockRejectedValueOnce(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })),
+        };
+        await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenA}`)
+          .expect(404);
+
+        // Cross-patient download must be denied/hidden
+        const crossRes = await request(app.getHttpServer())
+          .get(`/v1/phr/documents/${createdDocumentId}/download`)
+          .set('Authorization', `Bearer ${tokenB}`);
+        expect([403, 404]).toContain(crossRes.status);
+      } finally {
+        (phrService as any).s3Client = originalS3Client;
+      }
     });
 
     it('PATCH /v1/phr/documents/:id -> should update status to superseded', async () => {
@@ -665,6 +737,94 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
   // ============================================================================
   // 9. CROSS-TENANT / RLS ISOLATION & ZERO CLIENT TRUST
   // ============================================================================
+  describe('Book of Life timeline', () => {
+    it('lists enabled patient records in clinical order with stable pagination and source attribution', async () => {
+      const timestamp = new Date('2026-12-01T12:00:00.000Z');
+      const { observation, document } = await prisma.withContext(
+        { userId: userAId, patientId: patientAId, isAdmin: true },
+        async (tx) => {
+          const clinic = await tx.organization.create({
+            data: { name: 'Timeline verification clinic', status: OrganizationStatus.verified, typeCode: 'clinic' },
+          });
+          timelineClinicId = clinic.id;
+          const observation = await tx.observation.create({
+            data: { patientId: patientAId, organizationId: clinic.id, code: '8310-5', codeDisplay: 'Temperature',
+              category: 'vital_signs', effectiveTime: timestamp, valueNumeric: 37.2, unit: 'Cel' },
+          });
+          const document = await tx.documentReference.create({
+            data: { patientId: patientAId, organizationId: SYSTEM_ORGANIZATION_ID,
+              docType: DocumentType.lab_report, uploadedAt: timestamp, uploadedByUserId: userAId,
+              fileKey: 'timeline-fixture.pdf', fileName: 'Timeline fixture', contentType: 'application/pdf', sizeBytes: 12 },
+          });
+          return { observation, document };
+        },
+      );
+      const timeline = await request(app.getHttpServer())
+        .get('/v1/phr/me/timeline')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      const records = timeline.body.data as TimelineItemDto[];
+      expect(records).toEqual(expect.arrayContaining([
+        expect.objectContaining({ recordId: createdEncounterId, recordType: 'encounter' }),
+        expect.objectContaining({ recordId: observation.id, recordType: 'observation', isSelfReported: false, sourceLabel: 'Timeline verification clinic' }),
+        expect.objectContaining({ recordId: createdConditionId, recordType: 'condition' }),
+        expect.objectContaining({ recordId: createdMedRequestId, recordType: 'medication_request' }),
+        expect.objectContaining({ recordId: createdMedStatementId, recordType: 'medication_statement', isSelfReported: true }),
+        expect.objectContaining({ recordId: createdAllergyId, recordType: 'allergy' }),
+        expect.objectContaining({ recordId: document.id, recordType: 'document', isSelfReported: true }),
+      ]));
+      expect(records.find((item) => item.recordId === document.id)).not.toHaveProperty('fileKey');
+      expect(records.map((item) => item.recordId)).not.toContain(createdDocumentId);
+      expect(records.map((item) => item.recordId)).not.toContain(createdObservationId);
+      const atSameTime = records.filter((record) => record.timestamp === timestamp.toISOString());
+      expect(atSameTime.map((item) => item.recordId)).toEqual([observation.id, document.id].sort());
+      const dateFiltered = await request(app.getHttpServer())
+        .get('/v1/phr/me/timeline')
+        .query({ from: timestamp.toISOString(), to: timestamp.toISOString() })
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+      expect(dateFiltered.body.data).toEqual(atSameTime);
+      const dates = records.map((record) => Date.parse(record.timestamp));
+      expect(dates).toEqual([...dates].sort((a, b) => b - a));
+
+      const page = await request(app.getHttpServer())
+        .get('/v1/phr/me/timeline?limit=1&page=2')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+      expect(page.body.data).toEqual(records.slice(1, 2));
+      expect(page.body.meta).toMatchObject({ page: 2, limit: 1, total: records.length });
+    });
+
+    it('scopes timeline to the authenticated patient and validates filters', async () => {
+      const filtered = await request(app.getHttpServer())
+        .get('/v1/phr/me/timeline?types=medication_request,medication_statement')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+      const medications = filtered.body.data as TimelineItemDto[];
+      expect(medications.map((item) => item.recordId)).toEqual(
+        expect.arrayContaining([createdMedStatementId, createdMedRequestId]),
+      );
+      expect(medications.every((item) => item.recordType.startsWith('medication_'))).toBe(true);
+
+      const empty = await request(app.getHttpServer())
+        .get('/v1/phr/me/timeline')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(200);
+      expect(empty.body.data).toEqual([]);
+
+      await request(app.getHttpServer())
+        .get(`/v1/phr/me/timeline?patientId=${patientAId}`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(400);
+      await request(app.getHttpServer())
+        .get('/v1/phr/me/timeline?from=2026-12-07T01:00:00Z&to=2026-12-07T00:00:00Z')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(400);
+      await request(app.getHttpServer()).get('/v1/phr/me/timeline').expect(401);
+    });
+  });
+
   describe('Security & Multi-Tenant Data Isolation (RLS)', () => {
     it('Patient B should NOT be able to view Patient A encounter', async () => {
       const res = await request(app.getHttpServer())

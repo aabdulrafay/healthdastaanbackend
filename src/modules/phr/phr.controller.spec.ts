@@ -1,6 +1,8 @@
+import { Readable } from 'stream';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PhrController } from './phr.controller';
 import { PhrService } from './phr.service';
+import { FeatureFlagsService } from '../feature-flags';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 
 describe('PhrController', () => {
@@ -51,12 +53,14 @@ describe('PhrController', () => {
       uploadDocument: jest.fn(),
       listDocuments: jest.fn(),
       getDocument: jest.fn(),
+      downloadDocument: jest.fn(),
       updateDocument: jest.fn(),
     } as any;
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [PhrController],
       providers: [
+        { provide: FeatureFlagsService, useValue: { getFlagDetails: jest.fn() } },
         {
           provide: PhrService,
           useValue: service,
@@ -129,6 +133,44 @@ describe('PhrController', () => {
         requestId: 'req-123',
       });
       expect(service.createObservation).toHaveBeenCalledWith(mockUser, obsDto);
+    });
+  });
+
+  describe('downloadDocument', () => {
+    it('should pipe document stream with hardened security headers and filename sanitization', async () => {
+      const headers: Record<string, string> = {};
+      const mockStream = Readable.from(Buffer.from('%PDF-1.5'));
+      let piped = false;
+      const mockRes: any = {
+        headersSent: false,
+        setHeader: jest.fn((k: string, v: string) => {
+          headers[k] = v;
+        }),
+      };
+      jest.spyOn(mockStream, 'pipe').mockImplementation((dest: any) => {
+        piped = dest === mockRes;
+        return dest;
+      });
+      service.downloadDocument.mockResolvedValue({
+        stream: mockStream,
+        contentType: 'application/pdf',
+        fileName: 'lab/report"1.pdf',
+      });
+
+      await controller.downloadDocument(
+        mockUser,
+        'doc-uuid-1',
+        'attachment',
+        { ip: '127.0.0.1' } as any,
+        mockRes,
+      );
+
+      expect(service.downloadDocument).toHaveBeenCalledWith(mockUser, 'doc-uuid-1', '127.0.0.1');
+      expect(headers['Content-Type']).toBe('application/pdf');
+      expect(headers['Content-Disposition']).toBe('attachment; filename="lab_report_1.pdf"');
+      expect(headers['Cache-Control']).toBe('private, no-store');
+      expect(headers['X-Content-Type-Options']).toBe('nosniff');
+      expect(piped).toBe(true);
     });
   });
 });

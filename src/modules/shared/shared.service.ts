@@ -20,6 +20,7 @@ import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator'
 import { ConsentService } from '../consent/consent.service';
 import { ConsentRepository } from '../consent/consent.repository';
 import { PhrRepository } from '../phr/phr.repository';
+import { PhrService } from '../phr/phr.service';
 import { AuditService } from '../audit/audit.service';
 import { queueFhirSyncInTx } from '../fhir/outbox.util';
 import { SharedCreateConditionDto, SharedCreateObservationDto } from './dto/shared.dto';
@@ -31,6 +32,7 @@ export class SharedService {
     private readonly consentService: ConsentService,
     private readonly consentRepository: ConsentRepository,
     private readonly phrRepository: PhrRepository,
+    private readonly phrService: PhrService,
     private readonly auditService: AuditService,
   ) {}
 
@@ -433,10 +435,47 @@ export class SharedService {
 
   async listSharedDocuments(user: AuthenticatedUser, patientId: string) {
     await this.verifyReadConsent(user, patientId, ConsentDataType.documents, { audit: true });
-    return this.phrRepository.findDocumentReferences(
+    const result = await this.phrRepository.findDocumentReferences(
       patientId,
       { page: 1, limit: 100 },
       { userId: user.id, authorizedPatientIds: [patientId] },
+    );
+    return {
+      ...result,
+      items: (result.items || []).map((doc: any) => {
+        const { fileKey: _ignoredFileKey, ...rest } = doc;
+        return {
+          ...rest,
+          downloadUrl: `/v1/shared/patients/${patientId}/documents/${doc.id}/download`,
+        };
+      }),
+    };
+  }
+
+  async downloadSharedDocument(
+    user: AuthenticatedUser,
+    patientId: string,
+    documentId: string,
+    ipAddress?: string,
+  ) {
+    await this.verifyReadConsent(user, patientId, ConsentDataType.documents, { audit: false });
+
+    const doc = await this.phrRepository.findDocumentReferenceById(documentId, {
+      userId: user.id,
+      authorizedPatientIds: [patientId],
+    });
+    if (!doc || doc.patientId !== patientId) {
+      throw new NotFoundException(`Document reference with ID '${documentId}' not found`);
+    }
+
+    // Pre-disclosure consent check + audit right before binary streaming
+    await this.verifyReadConsent(user, patientId, ConsentDataType.documents, { audit: true });
+
+    return this.phrService.streamDocumentByVerifiedRecord(
+      doc,
+      user.id,
+      'SHARED_DOCUMENT_DOWNLOAD',
+      ipAddress,
     );
   }
 

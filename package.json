@@ -37,7 +37,7 @@
     "@nestjs/platform-express": "^10.4.15",
     "@nestjs/swagger": "^8.1.1",
     "@nestjs/throttler": "^6.3.0",
-    "@prisma/client": "^6.3.0",
+    "@prisma/client": "6.12.0",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
@@ -49,13 +49,13 @@
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
     "pino-pretty": "^13.0.0",
-    "prisma": "^6.3.0",
+    "prisma": "6.12.0",
     "reflect-metadata": "^0.2.2",
     "resend": "^6.39.0",
     "rxjs": "^7.8.1",
     "swagger-ui-express": "^5.0.1",
     "uuid": "^11.0.5",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.9",
@@ -93,7 +93,14 @@
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": ["ts-jest", { "tsconfig": { "allowJs": true } }]
+      "^.+\\.(t|j)s$": [
+        "ts-jest",
+        {
+          "tsconfig": {
+            "allowJs": true
+          }
+        }
+      ]
     },
     "transformIgnorePatterns": [
       "node_modules/(?!(otplib|@otplib|@scure|@noble)/)"
@@ -109,5 +116,14 @@
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
+  },
+  "overrides": {
+    "body-parser": "^1.20.9",
+    "multer": "^2.5.0",
+    "js-yaml": "^4.3.3",
+    "lodash": "^4.18.1",
+    "picomatch": "^4.0.4",
+    "tmp": "^0.2.6",
+    "glob": "^14.0.8"
   }
 }
