@@ -115,12 +115,7 @@ CREATE POLICY "availability_slots_select_policy" ON "availability_slots" FOR SEL
     WHERE pr."id" = "availability_slots"."practitioner_role_id"
       AND pr."practitioner_id" = app_practitioner_id()
   )
-  OR EXISTS (
-    SELECT 1 FROM "appointments" a
-    WHERE a."slot_id" = "availability_slots"."id"
-      AND a."patient_id" = app_patient_id()
-  )
-  OR ("is_booked" = false AND app_patient_id() IS NOT NULL)
+  OR app_patient_id() IS NOT NULL
   OR app_identity_correction()
   OR app_is_admin()
   OR app_is_system()
