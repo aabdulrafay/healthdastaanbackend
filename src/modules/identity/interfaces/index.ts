@@ -26,6 +26,7 @@ export interface MergeSnapshotData {
   deletedDuplicateIdentifiers: Record<string, unknown>[];
   movedClinicalRecordIds: Record<string, string[]>;
   supersededConsents?: Record<string, unknown>[];
+  supersededFhirPatientResourceIds?: string[];
   accountTransferred?: boolean;
   mergedAt: string;
   mergedByUserId: string;

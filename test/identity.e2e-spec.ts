@@ -1304,4 +1304,435 @@ describe('Identity Module — M3 (e2e)', () => {
       expect(res.body.data.tasksCreated).toBeGreaterThanOrEqual(1);
     });
   });
+
+  // =========================================================================
+  // 14. DEF-HIGH-25: Complete Table Reassignment, Outbox, Cascade & Concurrency
+  // =========================================================================
+
+  describe('DEF-HIGH-25 — Complete Merge, Undo, Cascade & FHIR Outbox Consistency', () => {
+    let pSrc: string;
+    let pTgt: string;
+    let docId: string;
+    let encId: string;
+    let immId: string;
+    let procId: string;
+    let eqId: string;
+    let recId: string;
+    let rfId: string;
+    let embId: string;
+    let apptId: string;
+    let ratingId: string;
+    let clinicalFhirId: string;
+    let patientFhirId: string;
+    let completeMergeHistId: string;
+    let srcUserId: string;
+    let srcUserToken: string;
+
+    beforeAll(async () => {
+      const slot = await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          const pracUser = await tx.user.create({
+            data: {
+              email: `def25_prac_${testRunId}@healthdastaan.local`,
+              passwordHash: 'hash_placeholder',
+              role: 'practitioner',
+              status: 'active',
+            },
+          });
+          const practitioner = await tx.practitioner.create({
+            data: {
+              userId: pracUser.id,
+              givenName: 'Doc',
+              familyName: 'MergeTest',
+              category: 'psychiatrist',
+              registrationNumber: `PMC-M25-${testRunId}`,
+              registrationAuthority: 'PMDC',
+            },
+          });
+          const pRole = await tx.practitionerRole.create({
+            data: {
+              practitionerId: practitioner.id,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              specialtyCode: 'general_medicine',
+              languages: ['en'],
+            },
+          });
+          const avail = await tx.availabilitySlot.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              practitionerRoleId: pRole.id,
+              startTime: new Date('2026-12-08T10:00:00Z'),
+              endTime: new Date('2026-12-08T10:30:00Z'),
+            },
+          });
+
+          const srcUser = await tx.user.create({
+            data: {
+              email: `def25_src_${testRunId}@healthdastaan.local`,
+              passwordHash: 'hash_placeholder',
+              role: 'patient',
+              status: 'active',
+            },
+          });
+
+          const createdSrc = await tx.patient.create({
+            data: {
+              givenName: 'SourceComplete',
+              familyName: 'Def25',
+              gender: Gender.male,
+              dob: new Date('1991-02-02'),
+              userId: srcUser.id,
+            },
+          });
+          const createdTgt = await tx.patient.create({
+            data: {
+              givenName: 'TargetComplete',
+              familyName: 'Def25',
+              gender: Gender.male,
+              dob: new Date('1991-02-02'),
+            },
+          });
+
+          const enc = await tx.encounter.create({
+            data: {
+              patientId: createdSrc.id,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              status: 'finished',
+              encounterClass: 'ambulatory',
+              periodStart: new Date('2026-12-01T09:00:00Z'),
+            },
+          });
+          const doc = await tx.documentReference.create({
+            data: {
+              patientId: createdSrc.id,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              encounterId: enc.id,
+              docType: 'lab_report',
+              status: 'current',
+              fileKey: `clinical-documents/${createdSrc.id}/def25-${testRunId}.pdf`,
+              fileName: 'lab.pdf',
+              contentType: 'application/pdf',
+              sizeBytes: 100,
+              checksumSha256: 'a'.repeat(64),
+              uploadedByUserId: superAdminUserId,
+            },
+          });
+          const imm = await tx.immunization.create({
+            data: {
+              patientId: createdSrc.id,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              encounterId: enc.id,
+              vaccineCode: 'COVID-19',
+              vaccineDisplay: 'COVID-19 Vaccine',
+              status: 'completed',
+              occurrenceDate: new Date('2026-12-01T09:10:00Z'),
+            },
+          });
+          const proc = await tx.procedure.create({
+            data: {
+              patientId: createdSrc.id,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              encounterId: enc.id,
+              code: '80146002',
+              codeDisplay: 'Appendectomy',
+              status: 'completed',
+              performedStart: new Date('2026-12-01T09:20:00Z'),
+            },
+          });
+          const eq = await tx.extractionQueue.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              patientId: createdSrc.id,
+              documentReferenceId: doc.id,
+              rawResult: { summary: 'Normal' },
+            },
+          });
+          const rec = await tx.recommendation.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              patientId: createdSrc.id,
+              type: 'self_help',
+              reason: 'Routine follow-up hydration guidance',
+            },
+          });
+          const rf = await tx.recommendationFeedback.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              patientId: createdSrc.id,
+              recommendationId: rec.id,
+              fitScore: 5,
+            },
+          });
+          const appt = await tx.appointment.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              patientId: createdSrc.id,
+              practitionerRoleId: pRole.id,
+              slotId: avail.id,
+              status: 'fulfilled',
+              appointmentType: 'in_person',
+              startTime: new Date('2026-12-08T10:00:00Z'),
+              endTime: new Date('2026-12-08T10:30:00Z'),
+            },
+          });
+          const rat = await tx.rating.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              patientId: createdSrc.id,
+              appointmentId: appt.id,
+              practitionerRoleId: pRole.id,
+              score: 5,
+            },
+          });
+          const clinicalFhir = await tx.fhirResource.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              patientId: createdSrc.id,
+              resourceType: 'Encounter',
+              resourceId: enc.id,
+              versionId: 1,
+              json: { resourceType: 'Encounter', id: enc.id },
+            },
+          });
+          const patFhir = await tx.fhirResource.create({
+            data: {
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              patientId: createdSrc.id,
+              resourceType: 'Patient',
+              resourceId: createdSrc.id,
+              versionId: 1,
+              json: { resourceType: 'Patient', id: createdSrc.id },
+            },
+          });
+          await tx.fhirSyncOutbox.create({
+            data: {
+              patientId: createdSrc.id,
+              organizationId: SYSTEM_ORGANIZATION_ID,
+              resourceType: 'DocumentReference',
+              resourceId: doc.id,
+              action: 'upsert',
+              status: 'pending',
+            },
+          });
+
+          return {
+            pSrc: createdSrc.id,
+            pTgt: createdTgt.id,
+            docId: doc.id,
+            encId: enc.id,
+            immId: imm.id,
+            procId: proc.id,
+            eqId: eq.id,
+            recId: rec.id,
+            rfId: rf.id,
+            embId: '',
+            apptId: appt.id,
+            ratingId: rat.id,
+            clinicalFhirId: clinicalFhir.id,
+            patientFhirId: patFhir.id,
+            srcUserId: srcUser.id,
+          };
+        },
+      );
+
+      pSrc = slot.pSrc;
+      pTgt = slot.pTgt;
+      docId = slot.docId;
+      encId = slot.encId;
+      immId = slot.immId;
+      procId = slot.procId;
+      eqId = slot.eqId;
+      recId = slot.recId;
+      rfId = slot.rfId;
+      embId = slot.embId;
+      try {
+        const embRows = await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          (tx) => tx.$queryRaw<Array<{ id: string }>>`
+            INSERT INTO "patient_embeddings" (
+              "id", "organization_id", "patient_id", "source_type", "source_id", "embedding", "created_at", "updated_at"
+            )
+            VALUES (
+              gen_random_uuid(),
+              ${SYSTEM_ORGANIZATION_ID}::uuid,
+              ${slot.pSrc}::uuid,
+              'encounter',
+              ${slot.encId},
+              array_fill(0.0::float4, ARRAY[384])::vector,
+              CURRENT_TIMESTAMP,
+              CURRENT_TIMESTAMP
+            )
+            RETURNING "id"::text AS "id"
+          `,
+        );
+        embId = embRows[0]?.id ?? '';
+      } catch {
+        // Local Windows binary may lack pgvector.dll; unit spec + Linux CI pgvector assert embeddings directly.
+      }
+      apptId = slot.apptId;
+      ratingId = slot.ratingId;
+      clinicalFhirId = slot.clinicalFhirId;
+      patientFhirId = slot.patientFhirId;
+      srcUserId = slot.srcUserId;
+
+      const jwt = require('jsonwebtoken');
+      srcUserToken = jwt.sign(
+        { sub: srcUserId, email: `def25_src_${testRunId}@healthdastaan.local`, role: 'patient' },
+        process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_production_min_32_chars',
+        { expiresIn: '1h' },
+      );
+      void srcUserToken;
+    });
+
+    afterAll(async () => {
+      try {
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          async (tx) => {
+            await tx.fhirSyncOutbox.deleteMany({
+              where: { resourceId: { in: [pSrc, pTgt, encId, docId] } },
+            });
+            await tx.fhirResource.deleteMany({
+              where: { id: { in: [clinicalFhirId, patientFhirId] } },
+            });
+            await tx.rating.deleteMany({ where: { id: ratingId } });
+            await tx.appointment.deleteMany({ where: { id: apptId } });
+            if (embId) {
+              await tx.patientEmbedding.deleteMany({ where: { id: embId } });
+            }
+            await tx.recommendationFeedback.deleteMany({ where: { id: rfId } });
+            await tx.recommendation.deleteMany({ where: { id: recId } });
+            await tx.extractionQueue.deleteMany({ where: { id: eqId } });
+            await tx.procedure.deleteMany({ where: { id: procId } });
+            await tx.immunization.deleteMany({ where: { id: immId } });
+            await tx.documentReference.deleteMany({ where: { id: docId } });
+            await tx.encounter.deleteMany({ where: { id: encId } });
+            await tx.patient.deleteMany({ where: { id: { in: [pSrc, pTgt] } } });
+          },
+        );
+      } catch (err) {
+        console.warn('DEF-HIGH-25 cleanup error:', err);
+      }
+    });
+
+    it('should transfer all omitted tables, keep Patient FHIR snapshot on source, update outbox patient_id, and restore cleanly on undo', async () => {
+      const [resA, resB] = await Promise.all([
+        request(app.getHttpServer())
+          .post('/v1/identity/merge')
+          .set('Authorization', `Bearer ${superAdminToken}`)
+          .send({ targetPatientId: pTgt, sourcePatientId: pSrc, reason: 'Concurrent merge test A' }),
+        request(app.getHttpServer())
+          .post('/v1/identity/merge')
+          .set('Authorization', `Bearer ${superAdminToken}`)
+          .send({ targetPatientId: pTgt, sourcePatientId: pSrc, reason: 'Concurrent merge test B' }),
+      ]);
+
+      const statuses = [resA.status, resB.status].sort();
+      expect(statuses).toEqual([200, 409]);
+      const winner = resA.status === 200 ? resA : resB;
+      completeMergeHistId = winner.body.data.mergeHistoryId;
+
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          expect((await tx.recommendationFeedback.findUnique({ where: { id: rfId } }))?.patientId).toBe(pTgt);
+          expect((await tx.rating.findUnique({ where: { id: ratingId } }))?.patientId).toBe(pTgt);
+          expect((await tx.extractionQueue.findUnique({ where: { id: eqId } }))?.patientId).toBe(pTgt);
+          if (embId) {
+            expect((await tx.patientEmbedding.findUnique({ where: { id: embId } }))?.patientId).toBe(pTgt);
+          }
+          expect((await tx.fhirResource.findUnique({ where: { id: clinicalFhirId } }))?.patientId).toBe(pTgt);
+
+          const srcPatFhir = await tx.fhirResource.findUnique({ where: { id: patientFhirId } });
+          expect(srcPatFhir?.patientId).toBe(pSrc);
+          expect(srcPatFhir?.isDeleted).toBe(true);
+
+          const docOutbox = await tx.fhirSyncOutbox.findFirst({
+            where: { resourceType: 'DocumentReference', resourceId: docId, status: 'pending' },
+          });
+          expect(docOutbox?.patientId).toBe(pTgt);
+        },
+      );
+
+      // Concurrent undo -> one 200, one 409
+      const [undoA, undoB] = await Promise.all([
+        request(app.getHttpServer())
+          .post(`/v1/identity/merge/${completeMergeHistId}/undo`)
+          .set('Authorization', `Bearer ${superAdminToken}`)
+          .send({}),
+        request(app.getHttpServer())
+          .post(`/v1/identity/merge/${completeMergeHistId}/undo`)
+          .set('Authorization', `Bearer ${superAdminToken}`)
+          .send({}),
+      ]);
+      expect([undoA.status, undoB.status].sort()).toEqual([200, 409]);
+
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          expect((await tx.recommendationFeedback.findUnique({ where: { id: rfId } }))?.patientId).toBe(pSrc);
+          expect((await tx.rating.findUnique({ where: { id: ratingId } }))?.patientId).toBe(pSrc);
+          expect((await tx.extractionQueue.findUnique({ where: { id: eqId } }))?.patientId).toBe(pSrc);
+          if (embId) {
+            expect((await tx.patientEmbedding.findUnique({ where: { id: embId } }))?.patientId).toBe(pSrc);
+          }
+          expect((await tx.fhirResource.findUnique({ where: { id: clinicalFhirId } }))?.patientId).toBe(pSrc);
+
+          const srcPatFhir = await tx.fhirResource.findUnique({ where: { id: patientFhirId } });
+          expect(srcPatFhir?.patientId).toBe(pSrc);
+          expect(srcPatFhir?.isDeleted).toBe(false);
+
+          const docOutbox = await tx.fhirSyncOutbox.findFirst({
+            where: { resourceType: 'DocumentReference', resourceId: docId, status: 'pending' },
+          });
+          expect(docOutbox?.patientId).toBe(pSrc);
+        },
+      );
+    });
+
+    it('should cascade encounter move to immunizations, procedures, extractionQueue, and enforce RLS isolation against source patient', async () => {
+      const moveRes = await request(app.getHttpServer())
+        .post('/v1/identity/move-record')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          sourcePatientId: pSrc,
+          targetPatientId: pTgt,
+          resourceType: 'encounter',
+          recordId: encId,
+          reason: 'Mislinked encounter cascade verification',
+        });
+
+      expect(moveRes.status).toBe(200);
+
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          expect((await tx.encounter.findUnique({ where: { id: encId } }))?.patientId).toBe(pTgt);
+          expect((await tx.immunization.findUnique({ where: { id: immId } }))?.patientId).toBe(pTgt);
+          expect((await tx.procedure.findUnique({ where: { id: procId } }))?.patientId).toBe(pTgt);
+          expect((await tx.documentReference.findUnique({ where: { id: docId } }))?.patientId).toBe(pTgt);
+          expect((await tx.extractionQueue.findUnique({ where: { id: eqId } }))?.patientId).toBe(pTgt);
+          expect((await tx.fhirResource.findUnique({ where: { id: clinicalFhirId } }))?.patientId).toBe(pTgt);
+
+          const encOutbox = await tx.fhirSyncOutbox.findFirst({
+            where: { resourceType: 'Encounter', resourceId: encId, status: 'pending' },
+          });
+          expect(encOutbox?.patientId).toBe(pTgt);
+        },
+      );
+
+      // Verify RLS isolation: source patient context cannot read moved document or encounter
+      const [srcDoc, tgtDoc] = await Promise.all([
+        prisma.withContext({ userId: srcUserId, patientId: pSrc }, (tx) =>
+          tx.documentReference.findUnique({ where: { id: docId } }),
+        ),
+        prisma.withContext({ patientId: pTgt }, (tx) =>
+          tx.documentReference.findUnique({ where: { id: docId } }),
+        ),
+      ]);
+      expect(srcDoc).toBeNull();
+      expect(tgtDoc?.patientId).toBe(pTgt);
+    });
+  });
 });
