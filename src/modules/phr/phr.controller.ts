@@ -31,6 +31,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { PhrService } from './phr.service';
+import { QueryTimelineDto, TimelinePageDto } from './dto/timeline.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -125,6 +126,23 @@ export class PhrController {
   async getProfile(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     const data = await this.phrService.getProfile(user);
     return this.envelope(data, req);
+  }
+
+  @Get('me/timeline')
+  @Roles('patient')
+  @ApiOperation({ summary: 'List the current patient?s clinical timeline' })
+  @ApiResponse({ status: HttpStatus.OK, type: TimelinePageDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid timeline filters', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, type: ErrorResponseDto })
+  async getTimeline(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryTimelineDto,
+    @Req() req: Request,
+  ) {
+    const page = await this.phrService.getTimeline(user, query);
+    return this.envelope(page, req);
   }
 
   @Patch('me')

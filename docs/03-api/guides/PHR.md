@@ -57,3 +57,7 @@ Controller: `src/modules/phr/phr.controller.ts` · Class Guard: `JwtAuthGuard`, 
 ## Document upload form
 
 Send a multipart `file` and `docType`. Accepted document types include `lab_report`, `prescription`, `imaging`, `discharge_summary`, and `other`. The form also accepts an optional `description` and `encounterId`. The backend validates the binary and computes a SHA-256 checksum. It returns a created document reference on success. Use the returned ID for later metadata requests.
+
+## Book of Life timeline
+
+`GET /v1/phr/me/timeline` is scoped to the authenticated patient. Filter with repeated or comma-separated `types` and inclusive ISO date bounds `from` and `to`. Pagination defaults to 20 items. The API orders records by descending event time, ascending record ID and ascending type. Conditions and medication statements use recorded creation time when clinical onset or effective start is missing. Documents use the recorded upload timestamp because the document model has no report date. Inactive observations, records marked entered in error, and non-current documents are excluded. Clinic source labels and verification status come from stored data. The document record ID can be used with the protected document details and download routes.
