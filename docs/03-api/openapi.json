@@ -5567,6 +5567,650 @@
         ]
       }
     },
+    "/v1/appointments": {
+      "post": {
+        "operationId": "AppointmentsController_book",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAppointmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Appointment booked successfully"
+          },
+          "400": {
+            "description": "Invalid slot or past time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Patient role required or practitioner unapproved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Slot not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slot already booked (SLOT_ALREADY_BOOKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Book an available practitioner slot atomically",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/v1/appointments/me": {
+      "get": {
+        "operationId": "AppointmentsController_listMine",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "proposed",
+                "pending",
+                "booked",
+                "arrived",
+                "fulfilled",
+                "cancelled",
+                "noshow",
+                "entered_in_error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-10T00:00:00.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-17T23:59:59.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated patient appointments returned"
+          },
+          "403": {
+            "description": "Patient role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List own patient appointments",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/v1/appointments/{id}/cancel": {
+      "post": {
+        "operationId": "AppointmentsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelAppointmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Appointment cancelled and slot released"
+          },
+          "400": {
+            "description": "Appointment is not cancellable (APPOINTMENT_NOT_CANCELLABLE) or missing reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owning patient or assigned doctor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Appointment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Cancel an appointment before its start time and release the slot",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/v1/appointments/{id}/complete": {
+      "post": {
+        "operationId": "AppointmentsController_complete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteAppointmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Appointment completed and Encounter created"
+          },
+          "400": {
+            "description": "Appointment cannot be completed yet or is inactive (APPOINTMENT_NOT_COMPLETABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Assigned approved doctor required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Appointment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Mark an appointment fulfilled after start time, creating a linked Encounter and queueing FHIR sync",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/v1/practitioners/me/slots": {
+      "post": {
+        "operationId": "PractitionersAppointmentsController_createSlots",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSlotsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Availability slots created"
+          },
+          "400": {
+            "description": "Invalid or past slot window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Approved practitioner role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Overlapping slot (SLOT_OVERLAP)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Create one or many non-overlapping future availability slots",
+        "tags": [
+          "Practitioner Schedule & Appointments"
+        ]
+      },
+      "get": {
+        "operationId": "PractitionersAppointmentsController_listSlots",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-10T00:00:00.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-17T23:59:59.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "example": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated practitioner availability slots"
+          },
+          "403": {
+            "description": "Approved practitioner role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List own availability slots within optional date range",
+        "tags": [
+          "Practitioner Schedule & Appointments"
+        ]
+      }
+    },
+    "/v1/practitioners/me/slots/{id}": {
+      "delete": {
+        "operationId": "PractitionersAppointmentsController_deleteSlot",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Availability slot UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Availability slot deleted"
+          },
+          "403": {
+            "description": "Slot belongs to another practitioner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Slot not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slot is already booked (SLOT_ALREADY_BOOKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Delete an unbooked availability slot",
+        "tags": [
+          "Practitioner Schedule & Appointments"
+        ]
+      }
+    },
+    "/v1/practitioners/me/appointments": {
+      "get": {
+        "operationId": "PractitionersAppointmentsController_listMyAppointments",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-10T00:00:00.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-17T23:59:59.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "proposed",
+                "pending",
+                "booked",
+                "arrived",
+                "fulfilled",
+                "cancelled",
+                "noshow",
+                "entered_in_error"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated practitioner appointments"
+          },
+          "403": {
+            "description": "Approved practitioner role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List assigned practitioner appointments within optional date range and status",
+        "tags": [
+          "Practitioner Schedule & Appointments"
+        ]
+      }
+    },
+    "/v1/directory/practitioners/{id}/slots": {
+      "get": {
+        "operationId": "DirectorySlotsController_listPublicSlots",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Practitioner UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-10T00:00:00.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-17T23:59:59.000Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "example": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated free future slots with fee and feeBand"
+          },
+          "404": {
+            "description": "Approved practitioner not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List free future availability slots with computed fee and day/night band",
+        "tags": [
+          "Public Practitioner Directory"
+        ]
+      }
+    },
     "/v1/admin/users": {
       "get": {
         "operationId": "AdminController_listUsers",
@@ -10817,6 +11461,120 @@
           "scopes"
         ]
       },
+      "CreateAppointmentDto": {
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Availability slot UUID to book"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Follow-up for blood pressure and sleep review"
+          }
+        },
+        "required": [
+          "slotId",
+          "reason"
+        ]
+      },
+      "CancelAppointmentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Need to reschedule due to travel"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "CompleteAppointmentDto": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "string",
+            "example": "Consultation completed; vitals reviewed and advice given."
+          }
+        }
+      },
+      "CreateSlotItemDto": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string",
+            "example": "2026-12-10T09:00:00.000Z",
+            "description": "Slot start timestamp (ISO 8601 UTC)"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "2026-12-10T09:30:00.000Z",
+            "description": "Slot end timestamp (ISO 8601 UTC)"
+          },
+          "slotType": {
+            "type": "string",
+            "enum": [
+              "online",
+              "in_person"
+            ],
+            "default": "in_person"
+          },
+          "meetingLink": {
+            "type": "string",
+            "example": "https://meet.jit.si/healthdastaan-room-123",
+            "description": "Optional consultation link for online slots only"
+          },
+          "organizationId": {
+            "type": "string",
+            "description": "Target organization UUID for doctors with multiple affiliations"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime"
+        ]
+      },
+      "CreateSlotsDto": {
+        "type": "object",
+        "properties": {
+          "slots": {
+            "description": "Bulk list of availability slots to create",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateSlotItemDto"
+            }
+          },
+          "startTime": {
+            "type": "string",
+            "example": "2026-12-10T09:00:00.000Z",
+            "description": "Single-slot start timestamp (ISO 8601 UTC) when not using slots[]"
+          },
+          "endTime": {
+            "type": "string",
+            "example": "2026-12-10T09:30:00.000Z",
+            "description": "Single-slot end timestamp (ISO 8601 UTC) when not using slots[]"
+          },
+          "slotType": {
+            "type": "string",
+            "enum": [
+              "online",
+              "in_person"
+            ],
+            "default": "in_person"
+          },
+          "meetingLink": {
+            "type": "string",
+            "example": "https://meet.jit.si/healthdastaan-room-123",
+            "description": "Optional consultation link for online slots only"
+          },
+          "organizationId": {
+            "type": "string",
+            "description": "Target organization UUID for doctors with multiple affiliations"
+          }
+        }
+      },
       "UpdateUserStatusDto": {
         "type": "object",
         "properties": {
@@ -11368,6 +12126,11 @@
           "feeAmount": {
             "type": "number",
             "example": 2500
+          },
+          "feeNightAmount": {
+            "type": "number",
+            "example": 3500,
+            "description": "Consultation fee for night slots (22:00-06:00 Asia/Karachi)"
           },
           "feeCurrency": {
             "type": "string",

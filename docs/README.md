@@ -60,7 +60,7 @@
 |---|---|---|---|
 | [01-requirements/UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) | Master SRS (`FR-001..178`, `NFR-01..30`, scenarios) — unchanged baseline | Current (Canonical) | 2026-12-03 |
 | [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-05 |
-| [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization use cases `UC-01..UC-12` (`UC-13..UC-18` pending M7-1) | Current | 2026-12-03 |
+| [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization & M7 workflows `UC-01..UC-18` | Current | 2026-12-07 |
 | [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, OTP-first signup, practitioner application sessions and admin MFA | Current standard | 2026-12-06 |
 | [01-requirements/UX_STANDARDS.md](01-requirements/UX_STANDARDS.md) | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | Current | 2026-12-05 |
 
@@ -69,7 +69,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
-| [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Schema architecture (`48` models, `54` enums, `17` migrations), RLS policy groups, role setup | Current | 2026-12-05 |
+| [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Schema architecture (`50` models, `54` enums, `20` migrations), RLS policy groups, role setup | Current | 2026-12-07 |
 | [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-07 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-05 |
@@ -81,8 +81,8 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, envelopes, pagination, UTC dates, versioning | Current | 2026-12-05 |
-| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence | Current with historical audit notes | 2026-12-06 |
-| [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-06 |
+| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence | Current with historical audit notes | 2026-12-07 |
+| [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-07 |
 | [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-07 |
 | [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-07 |
 | [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | `/v1/auth/*` registration, OTP and login response variants, MFA, refresh, logout, role switching | Current | 2026-12-06 |
@@ -93,13 +93,13 @@
 | [03-api/guides/IDENTITY.md](03-api/guides/IDENTITY.md) | `/v1/identity/*` MPI duplicate scoring, review tasks, merge, undo, record move | Current | 2026-12-05 |
 | [03-api/guides/ORGANIZATIONS.md](03-api/guides/ORGANIZATIONS.md) | `/v1/organizations/*` and `/v1/directory/practitioners*` & `/v1/practitioners/me` | Current | 2026-12-06 |
 | [03-api/guides/ADMIN.md](03-api/guides/ADMIN.md) | `/v1/admin/*` user management, MFA reset, practitioner/org verification & revocation, feature flags, audit logs | Current | 2026-12-07 |
-| `03-api/guides/APPOINTMENTS.md` | `/v1/appointments/*` scheduling & booking endpoints | **Planned** *(M7-1)* | — |
+| [03-api/guides/APPOINTMENTS.md](03-api/guides/APPOINTMENTS.md) | `/v1/appointments/*`, `/v1/practitioners/me/slots*`, `/v1/directory/practitioners/:id/slots` scheduling, fees, and encounter completion | Current | 2026-12-07 |
 
 ### `04-data/` — Data Dictionary
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [04-data/DATA_DICTIONARY.md](04-data/DATA_DICTIONARY.md) | Table-by-table column, FK, index & RLS specs (`50` tables, `53` enums, `19` migrations) | Current | 2026-12-06 |
+| [04-data/DATA_DICTIONARY.md](04-data/DATA_DICTIONARY.md) | Table-by-table column, FK, index & RLS specs (`50` tables, `54` enums, `20` migrations) | Current | 2026-12-07 |
 
 ### `05-quality/` — Testing, Validation, Defects & Traceability
 
