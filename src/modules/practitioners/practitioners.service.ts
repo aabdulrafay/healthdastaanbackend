@@ -119,6 +119,7 @@ export class PractitionersService {
         dto.languages !== undefined ||
         dto.serviceMode !== undefined ||
         dto.feeAmount !== undefined ||
+        dto.feeNightAmount !== undefined ||
         dto.feeCurrency !== undefined;
 
       if (hasRoleUpdate) {
@@ -134,6 +135,7 @@ export class PractitionersService {
               ...(dto.languages !== undefined ? { languages: dto.languages } : {}),
               ...(dto.serviceMode !== undefined ? { serviceMode: dto.serviceMode } : {}),
               ...(dto.feeAmount !== undefined ? { feeAmount: dto.feeAmount } : {}),
+              ...(dto.feeNightAmount !== undefined ? { feeNightAmount: dto.feeNightAmount } : {}),
               ...(dto.feeCurrency !== undefined ? { feeCurrency: dto.feeCurrency } : {}),
             },
           });
@@ -151,6 +153,7 @@ export class PractitionersService {
                 languages: dto.languages ?? ['English', 'Urdu'],
                 serviceMode: dto.serviceMode ?? 'both',
                 feeAmount: dto.feeAmount ?? null,
+                feeNightAmount: dto.feeNightAmount ?? null,
                 feeCurrency: dto.feeCurrency ?? 'PKR',
               },
             });
@@ -185,7 +188,14 @@ export class PractitionersService {
       bio: p.bio,
       languages: primaryRole?.languages || [],
       serviceMode: primaryRole?.serviceMode || null,
-      feeAmount: primaryRole?.feeAmount ? Number(primaryRole.feeAmount) : null,
+      feeAmount:
+        primaryRole?.feeAmount !== null && primaryRole?.feeAmount !== undefined
+          ? Number(primaryRole.feeAmount)
+          : null,
+      feeNightAmount:
+        primaryRole?.feeNightAmount !== null && primaryRole?.feeNightAmount !== undefined
+          ? Number(primaryRole.feeNightAmount)
+          : null,
       feeCurrency: primaryRole?.feeCurrency || 'PKR',
       organizations: (p.roles || [])
         .filter((r: any) => r.isActive && r.organization?.status === 'verified')
@@ -242,6 +252,7 @@ export class PractitionersService {
               languages: true,
               serviceMode: true,
               feeAmount: true,
+              feeNightAmount: true,
               feeCurrency: true,
               isActive: true,
               organization: {
