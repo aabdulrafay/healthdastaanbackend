@@ -31,8 +31,8 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 | **`CI-02`** | **High** | `healthdastaanbackend` | `ai-service/Dockerfile`, `.github/workflows/container-scan.yml` | Container security gate | **Open; PR #41 checks pass, awaiting merge** | Main run `48270051976` found HIGH `CVE-2026-136270` in Debian `libc-bin` and `libc6` (`2.41-12+deb13u5`); fixed packages are available in `2.41-12+deb13u6`. PR run `48271152949` passed both Trivy image scans. |
 | **`DEF-M5-ING`** | **Medium** | `healthdastaanbackend` | `src/modules/fhir/` | `UC-M5-01`..`09` | **Deferred (FYP-II)** | Inbound external FHIR Bundle ingestion (`POST /v1/fhir`) and `IdempotencyKey` middleware are not yet implemented. |
 | **`DEF-M7-00`** | **Medium** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `src/modules/appointments/appointments.controller.ts` | `UC-M7-01`..`16` | **Closed (`2026-12-08`)** | M7-1 lean appointments implementation is present; slot, booking, cancellation, completion, and Encounter/outbox unit + DB E2E coverage passed. Manual mobile/web walkthrough, real HAPI, and Android-device evidence remain Gate G4 blockers. |
-| **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 and [refinement triage](REFINEMENT_PLAN_2026-12-25.md) | Cross-cutting | **Mixed; see §2.4** | Several implementation findings are resolved in code; residual cross-client items and High U4 findings remain open. |
-| **`CI-01`, `CI-04`, `CI-05`** | **Medium** | All / `web`, `admin`, `mobile` | See §2.3 and [refinement triage](REFINEMENT_PLAN_2026-12-25.md) | CI/CD hygiene | **Open (`CI-01`, `CI-04`); `CI-05` no longer applicable** | Staging branch mismatch (`CI-01`) and Docker build-context exclusions (`CI-04`) remain open; current main runs the regular synthetic E2E suite and excludes live-admin by default (`CI-05` closed). |
+| **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 and [refinement triage](REFINEMENT_PLAN_2026-12-18.md) | Cross-cutting | **Mixed; see §2.4** | Several implementation findings are resolved in code; residual cross-client items and High U4 findings remain open. |
+| **`CI-01`, `CI-04`, `CI-05`** | **Medium** | All / `web`, `admin`, `mobile` | See §2.3 and [refinement triage](REFINEMENT_PLAN_2026-12-18.md) | CI/CD hygiene | **Open (`CI-01`, `CI-04`); `CI-05` no longer applicable** | Staging branch mismatch (`CI-01`) and Docker build-context exclusions (`CI-04`) remain open; current main runs the regular synthetic E2E suite and excludes live-admin by default (`CI-05` closed). |
 | **`G4-INFRA-01`** | **High** | Cross-stack | Live web/mobile/HAPI/test environment | `UC-13`..`UC-18`, Gate G4 | **Open** | No Android SDK/`adb`/emulator or physical-device evidence on this host; no live HAPI R4 or real R2/MinIO verification; web and backend live browser/E2E cannot be counted as passed until isolated services and manual walkthrough execute. |
 
 *(Previously tracked coding defects `S2-05`–`S2-11`, `DEF-HIGH-05`, `DEF-HIGH-14`, `DEF-HIGH-31`, `DEF-MED-15`, and `CI-03` are resolved in code/automated suites and recorded in Section 3 / §2.3 below; `CI-02` has reopened for the main-branch AI-service container finding. Physical Android device, real MinIO, real HAPI R4, and live comms remain pending external/device infrastructure.)*
@@ -92,7 +92,7 @@ S2-01 contract follow-up (`fix/s2-2-mfa-replay`): made the TOTP step claim condi
 
 ### 2.2 Cross-client UI audit
 
-This table preserves the original audit findings and descriptions. Its initial Open dispositions are superseded by the current-code status review in §2.4 and the [refinement plan](REFINEMENT_PLAN_2026-12-25.md). Paths are relative to the named sibling repositories. See the [design system](../02-architecture/DESIGN_SYSTEM.md), [UX standards](../01-requirements/UX_STANDARDS.md) and [error catalogue](../03-api/ERROR_CATALOGUE.md) for the shared standards.
+This table preserves the original audit findings and descriptions. Its initial Open dispositions are superseded by the current-code status review in §2.4 and the [refinement plan](REFINEMENT_PLAN_2026-12-18.md). Paths are relative to the named sibling repositories. See the [design system](../02-architecture/DESIGN_SYSTEM.md), [UX standards](../01-requirements/UX_STANDARDS.md) and [error catalogue](../03-api/ERROR_CATALOGUE.md) for the shared standards.
 
 | ID | Severity | Area | Evidence | Current inconsistency |
 |---|---|---|---|---|
@@ -176,10 +176,10 @@ Recorded during the Phase 2 cross-repo CI/CD readiness audit (`fix/s2-2-ci`); **
 
 ### 2.4 Current triage dispositions (2026-12-08)
 
-The [refinement plan](REFINEMENT_PLAN_2026-12-25.md) is the current item-by-item disposition and priority list. It records current-code status, commit evidence for resolved UI items, effort, files, and the MUST FIX / SHOULD FIX / FYP-II buckets.
+The [refinement plan](REFINEMENT_PLAN_2026-12-18.md) is the current item-by-item disposition and priority list. It records current-code status, commit evidence for resolved UI items, effort, files, and the MUST FIX / SHOULD FIX / FYP-II buckets.
 
 - **Resolved in code:** `U-07`, `U-09`, `U-10`, `U-12`, `U-16`, `U-19`, `U-22`, and `U-23`. `U-12`'s placeholder upload payload was replaced by the selected clinical file in `healthdastaanmobileapp@5c146ed`; real storage verification remains separate under `G4-INFRA-01`.
-- **Still open — MUST FIX by 25 December:** `CI-01`, `CI-04`, `G4-INFRA-01`, `S2-05`, `S2-06`, `S2-11`, `U-17`, `U-21`, `U-24`, `U-25`, `U-26`, and `U-27`. S2-05, S2-06, and S2-11 are implemented in code; their live verification remains open.
+- **Still open — MUST FIX by Friday 18 December 2026:** `CI-04`, `G4-INFRA-01`, `S2-05`, `S2-06`, `S2-11`, `U-17`, `U-24`, `U-25`, `U-26`, and `U-27`. S2-05, S2-06, and S2-11 are implemented in code; their live verification remains open. Full locale coverage (`U-21`) and the obsolete staging trigger (`CI-01`) are SHOULD FIX for the shortened phase.
 - **Still open — SHOULD FIX:** `U-01`–`U-06`, `U-08`, `U-11`, `U-13`–`U-15`, `U-18`, and `U-20`.
 - **FYP-II:** `DEF-M5-ING`.
 - **No longer applicable:** `CI-05`; current main runs synthetic E2E tests and excludes the isolated live-admin test by default.

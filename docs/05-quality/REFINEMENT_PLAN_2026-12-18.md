@@ -1,6 +1,6 @@
-# Refinement Plan — 25 December 2026
+# Refinement Plan — Friday 18 December 2026
 
-> **Status:** Triage snapshot from 2026-12-08; CR-02 was approved by the supervisor on 2026-12-09. Item dispositions below have not been re-triaged against later changes.
+> **Status:** Triage snapshot from 2026-12-08; CR-02 was approved by the supervisor on 2026-12-09. On 2026-12-09 the MUST FIX list was re-sorted for the Friday 18 December 2026 deadline; U-21 and CI-01 moved to SHOULD FIX. Item dispositions have not otherwise been re-triaged against later changes.
 > **Last updated:** 2026-12-09
 > **Scope:** Open items in `DEFECTS.md` sections 2.1–2.3 and the U4 follow-up, checked against local code snapshots whose commits matched the cached `main` refs on 2026-12-08.
 
@@ -8,32 +8,34 @@
 
 | Bucket | Open items |
 |---|---:|
-| MUST FIX by 25 December | 12 |
-| SHOULD FIX | 13 |
+| MUST FIX by 18 December | 10 |
+| SHOULD FIX | 15 |
 | FYP-II | 1 |
 
 Effort is estimated as Small (S), Medium (M), or Large (L). The open UI items below are residual cross-client or current-build findings, not a claim that the historical audit screenshots are current.
 
-## MUST FIX by 25 December — priority order
+## MUST FIX by 18 December — priority order
 
 | Priority | ID | Repository | Files / evidence | Effort | Fix idea |
 |---:|---|---|---|:---:|---|
 | 1 | CI-04 | Web, Admin | `healthdastaanweb/.dockerignore`; `healthdastaanadmin/.dockerignore` | S | Exclude `.env` and `env/` from both Docker build contexts while retaining explicitly safe example files. |
-| 2 | U-17 | Admin, Mobile, Web | `healthdastaanadmin/components/identity/MoveRecordModal.tsx`; `healthdastaanmobileapp/lib/core/network/error_mapper.dart`; Web alert/error components | M | Route every user-visible failure through the bilingual catalogue; do not render raw exception or backend details. |
-| 3 | U-21 | Admin, Mobile, Web | `healthdastaanadmin/app/layout.tsx`; Mobile auth, export, and error ARBs/screens; Web records routes | L | Complete English/Urdu coverage, set document locale and direction from the selected language, and verify RTL workflows. |
-| 4 | U-24 | All clients | Web/Admin global focus styles; Mobile `lib/app/theme/app_theme.dart`; UI review evidence | M | Measure contrast for text and controls in both themes and verify visible keyboard focus across current client builds. |
-| 5 | U-26 | Admin | `components/ui/Modal.tsx`; `components/ui/ConfirmDialog.tsx` | M | Focus Cancel when the dialog opens, contain Tab navigation, and restore focus to the opener when it closes. |
-| 6 | U-27 | Mobile | `lib/features/auth/presentation/register_practitioner_screen.dart` | S | Reflow registration authority and country fields at narrow widths and test both locales and enlarged text. |
+| 2 | G4-INFRA-01 | Backend, Web, Mobile | Backend FHIR/storage integration; Web and Mobile appointment flows; Android build/device environment | L | Complete independent live HAPI/R2 verification, Android/device checks, and the UC-13–UC-18 client walkthrough using isolated services. |
+| 3 | S2-05 | Backend, Web, Mobile, Admin | Backend practitioner application endpoints; Web application page/BFF; Mobile awaiting-approval and credential upload; Admin verification | M | Run the isolated live OTP, credential upload/replacement, and administrator review cycle; record device and backend evidence. |
+| 4 | S2-06 | Backend, Web, Admin | Backend organization registration/OTP; Web registration and pending page; Admin approval | M | Verify actual isolated email delivery, OTP activation, and the organization approval/login lifecycle. |
+| 5 | S2-11 | Web | `src/app/doctor/page.tsx`; `src/app/org/page.tsx` and dashboard data services | S | Compare dashboard totals, empty state, and error state with authenticated synthetic backend records in an isolated environment. |
+| 6 | U-17 | Admin, Mobile, Web | `healthdastaanadmin/components/identity/MoveRecordModal.tsx`; `healthdastaanmobileapp/lib/core/network/error_mapper.dart`; Web alert/error components | M | Route every user-visible failure through the bilingual catalogue; do not render raw exception or backend details. |
 | 7 | U-25 | Backend, Web, Admin, Mobile | `src/modules/auth/auth.controller.ts`; `src/common/utils/envelope.util.ts`; `src/modules/consent/consent.repository.ts`; `src/modules/phr/phr.repository.ts` | M | Document and reconcile direct-auth and list envelopes plus empty-list pagination without silently breaking existing endpoint contracts. |
-| 8 | CI-01 | Mobile / all repo branch configuration | `healthdastaanmobileapp/.github/workflows/staging-deploy.yml`; cached branch refs | S | Align the deployment trigger and branch naming, add `--delete-conflicting-outputs` to its build-runner call, and verify the staging branch before enabling deployment. |
-| 9 | S2-05 | Backend, Web, Mobile, Admin | Backend practitioner application endpoints; Web application page/BFF; Mobile awaiting-approval and credential upload; Admin verification | M | Run the isolated live OTP, credential upload/replacement, and administrator review cycle; record device and backend evidence. |
-| 10 | S2-06 | Backend, Web, Admin | Backend organization registration/OTP; Web registration and pending page; Admin approval | M | Verify actual isolated email delivery, OTP activation, and the organization approval/login lifecycle. |
-| 11 | S2-11 | Web | `src/app/doctor/page.tsx`; `src/app/org/page.tsx` and dashboard data services | S | Compare dashboard totals, empty state, and error state with authenticated synthetic backend records in an isolated environment. |
-| 12 | G4-INFRA-01 | Backend, Web, Mobile | Backend FHIR/storage integration; Web and Mobile appointment flows; Android build/device environment | L | Complete independent live HAPI/R2 verification, Android/device checks, and the UC-13–UC-18 client walkthrough using isolated services. |
+| 8 | U-24 | All clients | Web/Admin global focus styles; Mobile `lib/app/theme/app_theme.dart`; UI review evidence | M | Measure contrast for text and controls in both themes and verify visible keyboard focus across current client builds. |
+| 9 | U-26 | Admin | `components/ui/Modal.tsx`; `components/ui/ConfirmDialog.tsx` | M | Focus Cancel when the dialog opens, contain Tab navigation, and restore focus to the opener when it closes. |
+| 10 | U-27 | Mobile | `lib/features/auth/presentation/register_practitioner_screen.dart` | S | Reflow registration authority and country fields at narrow widths and test both locales and enlarged text. |
+
+- **9–11 December:** Fix CI-04 and start isolated-service and device verification for G4-INFRA-01, S2-05, S2-06, and S2-11.
+- **12–16 December:** Continue the isolated verification and work on U-17, U-25, U-24, U-26, and U-27 in parallel by repository.
+- **17–18 December:** Re-run affected checks, record verification evidence and any open blockers, and review the required PR checks by Friday 18 December 2026.
 
 The S2-05, S2-06, and S2-11 code paths are recorded as implemented in the defect ledger; their required live verifications remain open. G4-INFRA-01 covers the separate HAPI, storage, device, and appointment-flow gates, not those three checkpoints.
 
-## SHOULD FIX — Medium UI findings
+## SHOULD FIX
 
 | ID | Repository | Files / evidence | Effort | Fix idea |
 |---|---|---|:---:|---|
@@ -50,6 +52,8 @@ The S2-05, S2-06, and S2-11 code paths are recorded as implemented in the defect
 | U-15 | Web, Admin, Mobile | Portal page headers, Admin verification page, Mobile home shell | M | Document consistent heading/action/filter behavior while retaining platform-specific navigation. |
 | U-18 | Web, Admin, Mobile | Patient list, Admin `DataLoader`, Mobile grant-consent and doctor-profile states | M | Distinguish loading, empty, unavailable, and error states and provide a reliable retry action. |
 | U-20 | Web, Admin, Mobile | Web `brand-emblem.tsx`; Admin login/sidebar; Mobile splash | S | Decide and document the product-logo/emblem asset for each placement. |
+| U-21 | Admin, Mobile, Web | Client layouts, localized strings, and RTL flows | L | Full English/Urdu and RTL coverage needs coordinated changes and verification across three clients. Keep bilingual error handling and contrast checks in MUST FIX under U-17 and U-24. |
+| CI-01 | Mobile | `healthdastaanmobileapp/.github/workflows/staging-deploy.yml` | S | The staging environment was removed. The artifact workflow disposition needs owner approval, so it is outside the shortened build-critical schedule. |
 
 ## FYP-II
 
