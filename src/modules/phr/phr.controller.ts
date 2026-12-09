@@ -35,7 +35,9 @@ import { QueryTimelineDto, TimelinePageDto } from './dto/timeline.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
+import { RequireCapability } from 'src/common/decorators/require-capability.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { PractitionerCapabilityGuard } from 'src/common/guards/practitioner-capability.guard';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { ClinicalFileUploadInterceptor } from './upload.interceptor';
 import { envelope } from 'src/common/utils/envelope.util';
@@ -350,6 +352,23 @@ export class PhrController {
     return this.envelope(data, req);
   }
 
+  @Get('records/:recordType/:id/history')
+  @Roles('patient', 'practitioner', 'org_staff')
+  @ApiOperation({
+    summary: 'Get record version history for the owner or a clinician with active category consent',
+  })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Record history', type: PhrListEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Ownership or consent required', type: ErrorResponseDto })
+  async getRecordHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('recordType') recordType: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.getRecordHistory(user, recordType, id);
+    return this.envelope(data, req);
+  }
+
   // ============================================================================
   // 4. CONDITIONS (Diagnoses & Problem Lists)
   // ============================================================================
@@ -429,6 +448,8 @@ export class PhrController {
   // ============================================================================
 
   @Post('medication-requests')
+  @RequireCapability('prescribe')
+  @UseGuards(PractitionerCapabilityGuard)
   @Roles('practitioner', 'org_staff')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -485,6 +506,8 @@ export class PhrController {
   }
 
   @Patch('medication-requests/:id')
+  @RequireCapability('prescribe')
+  @UseGuards(PractitionerCapabilityGuard)
   @Roles('practitioner', 'org_staff')
   @ApiOperation({
     summary: 'Update prescription status (clinician/organization only)',

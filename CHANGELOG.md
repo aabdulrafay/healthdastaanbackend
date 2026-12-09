@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -9,6 +9,10 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Added
+- Added masked CNIC/passport values to authenticated profile summaries and expanded unit coverage for password-confirmed, audited identity reveal.
+- Added shared validation rules and bilingual error-catalogue entries for implemented identity, contact, fee, vital-sign, and record-lifecycle validation.
+- Added patient-entered document edit-window checks, version snapshots, soft removal as `entered-in-error`, and owner/consent-gated record history groundwork.
+- Kept practitioner-category, qualification, specialization, and capability mappings as unseeded proposals pending review.
 - Recorded the Authorship guidance and standardized pull request template.
 - **CR-02 account rules (approved by the supervisor 2026-12-09)**:
   - Added dual phone/email OTP staging and signed-in contact verification, registration duplicate checks with privacy-safe error codes and hashed rate-limit buckets, role-specific profile status/guards, and administrator full-name storage and audit display.
@@ -24,6 +28,8 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 - **Temporary Console OTP Testing Mode (`ADR-032`, `rafay/otp-console`)**: Added `OTP_CONSOLE_ENABLED` (default `"false"`) and `OTP_CONSOLE_UNTIL` (optional ISO cutoff date) via Zod env validation, `ConfigService`, `NotificationsService`, and `MailService` so simulated SMS/email OTP codes print only to the server console during Gate G3 testing without ever appearing in API responses, DB rows, or audit logs.
 
 ### Changed
+- Recorded the 2026-12-10 CR-02-09..13 local verification results: 40 unit suites / 353 tests passed; type-check, lint, build, Prisma validation, OpenAPI export, JSON parsing, and the npm high/critical audit threshold passed. Database-backed checks, unavailable local tools, incomplete requirements, and unpushed GitHub checks remain explicitly blocked or unverified in the test report and RTM.
+- Centralized practitioner reference and vital-range proposals in `src/config/domain-proposals.ts`; the configured hard vital rejection bounds remain active, while unapproved category mappings remain unseeded and unenforced.
 - Recorded the 2026-12-08 cross-repo verification and Gate G4 assessment in `docs/05-quality/reports/TEST_REPORT_2026-12-07.md`, updated UC-13..UC-18 RTM statuses to actual appointment DB E2E PASS evidence, and closed the obsolete M7 stub defect. Gate G4 remains NO pending live mobile/web walkthrough, real HAPI R4, real storage, Android/device, live UC-01..UC-12 regression, and host-bound E2E resolution.
 - Recorded the partial U4 browser review and remaining cross-client verification gaps.
 - Reconciled `docs/05-quality/reports/TEST_REPORT_2026-12-06.md`, `TEST_REPORT_2026-12-07.md`, `DEFECTS.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, and `docs/README.md` against the verified `development` commits (`bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`: `883` automated tests, loopback `UC-01..UC-12`, live `TEST_ADMIN_LIVE=1` MFA, and explicit environment/device Gate G3 blockers).

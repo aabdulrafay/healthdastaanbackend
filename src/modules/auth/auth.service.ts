@@ -29,6 +29,8 @@ import {
   isEncryptedCnic,
   encryptSecret,
   decryptSecret,
+  formatCnic,
+  maskCnic,
 } from '../../common/utils/cnic-crypto.util';
 import {
   VerificationChannel,
@@ -75,12 +77,13 @@ import {
   MfaRecoveryCodesResponseDto,
   StartContactVerificationDto,
   ConfirmContactVerificationDto,
+  RevealIdentityDto,
 } from './dto';
+import { isValidIsoAlpha2, normalizePakistaniPhone } from 'src/common/validators';
 
 // Precomputed valid bcrypt hash for constant-time comparison when user does not exist (ADR-BE-004)
 const DUMMY_BCRYPT_HASH = '$2b$10$APkl1P680V3.8zX8heHQYeyo8hKqy.EYDOeWvkUanHx1FqRRWZ3QC';
-const CNIC_REGEX = /^\d{5}-?\d{7}-?\d{1}$/;
-const FOREIGN_ID_REGEX = /^[A-Za-z0-9-]{4,30}$/;
+const CNIC_REGEX = /^(?:\d{13}|\d{5}-\d{7}-\d)$/;
 const OTP_COOLDOWN_MS = 60 * 1000;
 const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MFA_RATE_WINDOW_MS = 5 * 60 * 1000;
@@ -120,9 +123,10 @@ export class AuthService {
       .toUpperCase()
       .slice(0, 2);
     const nationalId = (dto.nationalId || dto.cnic)?.trim();
-    const isPk = nationalityCode === 'PK';
-
-    this.validateNationalIdentifier(nationalityCode, nationalId);
+    const nationalIdType = dto.nationalIdType || (nationalityCode === 'PK' ? 'cnic' : 'foreign_national_id');
+    const issuingCountry = dto.nationalIdIssuingCountry || (nationalIdType === 'cnic' ? 'PK' : undefined);
+    const isPk = nationalIdType === 'cnic';
+    this.validateNationalIdentifier(nationalIdType, nationalId, issuingCountry);
 
     const normalizedPhone = this.normalizeAndValidatePhone(dto.phone, nationalityCode);
     const normalizedEmail = dto.email.toLowerCase().trim();
@@ -137,8 +141,9 @@ export class AuthService {
       const hmacSecret = this.getCnicHmacSecret();
       cnicLookupHash = hashCnicHmac(nationalId, hmacSecret);
       encryptedCnic = encryptCnic(nationalId, encKey);
-    } else if (nationalId) {
-      cnicLookupHash = this.hashForeignIdentifier(nationalId, nationalityCode);
+    } else if (nationalId && issuingCountry) {
+      cnicLookupHash = this.hashForeignIdentifier(nationalId, issuingCountry);
+      encryptedCnic = encryptSecret(nationalId, this.getCnicEncryptionKey());
     }
 
     await this.enforceRegistrationRateLimit('patient', ipAddress, {
@@ -169,7 +174,9 @@ export class AuthService {
       gender: (dto.gender as Gender) || Gender.unknown,
       nationalityCode,
       passwordHash,
-      nationalId: nationalId ? (isPk ? encryptedCnic! : nationalId) : null,
+      nationalId: nationalId ? encryptedCnic! : null,
+      nationalIdType,
+      nationalIdIssuingCountry: issuingCountry || null,
       isPk,
     };
 
@@ -253,8 +260,10 @@ export class AuthService {
       .slice(0, 2);
 
     const nationalId = (dto.nationalId || dto.cnic)?.trim();
-    const isPk = nationalityCode === 'PK';
-    this.validateNationalIdentifier(nationalityCode, nationalId);
+    const nationalIdType = dto.nationalIdType || (nationalityCode === 'PK' ? 'cnic' : 'foreign_national_id');
+    const issuingCountry = dto.nationalIdIssuingCountry || (nationalIdType === 'cnic' ? 'PK' : undefined);
+    const isPk = nationalIdType === 'cnic';
+    this.validateNationalIdentifier(nationalIdType, nationalId, issuingCountry);
 
     const regNumber = dto.registrationNumber.trim();
 
@@ -263,8 +272,9 @@ export class AuthService {
     if (nationalId && isPk) {
       cnicLookupHash = hashCnicHmac(nationalId, this.getCnicHmacSecret());
       encryptedCnic = encryptCnic(nationalId, this.getCnicEncryptionKey());
-    } else if (nationalId) {
-      cnicLookupHash = this.hashForeignIdentifier(nationalId, nationalityCode);
+    } else if (nationalId && issuingCountry) {
+      cnicLookupHash = this.hashForeignIdentifier(nationalId, issuingCountry);
+      encryptedCnic = encryptSecret(nationalId, this.getCnicEncryptionKey());
     }
 
     const normalizedPhone = this.normalizeAndValidatePhone(dto.phone, nationalityCode);
@@ -315,7 +325,9 @@ export class AuthService {
       category: dto.category as PractitionerCategory,
       qualification: dto.qualification?.trim() || null,
       bio: dto.bio?.trim() || null,
-      nationalId: nationalId ? (isPk ? encryptedCnic! : nationalId) : null,
+      nationalId: nationalId ? encryptedCnic! : null,
+      nationalIdType,
+      nationalIdIssuingCountry: issuingCountry || null,
       isPk,
     };
 
@@ -540,11 +552,7 @@ export class AuthService {
       user = await this.authRepository.findUserByCnicHash(cnicHash);
     } else {
       const normalizedPhone = this.normalizePhone(trimmedIdentifier);
-      user =
-        (normalizedPhone ? await this.authRepository.findUserByPhone(normalizedPhone) : null) ||
-        (normalizedPhone !== trimmedIdentifier
-          ? await this.authRepository.findUserByPhone(trimmedIdentifier)
-          : null);
+      user = normalizedPhone ? await this.authRepository.findUserByPhone(normalizedPhone) : null;
     }
 
     if (!user) {
@@ -2083,6 +2091,10 @@ export class AuthService {
             gender: (payload.gender as Gender) || Gender.unknown,
             registrationNumber: regNum,
             registrationAuthority: payload.registrationAuthority || 'PMDC',
+            nationalIdType: payload.nationalIdType || null,
+            nationalIdEncrypted: payload.nationalId || null,
+            nationalIdIssuingCountry: payload.nationalIdIssuingCountry || null,
+            nationalIdLookupHash: challenge.cnicLookupHash,
             category: payload.category as PractitionerCategory,
             qualification: payload.qualification || null,
             bio: payload.bio || null,
@@ -2214,15 +2226,22 @@ export class AuthService {
 
         if (payload.nationalId) {
           const isPk = Boolean(payload.isPk);
+          const identifierValue = isPk
+            ? decryptCnic(payload.nationalId, this.getCnicEncryptionKey())
+            : decryptSecret(payload.nationalId, this.getCnicEncryptionKey());
+          const identifierType = isPk ? IdentifierType.cnic : IdentifierType.passport;
           await this.authRepository.createPatientIdentifier(
             {
               patientId: patient.id,
               organizationId: systemOrgId,
-              idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
+              idType: identifierType,
               system: isPk
                 ? 'https://healthdastaan.com/fhir/sid/pk-cnic'
-                : 'https://healthdastaan.com/fhir/sid/passport',
-              value: payload.nationalId,
+                : `https://healthdastaan.com/fhir/sid/passport/${payload.nationalIdIssuingCountry}`,
+              value: isPk
+                ? encryptCnic(identifierValue, this.getCnicEncryptionKey())
+                : encryptSecret(identifierValue, this.getCnicEncryptionKey()),
+              issuingCountry: isPk ? 'PK' : payload.nationalIdIssuingCountry,
               lookupHash: challenge.cnicLookupHash,
               verifiedStatus: 'verified',
               verifiedAt: now,
@@ -2230,8 +2249,8 @@ export class AuthService {
             tx,
           );
           newIdentifiersForMpi.push({
-            idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
-            value: payload.nationalId,
+            idType: identifierType,
+            value: identifierValue,
             lookupHash: challenge.cnicLookupHash,
           });
         }
@@ -2988,6 +3007,89 @@ export class AuthService {
     return this.formatUserProfileSummary(user, activeRole);
   }
 
+  async revealOwnIdentity(
+    userId: string,
+    activeRole: string | undefined,
+    dto: RevealIdentityDto,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<{ identityType: string; issuingCountry: string | null; value: string }> {
+    const user = await this.authRepository.findUserById(userId);
+    if (!user) {
+      throw new NotFoundException({
+        errorCode: 'NOT_FOUND',
+        message: 'User profile not found',
+      });
+    }
+    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException({
+        errorCode: 'IDENTITY_RECONFIRMATION_REQUIRED',
+        message: 'Current password verification failed.',
+      });
+    }
+
+    let result:
+      | { identityType: string; issuingCountry: string | null; value: string }
+      | undefined;
+    if (activeRole === 'practitioner' && user.practitioner?.nationalIdEncrypted) {
+      const encrypted = user.practitioner.nationalIdEncrypted;
+      const identityType = user.practitioner.nationalIdType || IdentifierType.cnic;
+      const value = identityType === IdentifierType.cnic
+        ? decryptCnic(encrypted, this.getCnicEncryptionKey())
+        : decryptSecret(encrypted, this.getCnicEncryptionKey());
+      result = {
+        identityType,
+        issuingCountry: user.practitioner.nationalIdIssuingCountry || 'PK',
+        value: identityType === IdentifierType.cnic ? formatCnic(value) : value,
+      };
+    } else {
+      const identifier = user.patient?.identifiers?.find(
+        (item) =>
+          ['cnic', 'passport'].includes(item.idType) && item.verifiedStatus === 'verified',
+      );
+      if (identifier) {
+        const isCnic = identifier.idType === IdentifierType.cnic;
+        const value = isCnic
+          ? isEncryptedCnic(identifier.value)
+            ? decryptCnic(identifier.value, this.getCnicEncryptionKey())
+            : identifier.value.replace(/\D/g, '')
+          : isEncryptedCnic(identifier.value)
+            ? decryptSecret(identifier.value, this.getCnicEncryptionKey())
+            : identifier.value;
+        result = {
+          identityType: identifier.idType,
+          issuingCountry: identifier.issuingCountry || (isCnic ? 'PK' : null),
+          value: isCnic ? formatCnic(value) : value,
+        };
+      }
+    }
+
+    if (!result) {
+      throw new NotFoundException({
+        errorCode: 'IDENTITY_NOT_FOUND',
+        message: 'No verified identity number is available for this profile.',
+      });
+    }
+    if (!this.auditService) {
+      throw new ServiceUnavailableException({
+        errorCode: 'SERVICE_UNAVAILABLE',
+        message: 'Identity reveal auditing is unavailable.',
+      });
+    }
+    await this.auditService.log({
+      actorUserId: userId,
+      patientId: user.patient?.id,
+      actionCode: 'IDENTITY_REVEALED',
+      resourceType: 'identity',
+      outcome: AuditOutcome.success,
+      ipAddress,
+      userAgent,
+      metadata: { identityType: result.identityType, issuingCountry: result.issuingCountry },
+      critical: true,
+    });
+    return result;
+  }
+
   async assertProfileComplete(userId: string, role: string): Promise<void> {
     const user = await this.authRepository.findUserById(userId);
     if (!user) {
@@ -3084,20 +3186,27 @@ export class AuthService {
     return user.phone ? VerificationChannel.phone : VerificationChannel.email;
   }
 
-  private validateNationalIdentifier(nationalityCode: string, nationalId?: string | null): void {
+  private validateNationalIdentifier(
+    nationalIdType: string,
+    nationalId?: string | null,
+    issuingCountry?: string,
+  ): void {
     if (!nationalId) return;
     const trimmed = nationalId.trim();
-    if (nationalityCode === 'PK') {
+    if (nationalIdType === 'cnic') {
       if (!CNIC_REGEX.test(trimmed)) {
         throw new BadRequestException({
-          errorCode: 'BAD_REQUEST',
+          errorCode: 'CNIC_INVALID',
+          field: 'nationalId',
           message: 'Invalid Pakistani CNIC format. Expected format: 12345-1234567-1',
         });
       }
-    } else if (!FOREIGN_ID_REGEX.test(trimmed)) {
+    } else if (!/^[A-Z0-9]{6,9}$/.test(trimmed) || !isValidIsoAlpha2(issuingCountry)) {
+      const countryInvalid = !isValidIsoAlpha2(issuingCountry);
       throw new BadRequestException({
-        errorCode: 'BAD_REQUEST',
-        message: 'Invalid national identifier format for selected nationality.',
+        errorCode: countryInvalid ? 'COUNTRY_CODE_INVALID' : 'PASSPORT_NUMBER_INVALID',
+        field: countryInvalid ? 'nationalIdIssuingCountry' : 'nationalId',
+        message: 'Passport or foreign national ID requires 6–9 letters or digits and an ISO 3166 issuing country.',
       });
     }
   }
@@ -3239,10 +3348,7 @@ export class AuthService {
       return (await this.authRepository.findUserByCnicHash?.(cnicHash)) || null;
     }
     const normalizedPhone = this.normalizePhone(trimmed);
-    return (
-      (normalizedPhone ? await this.authRepository.findUserByPhone(normalizedPhone) : null) ||
-      (normalizedPhone !== trimmed ? await this.authRepository.findUserByPhone(trimmed) : null)
-    );
+    return normalizedPhone ? this.authRepository.findUserByPhone(normalizedPhone) : null;
   }
 
   private async findPendingRegistrationByIdentifierString(identifier: string) {
@@ -3250,9 +3356,11 @@ export class AuthService {
     const trimmed = identifier.trim();
     const isEmail = trimmed.includes('@');
     const isCnic = !isEmail && CNIC_REGEX.test(trimmed);
+    const normalizedPhone = !isEmail && !isCnic ? this.normalizePhone(trimmed) : null;
+    if (!isEmail && !isCnic && !normalizedPhone) return null;
     return this.authRepository.findLatestPendingRegistrationByIdentifier({
       email: isEmail ? trimmed.toLowerCase() : null,
-      phone: !isEmail && !isCnic ? this.normalizePhone(trimmed) || trimmed : null,
+      phone: normalizedPhone,
       cnicLookupHash: isCnic ? this.hashNationalId(trimmed) : null,
     });
   }
@@ -3289,59 +3397,26 @@ export class AuthService {
     return { givenName, familyName, fullName };
   }
 
-  private normalizeAndValidatePhone(phone: string, nationalityCode = 'PK'): string {
-    const normalized = this.normalizePhone(phone, nationalityCode);
-    if (!normalized) {
+  private normalizeAndValidatePhone(phone: string, _nationalityCode = 'PK'): string {
+    const normalized = normalizePakistaniPhone(phone);
+    if (typeof normalized !== 'string' || !/^\+923\d{9}$/.test(normalized)) {
+      const message = 'Use 03XX-XXXXXXX, 03XXXXXXXXX, or +923XXXXXXXXX.';
       throw new BadRequestException({
-        errorCode: 'BAD_REQUEST',
-        message: 'A valid phone number is required.',
-      });
-    }
-    if (nationalityCode.toUpperCase() === 'PK') {
-      if (!/^\+923\d{9}$/.test(normalized)) {
-        throw new BadRequestException({
-          errorCode: 'BAD_REQUEST',
-          message: 'Invalid Pakistani mobile number. Expected 03XXXXXXXXX, 923XXXXXXXXX, or +923XXXXXXXXX.',
-        });
-      }
-    } else if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
-      throw new BadRequestException({
-        errorCode: 'BAD_REQUEST',
-        message: 'Invalid international E.164 phone number.',
+        errorCode: 'PHONE_NUMBER_INVALID',
+        field: 'phone',
+        message,
+        errors: [{ field: 'phone', errorCode: 'PHONE_NUMBER_INVALID', message }],
       });
     }
     return normalized;
   }
 
-  private normalizePhone(phone?: string | null, nationalityCode = 'PK'): string | null {
+  private normalizePhone(phone?: string | null, _nationalityCode = 'PK'): string | null {
     if (!phone) return null;
-    const stripped = phone.trim().replace(/[\s()-]/g, '');
-    if (!stripped) return null;
-
-    if (stripped.startsWith('+')) {
-      const clean = '+' + stripped.slice(1).replace(/\D/g, '');
-      return clean.length >= 8 ? clean : stripped;
-    }
-
-    if (stripped.startsWith('00')) {
-      const clean = '+' + stripped.slice(2).replace(/\D/g, '');
-      return clean.length >= 8 ? clean : stripped;
-    }
-
-    const digits = stripped.replace(/\D/g, '');
-    if (nationalityCode.toUpperCase() === 'PK') {
-      if (digits.startsWith('0') && digits.length === 11) {
-        return '+92' + digits.slice(1);
-      }
-      if (digits.startsWith('92') && digits.length === 12) {
-        return '+' + digits;
-      }
-      if (digits.length === 10 && digits.startsWith('3')) {
-        return '+92' + digits;
-      }
-    }
-
-    return '+' + digits;
+    const normalized = normalizePakistaniPhone(phone);
+    return typeof normalized === 'string' && /^\+923\d{9}$/.test(normalized)
+      ? normalized
+      : null;
   }
 
   getCnicEncryptionKey(): string {
@@ -3551,6 +3626,7 @@ export class AuthService {
           category: user.practitioner.category,
         }
       : null;
+    const identityNumberMasked = this.getMaskedIdentityNumber(user, activeRole);
     const profileRoles = [
       ...(user.patient ? ['patient'] : []),
       ...(user.practitioner ? ['practitioner'] : []),
@@ -3575,6 +3651,7 @@ export class AuthService {
       email: user.email,
       phone: user.phone,
       fullName,
+      identityNumberMasked,
       givenName: user.patient?.givenName || user.practitioner?.givenName || undefined,
       familyName: user.patient?.familyName || user.practitioner?.familyName || undefined,
       profileId: user.patient?.id || user.practitioner?.id || user.adminProfile?.id || undefined,
@@ -3588,6 +3665,59 @@ export class AuthService {
       profilesByRole,
       unverifiedChannels: this.getUnverifiedChannels(user),
     };
+  }
+
+  private getMaskedIdentityNumber(
+    user: UserWithProfiles,
+    activeRole?: string,
+  ): string | null {
+    if (activeRole === 'practitioner' && user.practitioner?.nationalIdEncrypted) {
+      return this.maskIdentityValue(
+        user.practitioner.nationalIdEncrypted,
+        user.practitioner.nationalIdType || IdentifierType.cnic,
+      );
+    }
+
+    const patientIdentifier =
+      user.patient?.identifiers?.find(
+        (identifier) =>
+          ['cnic', 'passport'].includes(identifier.idType) &&
+          identifier.verifiedStatus === 'verified' &&
+          typeof identifier.value === 'string' &&
+          identifier.value.length > 0,
+      ) ||
+      user.patient?.identifiers?.find((identifier) =>
+        ['cnic', 'passport'].includes(identifier.idType) &&
+        typeof identifier.value === 'string' &&
+        identifier.value.length > 0,
+      );
+    if (patientIdentifier) {
+      return this.maskIdentityValue(patientIdentifier.value, patientIdentifier.idType);
+    }
+
+    if (user.practitioner?.nationalIdEncrypted) {
+      return this.maskIdentityValue(
+        user.practitioner.nationalIdEncrypted,
+        user.practitioner.nationalIdType || IdentifierType.cnic,
+      );
+    }
+    return null;
+  }
+
+  private maskIdentityValue(value: string, identityType: string): string {
+    const plaintext = isEncryptedCnic(value)
+      ? identityType === IdentifierType.cnic
+        ? decryptCnic(value, this.getCnicEncryptionKey())
+        : decryptSecret(value, this.getCnicEncryptionKey())
+      : value;
+    if (identityType === IdentifierType.cnic) {
+      const digits = plaintext.replace(/\D/g, '');
+      return digits.length === 13
+        ? maskCnic(digits)
+        : '*'.repeat(Math.max(1, digits.length - 1)) + digits.slice(-1);
+    }
+    if (plaintext.length <= 4) return '*'.repeat(Math.max(1, plaintext.length));
+    return '*'.repeat(plaintext.length - 4) + plaintext.slice(-4);
   }
 
   private getUnverifiedChannels(user: Pick<UserWithProfiles, 'emailVerifiedAt' | 'phoneVerifiedAt'>) {

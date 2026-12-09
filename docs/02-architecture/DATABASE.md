@@ -1,6 +1,6 @@
 # Database Architecture & Row-Level Security (RLS)
 
-> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Prisma schema overview (`53` models, `56` enums, `24` SQL migrations), ERDs, fail-closed PostgreSQL RLS policies, and migration conventions
+> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Existing database architecture plus pending CR-02 schema additions
 
 For column-by-column definitions, foreign keys, and indexes, see [Data Dictionary](../04-data/DATA_DICTIONARY.md).
 
@@ -12,7 +12,7 @@ HealthDastaan runs on **PostgreSQL 16** (Neon managed PostgreSQL in deployed env
 - **`pgcrypto`**: UUID generation (`gen_random_uuid()`) and cryptographic helpers.
 - **`pgvector`**: 384-dimensional vector columns for planned semantic search and RAG (`knowledge_chunks`, `patient_embeddings`).
 - **Fail-Closed Row-Level Security (RLS)**: Enforced via transaction-local PostgreSQL session variables (`set_config(..., true)`) inside `PrismaService.withContext()`.
-- **Schema Count (verified from `prisma/schema.prisma`)**: **53 models** and **56 enums**, managed across **24 SQL migrations** (`prisma/migrations/`). The four additive CR-02 migrations are committed but have not been applied; review their SQL and obtain explicit approval before applying them to Neon development.
+- **Current Prisma schema draft**: **63 models** and **58 enums**; **24 SQL migrations** are present. The additional schema models/enums are not yet represented by migration SQL. The RLS tables/policies described below reflect only the migrated baseline. Review and approve the exact additive SQL, recovery note, grants, and fail-closed RLS policies before applying anything to Neon development.
 
 ---
 
@@ -147,3 +147,7 @@ Standard PostgreSQL superusers and Neon's default owner role (`neondb_owner`) ca
 ### Adding a patient- or organization-scoped table
 
 Use a PascalCase Prisma model and map it to the existing plural snake_case table convention. Map camelCase fields to snake_case columns where names differ. Model ownership with the relevant UUID foreign keys and add indexes for the actual owner and date filters. Identify how reads and writes establish owner or tenant context. Review the migration for fail-closed RLS and verify it with the unprivileged runtime role using isolated test data. Apply the migration through the [runbook](../06-operations/RUNBOOK.md).
+
+### Pending CR-02 schema review
+
+The current worktree adds practitioner reference tables, record-version and correction-request tables, profile-change requests, and identity-country fields to `schema.prisma`. These are schema drafts only: there is no generated migration SQL or recovery note, no migration has run, and the new record/request tables do not yet have reviewed fail-closed RLS policies. Obtain approval of the exact additive SQL and recovery note before applying anything to the Neon development branch. Do not deploy the corresponding routes before schema, privileges, and RLS are verified.

@@ -16,6 +16,7 @@ import { PrismaService } from 'src/database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { FileUploadValidator } from 'src/common/validators/file-upload.validator';
+import { getPkrFeePairErrors } from 'src/common/validators';
 import {
   QueryDirectoryPractitionersDto,
   UpdatePractitionerProfileDto,
@@ -135,6 +136,26 @@ export class PractitionersService {
         });
 
         if (existingRole) {
+          const feeErrors = getPkrFeePairErrors(
+            dto.feeAmount !== undefined
+              ? dto.feeAmount
+              : existingRole.feeAmount === null
+                ? null
+                : Number(existingRole.feeAmount),
+            dto.feeNightAmount !== undefined
+              ? dto.feeNightAmount
+              : existingRole.feeNightAmount === null
+                ? null
+                : Number(existingRole.feeNightAmount),
+            dto.feeCurrency !== undefined ? dto.feeCurrency : existingRole.feeCurrency,
+          );
+          if (feeErrors.length) {
+            throw new BadRequestException({
+              errorCode: 'FEE_INVALID',
+              message: 'The day and night consultation fees must be valid PKR amounts.',
+              errors: feeErrors,
+            });
+          }
           await tx.practitionerRole.update({
             where: { id: existingRole.id },
             data: {
@@ -152,6 +173,18 @@ export class PractitionersService {
             });
           }
         } else {
+          const feeErrors = getPkrFeePairErrors(
+            dto.feeAmount,
+            dto.feeNightAmount,
+            dto.feeCurrency ?? 'PKR',
+          );
+          if (feeErrors.length) {
+            throw new BadRequestException({
+              errorCode: 'FEE_INVALID',
+              message: 'The day and night consultation fees must be valid PKR amounts.',
+              errors: feeErrors,
+            });
+          }
           const orgMember = await tx.organizationMember.findFirst({
             where: { userId: user.id, status: 'active' },
             orderBy: { createdAt: 'asc' },

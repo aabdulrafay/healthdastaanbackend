@@ -11,14 +11,14 @@ import {
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminRole } from '@prisma/client';
+import { IsPersonName, normalizePersonName } from 'src/common/validators';
 
 export class UpdateAdminDto {
   @ApiPropertyOptional({ example: 'Zainab Ahmed' })
   @IsOptional()
   @IsString()
-  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
-  @MaxLength(100, { message: 'fullName must not exceed 100 characters' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   fullName?: string;
 
   @ApiPropertyOptional({
@@ -57,8 +57,7 @@ export class UpdateAdminDto {
 export class UpdateAdminNameDto {
   @ApiProperty({ example: 'Zainab Ahmed', minLength: 2, maxLength: 100 })
   @IsString()
-  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
-  @MaxLength(100, { message: 'fullName must not exceed 100 characters' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   fullName: string;
 }

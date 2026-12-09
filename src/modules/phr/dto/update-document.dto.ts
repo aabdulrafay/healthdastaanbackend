@@ -3,6 +3,12 @@ import { IsOptional, IsEnum, IsString, MaxLength } from 'class-validator';
 import { DocumentStatus } from '@prisma/client';
 
 export class UpdateDocumentDto {
+  @ApiPropertyOptional({ example: 'Corrected the title after reviewing the uploaded report' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+
   @ApiPropertyOptional({
     enum: DocumentStatus,
     example: DocumentStatus.superseded,

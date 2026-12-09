@@ -1,6 +1,6 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
+> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
@@ -25,6 +25,10 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 
 | ID | Severity | Repo | File | Use Case | Status | Summary |
 |---|---|---|---|---|---|---|
+| **`DEF-CR02-09-13-MIGRATION`** | **High** | `healthdastaanbackend` | `prisma/schema.prisma`, migrations and RLS | CR-02-09..13 | **Blocked pending SQL review and approval** | The current Prisma schema draft has 10 more models and 2 more enums than the migrated baseline. No migration SQL/recovery note or RLS for the new history/change-request tables has been reviewed; no migration was run. |
+| **`DEF-CR02-12-CORRECTION`** | **High** | `healthdastaanbackend` | `src/modules/phr/`, notifications | CR-02-12 | **Open** | Provider-authored correction request create/list/review routes, author notification, correction/decline audit, and zero-trust tests are not implemented. |
+| **`DEF-CR02-13-LOCKS`** | **High** | `healthdastaanbackend` | `src/modules/auth/`, `src/modules/practitioners/`, `src/modules/organizations/` | CR-02-13 | **Open** | Locked-field checks and profile-change request create/list/cancel/review/apply flows are not implemented. |
+| **`DEF-CR02-10-REFERENCE`** | **High** | `healthdastaanbackend` | `src/modules/reference/`, `src/modules/practitioners/` | CR-02-10 | **Partial; proposal review required** | Capability/reference groundwork is present, but mappings remain unseeded, practitioner registration/approval checklist integration is incomplete, and focused guard/authorization tests are outstanding. |
 | **`DEF-CR02-CI-01`** | **High** | `healthdastaanbackend` | `src/modules/auth/auth.service.ts`, `auth.repository.ts` | `UC-01`, CR-02-01 | **Closed in `ef97131`; CI verified in `48239769335`** | Promotion E2E run 164 failed OTP finalization because Prisma attempted to deserialize PostgreSQL `void` from an advisory-lock query. Auth verification now uses `$executeRaw`; the successful follow-up CI run passed all 16 E2E suites. |
 | **`DEF-CR02-CI-02`** | **High** | `healthdastaanbackend` | `src/common/decorators/require-complete-profile.decorator.ts`, guarded controllers | CR-02-03 | **Closed in `e582332`; CI verified in `48239769335`** | The decorator registered `ProfileCompletionGuard` before JWT authentication, causing protected requests to return 401 instead of profile/role results. The metadata-only decorator and explicit guard order now allow authentication and role checks to run first; the successful CI E2E run validates the fix. |
 | **`DEF-CR02-CI-03`** | **Medium** | `healthdastaanbackend` | `test/approval-bypass.e2e-spec.ts`, `test/use-cases.e2e-spec.ts`, `test/uc07-uc12.e2e-spec.ts` | E2E fixtures | **Closed in `c9443f5`; CI verified in `48239769335`** | Completed the synthetic patient, practitioner and clinic profile fixtures and isolated the outbox retry test. The successful run passed all 16 E2E suites / 268 tests. |

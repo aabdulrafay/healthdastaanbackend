@@ -10,6 +10,12 @@ import {
 } from '@prisma/client';
 
 export class UpdateAllergyDto {
+  @ApiPropertyOptional({ example: 'Corrected after confirming the product ingredients' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+
   @ApiPropertyOptional({
     enum: AllergyClinicalStatus,
     example: AllergyClinicalStatus.resolved,

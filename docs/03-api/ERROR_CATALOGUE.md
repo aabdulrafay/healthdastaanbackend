@@ -1,6 +1,6 @@
 # API error catalogue
 
-> **Status:** Current standard · **Last updated:** 2026-12-08
+> **Status:** Current standard · **Last updated:** 2026-12-10
 
 Every standard HTTP error has this envelope.
 
@@ -17,7 +17,7 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 
 ## Registry
 
-43 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
+70 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
 
 | Code | HTTP | Availability | Meaning | When | English | Urdu | Client action |
 |---|---:|---|---|---|---|---|---|
@@ -64,6 +64,33 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 | `NATIONAL_ID_ALREADY_REGISTERED` | 409 | current | National identity already registered | Registration matches a linked patient identity lookup hash | This CNIC or passport is already registered. Sign in or reset your password. | یہ شناختی کارڈ یا پاسپورٹ پہلے سے رجسٹرڈ ہے۔ سائن اِن کریں یا اپنا پاس ورڈ دوبارہ ترتیب دیں۔ | Show next to the national identity field without identifying the other account. |
 | `PROFILE_INCOMPLETE` | 403 | current | Required profile details are missing | A profile-gated action is requested before the active role profile is complete | Complete your profile before performing this action. | یہ کارروائی کرنے سے پہلے اپنا پروفائل مکمل کریں۔ | Use `missingFields` to guide the user to the profile editor. |
 | `CONTACT_ALREADY_VERIFIED` | 409 | current | Contact is already verified | A user starts verification for an already verified contact without proposing a new value | This contact value is already verified. | رابطے کی اس معلومات کی پہلے ہی تصدیق ہو چکی ہے۔ | Prompt the user to choose a new value if they intend to change the contact. |
+| `PHONE_NUMBER_INVALID` | 400 | current | Pakistani mobile format invalid | A contact phone is not one of the supported Pakistani mobile forms | Enter a valid Pakistani mobile number. | درست پاکستانی موبائل نمبر درج کریں۔ | Show inline beside the phone field. |
+| `CONTACT_IDENTIFIER_INVALID` | 400 | current | Contact identifier invalid | Login, OTP, or password-recovery identifier is not a valid email, supported Pakistani mobile, or permitted CNIC value | Enter a valid email address, Pakistani mobile number, or permitted CNIC. | درست ای میل، پاکستانی موبائل نمبر یا مجاز شناختی کارڈ نمبر درج کریں۔ | Show inline beside the identifier field; international phone numbers are not supported. |
+| `EMAIL_INVALID` | 400 | current | Email format invalid | Email is malformed or exceeds 254 characters | Enter a valid email address. | درست ای میل ایڈریس درج کریں۔ | Show inline beside the email field. |
+| `NAME_INVALID` | 400 | current | Person name invalid | Name is outside the 2–100 character English/Urdu letter allowlist | Enter a name using 2 to 100 letters. | 2 سے 100 حروف پر مشتمل نام درج کریں۔ | Show inline beside the name field. |
+| `DATE_OF_BIRTH_INVALID` | 400 | current | Date of birth invalid | Date is malformed, in the future, or over 120 years old | Enter a valid date of birth. | تاریخِ پیدائش درست درج کریں۔ | Show inline beside the date field. |
+| `CNIC_INVALID` | 400 | current | CNIC format invalid | CNIC is not exactly 13 digits, with or without the accepted dashes | Enter 13 CNIC digits. | شناختی کارڈ کے 13 ہندسے درج کریں۔ | Show inline beside the CNIC field. No checksum is used. |
+| `PASSPORT_NUMBER_INVALID` | 400 | current | Passport or foreign ID invalid | Value is not 6–9 letters or digits | Enter 6 to 9 letters or digits. | 6 سے 9 حروف یا ہندسے درج کریں۔ | Show inline beside the identity field. |
+| `COUNTRY_CODE_INVALID` | 400 | current | Issuing country invalid | Issuing country is not an uppercase ISO 3166 alpha-2 code | Select a valid issuing country. | درست جاری کنندہ ملک منتخب کریں۔ | Show inline beside the issuing-country field. |
+| `PMDC_NUMBER_INVALID` | 400 | current | PMDC registration format invalid | PMDC number does not match `1–7 digits-1–2 letters` | Enter the PMDC number in the expected format, such as 12345-P. | PMDC نمبر مطلوبہ فارمیٹ میں درج کریں، مثلاً 12345-P۔ | Show inline beside the registration-number field. |
+| `FEE_INVALID` | 400 | current | Consultation fee invalid | Fee is fractional or outside PKR 0–50,000 | Enter a whole amount from PKR 0 to PKR 50,000. | 0 سے 50,000 پاکستانی روپے تک مکمل رقم درج کریں۔ | Show inline beside the fee field. |
+| `FEE_CURRENCY_INVALID` | 400 | current | Consultation fee currency invalid | Consultation fee currency is not PKR | Consultation fees must be denominated in PKR. | مشاورتی فیس پاکستانی روپے میں ہونی چاہیے۔ | Show inline beside the fee currency. |
+| `VITAL_VALUE_INVALID` | 400 | current | Vital measurement invalid | Vital value or required component is missing or malformed | Enter a valid measurement. | درست پیمائش درج کریں۔ | Show inline beside the measurement field. |
+| `VITAL_VALUE_OUT_OF_RANGE` | 400 | current | Vital measurement outside supported bounds | Measurement is outside its configured physical validation range | Check the measurement and its unit. | پیمائش اور اس کی اکائی دیکھیں۔ | Show inline beside the measurement; do not present this as a clinical diagnosis. |
+| `VITAL_UNIT_INVALID` | 400 | current | Vital unit invalid | Unit is not supported or conflicts with the measurement | Select a supported measurement unit. | معاون پیمائشی اکائی منتخب کریں۔ | Show inline beside the unit field. |
+| `VITAL_MEASUREMENT_TIME_INVALID` | 400 | current | Measurement time invalid | Time is malformed, in the future, or before date of birth | Enter a valid measurement time. | پیمائش کا درست وقت درج کریں۔ | Show inline beside the measurement time. |
+| `BLOOD_PRESSURE_INVALID` | 400 | current | Blood pressure pair invalid | Systolic is not greater than diastolic or a component is missing | Check both blood pressure values. | فشارِ خون کی دونوں قدریں دیکھیں۔ | Show one error for the blood pressure pair. |
+| `VITAL_CODE_UNSUPPORTED` | 400 | current | Vital code unsupported | Vital measurement uses an unrecognized LOINC code | Select a supported vital measurement. | معاون اہم پیمائش منتخب کریں۔ | Keep the measurement unavailable until a supported code is selected. |
+| `RECORD_NOT_EDITABLE_BY_PATIENT` | 403 | current | Record was not patient-entered | Patient attempts to change a practitioner- or organization-authored record | This record cannot be changed by you. Request a correction from its author. | آپ یہ ریکارڈ تبدیل نہیں کر سکتے۔ مصنف سے تصحیح کی درخواست کریں۔ | Offer a correction-request flow when available. |
+| `RECORD_AMENDMENT_REASON_REQUIRED` | 400 | current | Amendment reason missing | Patient changes a self-entered record after the edit window without a reason | Enter a reason for this amendment. | اس ترمیم کی وجہ درج کریں۔ | Show inline beside the reason field. |
+| `RECORD_TYPE_INVALID` | 400 | current | Record history type unsupported | History route received a resource type without version-history support | Select a supported record type. | معاون ریکارڈ کی قسم منتخب کریں۔ | Return to the record and retry with a supported type. |
+| `PRACTITIONER_CAPABILITY_REQUIRED` | 403 | current | Practitioner lacks required capability | Practitioner category does not grant the requested clinical write capability | Your practitioner category does not allow this action. | آپ کے معالج کے زمرے میں اس کارروائی کی اجازت نہیں ہے۔ | Show an access message; do not retry as another role. |
+| `CAPABILITY_CHANGE_REQUIRED` | 400 | current | Capability change missing | Capability update contains no supported flag | Select at least one capability to update. | تبدیلی کے لیے کم از کم ایک صلاحیت منتخب کریں۔ | Keep the update form open and identify missing fields. |
+| `REFERENCE_NOT_FOUND` | 404 | current | Practitioner category reference unavailable | Requested category code does not exist | This practitioner category is unavailable. | یہ معالج زمرہ دستیاب نہیں ہے۔ | Refresh reference data and retry only if the category remains active. |
+| `VALIDATION_FAILED` | 400 | current | Validation failed | DTO fields fail validation and no more specific code is available | Check your entries and try again. | اپنی درج کردہ معلومات دیکھیں اور دوبارہ کوشش کریں۔ | Use `errors[]` for field-level recovery. |
+| `IDENTITY_RECONFIRMATION_REQUIRED` | 401 | current | Identity re-confirmation failed | Current-password verification for the reveal flow fails | Re-confirm your identity and try again. | اپنی شناخت کی دوبارہ تصدیق کریں اور دوبارہ کوشش کریں۔ | Keep the full identity value hidden. |
+| `IDENTITY_NOT_FOUND` | 404 | current | Verified identity unavailable | The profile has no verified identity value to reveal | No verified identity number is available. | تصدیق شدہ شناختی نمبر دستیاب نہیں ہے۔ | Keep the masked state and contact support if needed. |
+| `IDENTIFIER_ALREADY_REGISTERED` | 409 | current | Identity already linked elsewhere | A verified identifier is linked to another patient record | This identity number is already registered. | یہ شناختی نمبر پہلے سے رجسٹرڈ ہے۔ | Do not reveal the other patient's identity or details. |
 
 ## Runtime mapping and compatibility
 

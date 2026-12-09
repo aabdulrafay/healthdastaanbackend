@@ -23,6 +23,7 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { IdentityModule } from './modules/identity/identity.module';
 import { MailModule } from './modules/mail/mail.module';
 import { SharedModule } from './modules/shared/shared.module';
+import { ReferenceModule } from './modules/reference/reference.module';
 import { PractitionersModule } from './modules/practitioners/practitioners.module';
 
 @Module({
@@ -116,6 +117,7 @@ import { PractitionersModule } from './modules/practitioners/practitioners.modul
     IdentityModule,
     MailModule,
     SharedModule,
+    ReferenceModule,
     PractitionersModule,
   ],
   providers: [

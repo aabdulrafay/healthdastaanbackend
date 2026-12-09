@@ -2,7 +2,7 @@
 
 # HealthDastaan – Priority Use Cases (stabilization & M7, 2026-12-07)
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization and M7 Appointments workflows (`UC-01`–`UC-18`)
+> **Status:** Partial update · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization, M7 Appointments, and CR-02 supplemental scenarios
 
 These 18 use cases are the priority workflows for stabilization, M7 Appointments, and the demo. They do NOT replace the complete functional specifications. The full scope is in `docs/01-requirements/UNIFIED_SRS_v6.md` and `docs/01-requirements/M1-M10_TEAM_REVIEW.md`.
 
@@ -195,6 +195,30 @@ Main flow:
 3. Inside one transaction, backend transitions `appointments.status` to `fulfilled` (`completedAt = now`), creates a linked `Encounter` (`appointmentId`, `status: finished`, `encounterClass: virtual` for `online` or `ambulatory` for `in_person`, `periodStart: startTime`, `periodEnd: now`), queues `Encounter` in `fhir_sync_outbox`, and writes `APPOINTMENT_COMPLETED` to `audit_log`.
 Must reject: completing before `startTime` or completing a `cancelled` / already `fulfilled` appointment (400 `APPOINTMENT_NOT_COMPLETABLE`); completing by another doctor or non-practitioner (403); pending practitioner or limited `applicationToken` (403).
 Endpoints: POST /v1/appointments/:id/complete.
+
+## CR-02-09..13 supplemental acceptance scenarios
+
+These scenarios supplement the approved requirements in [CR-02_REFINEMENT_RULES.md](CR-02_REFINEMENT_RULES.md). They are not a declaration that all paths are implemented or verified.
+
+### CR-02-09 Shared validation
+Main flow: normalize supported Pakistani phone inputs, trimmed lowercase email, names, national IDs, PMDC numbers, PKR fees, and recognized vital measurements on the backend; return field-specific error codes. Publish the machine-readable contract for client parity.
+Must reject: unsupported foreign phone input, malformed or oversized email, names with digits, invalid CNIC length, malformed PMDC number, non-ISO issuing country, fractional/out-of-range fees, impossible vital values, invalid measurement time, and invalid blood-pressure pairs. Do not invent a CNIC checksum or clinical warning bands.
+
+### CR-02-10 Practitioner capabilities
+Main flow: resolve the approved practitioner category from server-side reference data and authorize each clinical write by capability; audit super-admin capability changes with a reason.
+Must reject: client-supplied capability claims, unapproved practitioners, missing reference mapping, and categories without the required capability. Proposed category and qualification mappings remain unseeded until review.
+
+### CR-02-11 Own identity reveal
+Main flow: show masked identity by default; require current-password or fresh-OTP re-confirmation for a rate-limited, audited one-time reveal with `Cache-Control: no-store`.
+Must reject: another user's identity, stale or missing re-confirmation, and requests over the rate limit.
+
+### CR-02-12 Record correction and history
+Main flow: permit owner edits to self-entered records during the configured window; afterward require a reason and preserve the previous version; soft-remove with `entered-in-error`; permit history reads only to the owner or a clinician with category consent.
+Must reject: patient edits to practitioner/organization records, hard deletion, history access without ownership or active consent, and post-window amendments without a reason. Provider correction requests must be routed to the author; that flow is not yet implemented.
+
+### CR-02-13 Locked profile fields
+Main flow: lock patient identity after the first consent, appointment, verification, or record link; lock approved professional/organization registration fields; process permitted updates through an audited, reviewed change request.
+Must reject: direct updates to locked fields, changes by unauthorized reviewers, and approvals that skip transactional MPI duplicate checks or the required FHIR update. Change-request routes and lock enforcement are not yet implemented.
 
 ## Demo flow (all 12 use cases joined)
 1. Patient registers and verifies OTP (UC-01).
