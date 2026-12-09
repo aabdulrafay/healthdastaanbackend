@@ -50,6 +50,9 @@ The local fix changes the auth verification transaction's advisory-lock and `set
 | E2E suite compilation (`--testNamePattern='a^'`) | PASS: 16 suites / 268 tests loaded and skipped |
 | `git diff --check` | PASS |
 | Local database-backed E2E | NOT RUN; Docker engine unavailable |
-| CI run `48238749753` after guard-order fix | FAIL: 1 of 16 suites; 4 of 268 tests. The other 15 suites passed; failed demo-flow requests showed incomplete practitioner and clinic profile fixtures. |
+| CI run `48239769335` | PASS: backend lint, 38 unit suites / 334 tests, migrations, seed, restricted-role provisioning, build, OpenAPI verification, and 16 E2E suites / 268 tests |
+| Docker Build Check `48239769312` | PASS |
+| Documentation `48239769316` | PASS |
+| AI Service CI `48239769306` | PASS |
 
-Run `48238749753` confirms the guard-order fix: all prior 401s are gone, and the CI failure is now four requests blocked because the use-case demo's practitioner and clinic fixtures lack required profile fields. The local fixture update adds practitioner qualification/address and clinic contact information; it has not yet been rerun in CI. The approval E2E patient and outbox fixtures were also corrected in `e582332`. CI lint, unit, migration, seed, build and OpenAPI steps passed; the Docker build and Documentation workflows passed. The run used its disposable PostgreSQL service; no Neon development or production database was contacted.
+CI run `48239769335` validates the guard ordering and completed fixtures; all backend checks and E2E tests passed. The workflow used its disposable PostgreSQL service; no Neon development or production database was contacted. The four additive Prisma migrations remain unapplied on Neon pending the approved migration review.
