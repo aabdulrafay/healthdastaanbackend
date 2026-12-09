@@ -653,6 +653,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
   describe('2. Unauthenticated (401) & Current Account Eligibility', () => {
     const guardedSamples: RouteSpec[] = [
       { method: 'GET', path: '/v1/auth/me' },
+      { method: 'POST', path: '/v1/me/identity/reveal' },
       { method: 'POST', path: '/v1/auth/switch-role' },
       { method: 'POST', path: '/v1/auth/roles/practitioner' },
       { method: 'GET', path: '/v1/phr/me' },

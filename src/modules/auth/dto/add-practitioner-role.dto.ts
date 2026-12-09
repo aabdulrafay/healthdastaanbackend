@@ -4,22 +4,31 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  Length,
-  Matches,
-  MinLength,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsPersonName,
+  IsIsoCountryCode,
+  IsPmdcNumberForAuthority,
+  normalizeCountryCode,
+  normalizePersonName,
+  normalizeRegistrationAuthority,
+  normalizeRegistrationNumber,
+} from 'src/common/validators';
 import { PractitionerCategoryDto } from './register-practitioner.dto';
 
 export class AddPractitionerRoleDto {
   @ApiProperty({ example: '12345-P', description: 'Medical council registration / license number' })
   @IsNotEmpty({ message: 'registrationNumber is required' })
   @IsString()
-  @Length(3, 50, { message: 'registrationNumber must be between 3 and 50 characters' })
+  @Transform(({ value, obj }) => normalizeRegistrationNumber(value, obj))
+  @IsPmdcNumberForAuthority()
   registrationNumber: string;
 
   @ApiPropertyOptional({ example: 'PMDC', default: 'PMDC' })
   @IsOptional()
   @IsString()
+  @Transform(({ value }) => normalizeRegistrationAuthority(value))
   registrationAuthority?: string;
 
   @ApiPropertyOptional({
@@ -29,15 +38,15 @@ export class AddPractitionerRoleDto {
   })
   @IsOptional()
   @IsString()
-  @Length(2, 2, { message: 'registrationCountry must be a 2-letter ISO country code' })
-  @Matches(/^[A-Za-z]{2}$/, { message: 'registrationCountry must be a valid 2-letter code' })
+  @Transform(({ value }) => normalizeCountryCode(value))
+  @IsIsoCountryCode()
   registrationCountry?: string;
 
   @ApiPropertyOptional({ example: 'PK', description: 'Snake case alias for registrationCountry' })
   @IsOptional()
   @IsString()
-  @Length(2, 2, { message: 'registration_country must be a 2-letter ISO country code' })
-  @Matches(/^[A-Za-z]{2}$/, { message: 'registration_country must be a valid 2-letter code' })
+  @Transform(({ value }) => normalizeCountryCode(value))
+  @IsIsoCountryCode()
   registration_country?: string;
 
   @ApiProperty({
@@ -64,18 +73,22 @@ export class AddPractitionerRoleDto {
   @ApiPropertyOptional({ example: 'Dr. Ayesha Siddiqui' })
   @IsOptional()
   @IsString()
-  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   fullName?: string;
 
   @ApiPropertyOptional({ example: 'Ayesha' })
   @IsOptional()
   @IsString()
-  @MinLength(1, { message: 'givenName cannot be empty' })
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   givenName?: string;
 
   @ApiPropertyOptional({ example: 'Siddiqui' })
   @IsOptional()
   @IsString()
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   familyName?: string;
 
   @ApiPropertyOptional({

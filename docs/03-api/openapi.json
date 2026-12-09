@@ -1223,6 +1223,60 @@
         ]
       }
     },
+    "/v1/phr/records/{recordType}/{id}/history": {
+      "get": {
+        "operationId": "PhrController_getRecordHistory",
+        "parameters": [
+          {
+            "name": "recordType",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Record history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrListEnvelopeResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Ownership or consent required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Get record version history for the owner or a clinician with active category consent",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      }
+    },
     "/v1/phr/conditions": {
       "post": {
         "operationId": "PhrController_createCondition",
@@ -5087,6 +5141,68 @@
         ]
       }
     },
+    "/v1/me/identity/reveal": {
+      "post": {
+        "operationId": "IdentityRevealController_reveal",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevealIdentityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Full identity number returned once; response is not cacheable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "identityType": {
+                      "type": "string",
+                      "example": "cnic"
+                    },
+                    "issuingCountry": {
+                      "type": "string",
+                      "nullable": true,
+                      "example": "PK"
+                    },
+                    "value": {
+                      "type": "string",
+                      "example": "12345-1234567-1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Password re-confirmation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Reveal the authenticated user’s own identity number after password re-confirmation",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
     "/v1/identity/review-tasks": {
       "get": {
         "description": "Returns paginated identity review tasks. Filter by status (open, confirmed_same, confirmed_different, dismissed) and/or patientId.",
@@ -8219,6 +8335,93 @@
         ]
       }
     },
+    "/v1/reference/practitioner-categories": {
+      "get": {
+        "operationId": "ReferenceController_listPractitionerCategories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Cached practitioner category reference list"
+          }
+        },
+        "summary": "List active practitioner categories and capability flags",
+        "tags": [
+          "Reference"
+        ]
+      }
+    },
+    "/v1/reference/qualifications": {
+      "get": {
+        "operationId": "ReferenceController_listQualifications",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Cached qualification reference list"
+          }
+        },
+        "summary": "List active practitioner qualification references",
+        "tags": [
+          "Reference"
+        ]
+      }
+    },
+    "/v1/reference/specializations": {
+      "get": {
+        "operationId": "ReferenceController_listSpecializations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Cached specialization reference list"
+          }
+        },
+        "summary": "List active practitioner specialization references",
+        "tags": [
+          "Reference"
+        ]
+      }
+    },
+    "/v1/admin/reference/practitioner-categories/{code}/capabilities": {
+      "patch": {
+        "operationId": "ReferenceAdminController_updateCapabilities",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCapabilitiesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Capability flags updated"
+          },
+          "403": {
+            "description": "Super admin role required"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Update practitioner capabilities with an audited reason",
+        "tags": [
+          "Reference Administration"
+        ]
+      }
+    },
     "/v1/practitioners/me": {
       "get": {
         "operationId": "PractitionersController_getMe",
@@ -8725,6 +8928,28 @@
           "rls"
         ]
       },
+      "FieldValidationErrorDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "phone"
+          },
+          "errorCode": {
+            "type": "string",
+            "example": "PHONE_NUMBER_INVALID"
+          },
+          "message": {
+            "type": "string",
+            "example": "Use a Pakistani mobile number in an accepted format."
+          }
+        },
+        "required": [
+          "field",
+          "errorCode",
+          "message"
+        ]
+      },
       "ErrorResponseDto": {
         "type": "object",
         "properties": {
@@ -8747,6 +8972,12 @@
             "type": "string",
             "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
             "description": "Unique request tracing UUID"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldValidationErrorDto"
+            }
           }
         },
         "required": [
@@ -8918,7 +9149,12 @@
           "value": {
             "type": "string",
             "example": "AB1234567",
-            "description": "Identifier value or credential (Pakistani CNIC will be AES-256-GCM encrypted and indexed with HMAC-SHA256)"
+            "description": "Identifier value (CNIC and passport values are encrypted at rest)"
+          },
+          "issuingCountry": {
+            "type": "string",
+            "example": "PK",
+            "description": "ISO 3166 alpha-2 issuing country for passport identifiers"
           },
           "organizationId": {
             "type": "string",
@@ -9351,6 +9587,10 @@
             "example": true,
             "description": "Active state of observation (set false for soft delete)"
           },
+          "reason": {
+            "type": "string",
+            "example": "Corrected after reviewing the home monitor reading"
+          },
           "effectiveTime": {
             "type": "string",
             "example": "2026-11-10T09:15:00.000Z",
@@ -9421,6 +9661,10 @@
       "UpdateConditionDto": {
         "type": "object",
         "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Corrected following a new assessment"
+          },
           "clinicalStatus": {
             "type": "string",
             "enum": [
@@ -9617,6 +9861,10 @@
       "UpdateMedicationStatementDto": {
         "type": "object",
         "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Updated after checking the medication label"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -9737,6 +9985,10 @@
       "UpdateAllergyDto": {
         "type": "object",
         "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Corrected after confirming the product ingredients"
+          },
           "clinicalStatus": {
             "type": "string",
             "enum": [
@@ -9808,6 +10060,10 @@
       "UpdateDocumentDto": {
         "type": "object",
         "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Corrected the title after reviewing the uploaded report"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -9840,8 +10096,8 @@
           },
           "phone": {
             "type": "string",
-            "example": "+923009998877",
-            "description": "Valid E.164 or 7-15 digit phone number"
+            "example": "0300-9998877",
+            "description": "Pakistani mobile number; stored in E.164 format"
           },
           "isEmergency": {
             "type": "boolean",
@@ -10212,7 +10468,7 @@
           "phone": {
             "type": "string",
             "example": "+923001234567",
-            "description": "Required mobile phone number (E.164 or PK 03XXXXXXXXX)"
+            "description": "Pakistani mobile; accepted input is stored as E.164"
           },
           "password": {
             "type": "string",
@@ -10263,12 +10519,25 @@
           "nationalId": {
             "type": "string",
             "example": "42101-1234567-1",
-            "description": "National ID or CNIC for PK"
+            "description": "CNIC or 6–9-character passport/foreign national ID"
           },
           "cnic": {
             "type": "string",
             "example": "42101-1234567-1",
             "description": "Backwards-compatible CNIC field"
+          },
+          "nationalIdType": {
+            "type": "string",
+            "enum": [
+              "cnic",
+              "passport",
+              "foreign_national_id"
+            ]
+          },
+          "nationalIdIssuingCountry": {
+            "type": "string",
+            "example": "PK",
+            "description": "ISO 3166 alpha-2 issuing country for passport/foreign ID"
           },
           "acceptedTerms": {
             "type": "boolean",
@@ -10355,7 +10624,8 @@
           },
           "phone": {
             "type": "string",
-            "example": "+923001234567"
+            "example": "+923001234567",
+            "description": "Pakistani mobile; accepted input is stored as E.164"
           },
           "password": {
             "type": "string",
@@ -10462,6 +10732,19 @@
             "type": "string",
             "example": "42101-1234567-1",
             "description": "Legacy alias for CNIC/National ID"
+          },
+          "nationalIdType": {
+            "type": "string",
+            "enum": [
+              "cnic",
+              "passport",
+              "foreign_national_id"
+            ]
+          },
+          "nationalIdIssuingCountry": {
+            "type": "string",
+            "example": "PK",
+            "description": "ISO 3166 alpha-2 issuing country for passport/foreign ID"
           },
           "acceptedTerms": {
             "type": "boolean",
@@ -10782,6 +11065,11 @@
             "type": "object",
             "example": "Fatima Khan"
           },
+          "identityNumberMasked": {
+            "type": "object",
+            "example": "*****-*******-1",
+            "description": "Masked identity number for the authenticated user only"
+          },
           "givenName": {
             "type": "string",
             "example": "Fatima"
@@ -10928,6 +11216,12 @@
             "type": "string",
             "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
             "description": "Unique request tracing UUID"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldValidationErrorDto"
+            }
           },
           "retryAfterSeconds": {
             "type": "integer",
@@ -11392,6 +11686,18 @@
           "code"
         ]
       },
+      "RevealIdentityDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "example": "CurrentPassword123!"
+          }
+        },
+        "required": [
+          "currentPassword"
+        ]
+      },
       "ResolveReviewTaskDto": {
         "type": "object",
         "properties": {
@@ -11531,8 +11837,8 @@
           },
           "phone": {
             "type": "string",
-            "example": "+92518463000",
-            "description": "Official telephone / UAN of the organization"
+            "example": "0300-1234567",
+            "description": "Pakistani mobile number; stored in E.164 format"
           },
           "address": {
             "type": "string",
@@ -11556,8 +11862,8 @@
           },
           "admin_phone": {
             "type": "string",
-            "example": "+923001234567",
-            "description": "Direct mobile phone of the organization admin"
+            "example": "03001234567",
+            "description": "Pakistani mobile number; stored in E.164 format"
           },
           "admin_password": {
             "type": "string",
@@ -12367,6 +12673,28 @@
         "required": [
           "code"
         ]
+      },
+      "UpdateCapabilitiesDto": {
+        "type": "object",
+        "properties": {
+          "canPrescribeMedicines": {
+            "type": "boolean"
+          },
+          "canOrderLabTests": {
+            "type": "boolean"
+          },
+          "canRecordDiagnoses": {
+            "type": "boolean"
+          },
+          "canWriteClinicalNotes": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          }
+        }
       },
       "UpdatePractitionerProfileDto": {
         "type": "object",

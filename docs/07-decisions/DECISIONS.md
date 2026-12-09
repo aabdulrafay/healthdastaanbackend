@@ -1,8 +1,26 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..033 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..036 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-032 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-036 to ADR-001, Newest First)
+
+### ADR-036: Capability-Based Practitioner Writes
+- **Status**: Approved requirement; implementation partial
+- **Context**: Clinical write permissions must follow an approved practitioner category rather than client-supplied role or category claims.
+- **Decision**: Enforce named capabilities on protected writes and fail closed when no approved category mapping exists. Only `super_admin` may change capability flags, with a reason and audit record. Proposed category and qualification mappings remain unseeded until review.
+- **Consequences**: Current guards cover medication-request and diagnosis writes. Reference-table migrations, reviewed data, broader endpoint coverage, and focused role tests remain release gates.
+
+### ADR-035: Locked Identity and Professional Fields
+- **Status**: Approved requirement; implementation pending
+- **Context**: Identity and professional-registration changes can affect MPI matching, verification, consent, and clinical attribution.
+- **Decision**: Lock patient identity fields after the first consent, appointment, verification, or record link; lock practitioner and organization registration fields after approval. Route permitted changes through an auditable, reviewed change request, with identity encryption and an atomic MPI/FHIR update.
+- **Consequences**: Direct patch attempts must return `409 FIELD_LOCKED`. Change-request routes, lock checks, transactional application, RLS, and tests are not yet implemented.
+
+### ADR-034: Amend Clinical Records Instead of Deleting
+- **Status**: Approved requirement; implementation partial
+- **Context**: Patient corrections must preserve the prior clinical record and provenance.
+- **Decision**: Allow the patient to edit self-entered records during the configured correction window. After the window, require a reason and preserve a version as an amendment; removals use `entered-in-error` rather than hard deletion. Provider-authored records require a correction request to the author.
+- **Consequences**: Version snapshots and patient-author checks are in the current worktree. Migration/RLS approval, correction-request review/notification flows, and full test coverage remain release gates.
 
 ### ADR-033: Registration Duplicate Feedback Without Account Enumeration
 - **Status**: Approved with CR-02 — 2026-12-09

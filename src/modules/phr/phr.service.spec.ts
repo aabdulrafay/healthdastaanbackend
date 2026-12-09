@@ -12,7 +12,7 @@ import { ConsentService } from '../consent/consent.service';
 import { ConsentRepository } from '../consent/consent.repository';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
-import { DocumentType, IdentifierType } from '@prisma/client';
+import { DocumentStatus, DocumentType, IdentifierType } from '@prisma/client';
 
 describe('PhrService', () => {
   let service: PhrService;
@@ -38,7 +38,11 @@ describe('PhrService', () => {
   beforeEach(() => {
     phrRepository = {
       findPatientByUserId: jest.fn(),
-      findPatientById: jest.fn(),
+      findPatientById: jest.fn().mockResolvedValue({
+        id: 'patient-uuid-1',
+        userId: mockUser.id,
+        dob: null,
+      }),
       updatePatient: jest.fn(),
       createPatientIdentifier: jest.fn(),
       updatePatientIdentifier: jest.fn(),
@@ -77,6 +81,7 @@ describe('PhrService', () => {
       findDocumentReferences: jest.fn(),
       findDocumentReferenceById: jest.fn(),
       updateDocumentReference: jest.fn(),
+      findRecordVersions: jest.fn(),
     } as any;
 
     configService = {
@@ -213,8 +218,8 @@ describe('PhrService', () => {
       ] as any);
 
       const list = await service.listIdentifiers(mockUser);
-      expect(list[0].value).toBe('42201-*******-1');
-      expect((list[0] as any).maskedValue).toBe('42201-*******-1');
+      expect(list[0].value).toBe('*****-*******-1');
+      expect((list[0] as any).maskedValue).toBe('*****-*******-1');
       expect(list[1].value).toBe('[Legacy Hash - Re-verification Required]');
     });
   });
@@ -275,7 +280,8 @@ describe('PhrService', () => {
         codeDisplay: 'Heart rate',
         category: 'vital_signs' as any,
         valueNumeric: 72,
-        unit: 'beats/minute',
+        unit: '/min',
+        unitCode: '/min',
       };
       const createdObs = { id: 'obs-1', ...validObsDto };
       phrRepository.createObservation.mockResolvedValue(createdObs as any);
@@ -288,7 +294,16 @@ describe('PhrService', () => {
       phrRepository.findObservationById.mockResolvedValue({
         id: 'obs-1',
         patientId: 'patient-uuid-1',
+        organizationId: SYSTEM_ORGANIZATION_ID,
+        recordedByUserId: mockUser.id,
+        createdAt: new Date(),
         isActive: true,
+        category: 'vital-signs',
+        code: '8867-4',
+        valueNumeric: 72,
+        unit: '/min',
+        unitCode: '/min',
+        effectiveTime: new Date(),
       } as any);
       phrRepository.updateObservation.mockResolvedValue({ id: 'obs-1', isActive: false } as any);
 
@@ -298,6 +313,7 @@ describe('PhrService', () => {
         'obs-1',
         expect.objectContaining({ isActive: false }),
         expect.anything(),
+        expect.objectContaining({ changeStatus: 'entered-in-error' }),
       );
     });
   });
@@ -330,6 +346,119 @@ describe('PhrService', () => {
       await expect(
         service.uploadDocument(mockUser, null as any, { docType: DocumentType.lab_report }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    describe('Patient-entered record lifecycle', () => {
+      const patientDocument = {
+        id: 'doc-1',
+        patientId: 'patient-uuid-1',
+        organizationId: SYSTEM_ORGANIZATION_ID,
+        uploadedByUserId: mockUser.id,
+        createdAt: new Date(),
+        status: DocumentStatus.current,
+        description: 'Original title',
+      };
+
+      beforeEach(() => {
+        phrRepository.findPatientById.mockResolvedValue({ userId: mockUser.id } as any);
+        phrRepository.findDocumentReferenceById.mockResolvedValue(patientDocument as any);
+        phrRepository.updateDocumentReference.mockImplementation(
+          async (_id, data) => ({ ...patientDocument, ...data }) as any,
+        );
+      });
+
+      it('versions patient edits inside the 24-hour window', async () => {
+        await service.updateDocument(mockUser, patientDocument.id, {
+          description: 'Corrected title',
+        });
+
+        expect(phrRepository.updateDocumentReference).toHaveBeenCalledWith(
+          patientDocument.id,
+          { description: 'Corrected title' },
+          expect.objectContaining({ patientId: patientDocument.patientId }),
+          expect.objectContaining({
+            actorUserId: mockUser.id,
+            changeStatus: 'edited',
+            reason: null,
+          }),
+        );
+      });
+
+      it('requires a reason to amend after the edit window', async () => {
+        phrRepository.findDocumentReferenceById.mockResolvedValueOnce({
+          ...patientDocument,
+          createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+        } as any);
+
+        await expect(
+          service.updateDocument(mockUser, patientDocument.id, { description: 'Amended title' }),
+        ).rejects.toThrow(BadRequestException);
+        expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
+      });
+
+      it('records removal as entered-in-error without hard deleting the document', async () => {
+        await service.updateDocument(mockUser, patientDocument.id, {
+          status: DocumentStatus.entered_in_error,
+        });
+
+        expect(phrRepository.updateDocumentReference).toHaveBeenCalledWith(
+          patientDocument.id,
+          { status: DocumentStatus.entered_in_error },
+          expect.anything(),
+          expect.objectContaining({ changeStatus: 'entered-in-error' }),
+        );
+      });
+
+      it('does not allow patients to change practitioner-entered documents', async () => {
+        phrRepository.findDocumentReferenceById.mockResolvedValueOnce({
+          ...patientDocument,
+          uploadedByUserId: 'another-user',
+        } as any);
+
+        await expect(
+          service.updateDocument(mockUser, patientDocument.id, { description: 'Changed' }),
+        ).rejects.toThrow(ForbiddenException);
+        expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
+      });
+
+      it('returns version history to the owning patient', async () => {
+        const history = [{ version: 1, changeStatus: 'edited', reason: null }];
+        phrRepository.findConditionById.mockResolvedValue({
+          id: 'condition-1',
+          patientId: mockUser.patientId,
+        } as any);
+        phrRepository.findRecordVersions.mockResolvedValue(history as any);
+
+        await expect(
+          service.getRecordHistory(mockUser, 'condition', 'condition-1'),
+        ).resolves.toEqual(history);
+        expect(phrRepository.findRecordVersions).toHaveBeenCalledWith(
+          mockUser.patientId,
+          'condition',
+          'condition-1',
+          expect.objectContaining({ patientId: mockUser.patientId }),
+        );
+      });
+
+      it('denies clinician history access without active category consent', async () => {
+        const practitionerUser: AuthenticatedUser = {
+          id: 'doctor-user-1',
+          roles: ['practitioner'],
+          status: 'active',
+          practitionerId: 'practitioner-uuid-1',
+          practitionerVerificationStatus: 'approved',
+        };
+        phrRepository.findConditionById.mockResolvedValue({
+          id: 'condition-1',
+          patientId: 'patient-uuid-1',
+        } as any);
+        consentService.hasActiveConsent.mockResolvedValue(false);
+
+        await expect(
+          service.getRecordHistory(practitionerUser, 'condition', 'condition-1'),
+        ).rejects.toThrow(ForbiddenException);
+        expect(phrRepository.findRecordVersions).not.toHaveBeenCalled();
+      });
     });
 
     it('should reject file upload if file has SVG extension or mime type', async () => {
@@ -545,7 +674,7 @@ describe('PhrService', () => {
         category: 'vital-signs',
         code: '8867-4',
         codeSystem: 'http://loinc.org',
-        unit: 'beats/min',
+        unit: '/min',
         unitCode: '/min',
         valueNumeric: 72,
         organizationId: spoofedOrgId,
@@ -619,6 +748,7 @@ describe('PhrService', () => {
         idType: IdentifierType.passport,
         system: 'passport',
         value: 'AB1234567',
+        issuingCountry: 'US',
         organizationId: spoofedOrgId,
       });
       expect(phrRepository.createPatientIdentifier).toHaveBeenCalledWith(

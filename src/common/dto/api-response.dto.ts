@@ -2,6 +2,17 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export const WRONG_PORTAL_DESTINATIONS = ['mobile', 'admin'] as const;
 
+export class FieldValidationErrorDto {
+  @ApiProperty({ example: 'phone' })
+  field: string;
+
+  @ApiProperty({ example: 'PHONE_NUMBER_INVALID' })
+  errorCode: string;
+
+  @ApiProperty({ example: 'Use a Pakistani mobile number in an accepted format.' })
+  message: string;
+}
+
 export class ErrorResponseDto {
   @ApiProperty({ example: 400, description: 'HTTP status code' })
   statusCode: number;
@@ -17,6 +28,9 @@ export class ErrorResponseDto {
     description: 'Unique request tracing UUID',
   })
   requestId: string;
+
+  @ApiPropertyOptional({ type: [FieldValidationErrorDto] })
+  errors?: FieldValidationErrorDto[];
 }
 
 export class RateLimitedResponseDto extends ErrorResponseDto {

@@ -29,6 +29,34 @@ const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
 const KNOWN_ERROR_CODES = new Set<string>([
   ...Object.values(STATUS_CODE_TO_ERROR_CODE),
   'DATABASE_ERROR',
+  'VALIDATION_FAILED',
+  'VITAL_VALUE_INVALID',
+  'VITAL_VALUE_OUT_OF_RANGE',
+  'VITAL_UNIT_INVALID',
+  'VITAL_MEASUREMENT_TIME_INVALID',
+  'BLOOD_PRESSURE_INVALID',
+  'VITAL_CODE_UNSUPPORTED',
+  'RECORD_NOT_EDITABLE_BY_PATIENT',
+  'RECORD_AMENDMENT_REASON_REQUIRED',
+  'RECORD_TYPE_INVALID',
+  'PRACTITIONER_CAPABILITY_REQUIRED',
+  'CAPABILITY_CHANGE_REQUIRED',
+  'REFERENCE_NOT_FOUND',
+  'IDENTITY_RECONFIRMATION_REQUIRED',
+  'IDENTITY_NOT_FOUND',
+  'IDENTIFIER_ALREADY_REGISTERED',
+  'IDENTIFIER_ALREADY_REGISTERED',
+  'PHONE_NUMBER_INVALID',
+  'CONTACT_IDENTIFIER_INVALID',
+  'EMAIL_INVALID',
+  'NAME_INVALID',
+  'DATE_OF_BIRTH_INVALID',
+  'PMDC_NUMBER_INVALID',
+  'COUNTRY_CODE_INVALID',
+  'CNIC_INVALID',
+  'PASSPORT_NUMBER_INVALID',
+  'FEE_INVALID',
+  'FEE_CURRENCY_INVALID',
   'PRACTITIONER_NOT_APPROVED',
   'PRACTITIONER_REJECTED',
   'REJECTION_REASON_REQUIRED',
@@ -121,6 +149,18 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         }
         if (typeof resp.field === 'string') {
           extraFields.field = resp.field;
+        }
+        if (
+          Array.isArray(resp.errors) &&
+          resp.errors.every(
+            (fieldError) =>
+              fieldError &&
+              typeof fieldError.field === 'string' &&
+              typeof fieldError.errorCode === 'string' &&
+              typeof fieldError.message === 'string',
+          )
+        ) {
+          extraFields.errors = resp.errors;
         }
         if (Array.isArray(resp.missingFields) && resp.missingFields.every((field) => typeof field === 'string')) {
           extraFields.missingFields = resp.missingFields;

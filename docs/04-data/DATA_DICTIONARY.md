@@ -1,8 +1,8 @@
-# HealthDastaan Database Data Dictionary (`53` Models — CR-02 Schema Updated)
+# HealthDastaan Database Data Dictionary (`63` Prisma Models — CR-02 Schema Draft)
 
-- **Last Updated:** 2026-12-09 (`feat/b1-account-rules`)
-- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`53` models, `56` enums), `prisma/migrations/*` (`24` migrations), `prisma/sql/create_app_role.sql`
-- **Migration status:** Four additive CR-02 migrations are pending SQL review and approval; no database has been migrated by this task.
+- **Last Updated:** 2026-12-10
+- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`63` models, `58` enums), `prisma/migrations/*` (`24` migrations), `prisma/sql/create_app_role.sql`
+- **Migration status:** The additional CR-02 schema draft is not represented by a migration; no database has been migrated by this task. Existing RLS counts below describe the migrated baseline, not the current schema draft.
 
 > **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
 > - **Fail-Closed RLS (`consents`, `audit_log`) & Forced Patient RLS (`patients`, `patient_identifiers`):** Replaced `ELSE true` / `WITH CHECK (true)` fallbacks with `app_is_admin()` (`app.is_admin`) and `app_is_system()` (`app.system_context`); enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.
@@ -22,7 +22,7 @@
 
 ---
 
-## 2. Row-Level Security (RLS) Classification (`53` Tables)
+## 2. Row-Level Security (RLS) Classification (53 migrated baseline tables)
 
 All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdastaan_app`). Policies use session variables set via `set_config(..., true)` per transaction (`DbContext` / `PrismaService.withContext`).
 
@@ -63,7 +63,7 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 
 ---
 
-## 4. Detailed Table-by-Table Data Dictionary (`44` Tables)
+## 4. Detailed Table-by-Table Data Dictionary (44 documented baseline tables)
 
 ### Table 1: `users` — RLS: **NO** | MPI Dependency: **Account Association (`user_id`, `phone`, `status`)**
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
@@ -702,6 +702,23 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | **FHIR Outbox / Sync Job Table (`fhir_sync_queue`)** | `UC-05` step 4, `UC-09` step 5, `UC-M5-11`, `UC-M5-12` | `Bundle` sync | Replaces removed manual `POST /v1/fhir/patients/:id/sync` endpoint for automatic asynchronous HAPI synchronization. |
 
 ---
+
+## CR-02-10..13 schema additions in the current worktree (not migrated)
+
+The following Prisma models and fields are draft, additive schema changes only. They are not yet represented by an approved SQL migration, and no database has been migrated. Do not deploy the code until the SQL, recovery note, grants, indexes, and RLS policies are reviewed and approved.
+
+| Model/table | Purpose | Current implementation status |
+|---|---|---|
+| `practitioner_category_references` | Capability flags for practitioner categories | Schema/reference endpoints exist; proposed rows are not seeded; capability lookup fails closed without approved data. |
+| `qualification_references` | Reviewed practitioner qualification vocabulary | Schema exists; proposed list is not seeded. |
+| `specialization_references` | Reviewed practitioner specialization vocabulary | Schema exists; proposed list is not seeded. |
+| `practitioner_category_qualifications`, `practitioner_category_specializations` | Category eligibility joins | Schema exists; proposed mappings are not seeded. |
+| `record_versions` | Immutable prior snapshots, reason, actor, and change status | Schema and update-path groundwork exist; RLS policy and history tests are pending. |
+| `record_correction_requests` | Patient requests to authors for corrections | Schema only; request, author notification, review routes, audit, and RLS policies are not implemented. |
+| `profile_change_requests` | Approval-based changes to locked patient/professional/organization fields | Schema only; locks, create/list/cancel/review/approve/reject flows, encryption handling, MPI checks, FHIR updates, audit, and RLS are not implemented. |
+| Identity registration fields | Issuing-country and practitioner identity metadata | Prisma schema and service work exist; migration SQL and data-backfill review are pending. |
+
+This draft does not claim that CR-02-09..13 is complete. Existing sections above retain their earlier audit snapshots; reconcile their table and enum counts after the approved migration and full dictionary review.
 
 ## 6. Enum Definitions Reference (`54` Enums in `schema.prisma`)
 

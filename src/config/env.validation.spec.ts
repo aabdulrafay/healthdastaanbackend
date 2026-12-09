@@ -14,10 +14,22 @@ describe('validateEnv', () => {
   it('defaults OTP_CONSOLE_ENABLED to "false" and allows empty OTP_CONSOLE_UNTIL', () => {
     const parsed = validateEnv({ ...baseValidEnv, OTP_CONSOLE_UNTIL: '' });
 
+    expect(parsed.RECORD_EDIT_WINDOW_HOURS).toBe(24);
     expect(parsed.OTP_CONSOLE_ENABLED).toBe('false');
     expect(parsed.OTP_CONSOLE_UNTIL).toBeUndefined();
     expect(parsed.SMS_PROVIDER_URL).toBeUndefined();
     expect(parsed.SMS_PROVIDER_API_KEY).toBeUndefined();
+  });
+
+  it('accepts a non-negative whole record edit window and rejects fractional or negative values', () => {
+    expect(validateEnv({ ...baseValidEnv, RECORD_EDIT_WINDOW_HOURS: '12' }).RECORD_EDIT_WINDOW_HOURS)
+      .toBe(12);
+    expect(() =>
+      validateEnv({ ...baseValidEnv, RECORD_EDIT_WINDOW_HOURS: '-1' }),
+    ).toThrow(/RECORD_EDIT_WINDOW_HOURS/);
+    expect(() =>
+      validateEnv({ ...baseValidEnv, RECORD_EDIT_WINDOW_HOURS: '1.5' }),
+    ).toThrow(/RECORD_EDIT_WINDOW_HOURS/);
   });
 
   it('accepts OTP_CONSOLE_ENABLED="true", valid ISO date OTP_CONSOLE_UNTIL, and optional SMS settings', () => {
