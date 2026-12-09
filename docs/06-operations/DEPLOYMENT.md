@@ -38,7 +38,9 @@ flowchart TD
 | [`codeql.yml`](../../.github/workflows/codeql.yml) | Push, PR, schedule | GitHub CodeQL SAST for TypeScript/JS & Python |
 | [`secret-scan.yml`](../../.github/workflows/secret-scan.yml) | Push & PR | Gitleaks secret detection across git history (`.gitleaks.toml`) |
 | [`dependency-audit.yml`](../../.github/workflows/dependency-audit.yml) | Push, PR, schedule | `npm audit` and `pip-audit` CVE checks |
-| [`container-scan.yml`](../../.github/workflows/container-scan.yml) | Push, PR, schedule | Trivy container vulnerability scan |
+| [`container-scan.yml`](../../.github/workflows/container-scan.yml) | Push, PR, schedule | Blocking Trivy HIGH/CRITICAL scan of backend and AI service images |
+
+The AI service image refreshes Debian security packages before installing Python dependencies, including `libc-bin`, `libc6`, OpenSSL, and zstd. Main-branch run `48270051976` failed because the image still contained `libc-bin`/`libc6` `2.41-12+deb13u5`; Trivy identified HIGH `CVE-2026-136270`, fixed in `2.41-12+deb13u6`. The targeted package upgrade is in `fix/container-scan-libc`; CI retest is pending.
 
 ---
 

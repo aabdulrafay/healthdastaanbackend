@@ -56,3 +56,9 @@ The local fix changes the auth verification transaction's advisory-lock and `set
 | AI Service CI `48239769306` | PASS |
 
 CI run `48239769335` validates the guard ordering and completed fixtures; all backend checks and E2E tests passed. The workflow used its disposable PostgreSQL service; no Neon development or production database was contacted. The four additive Prisma migrations remain unapplied on Neon pending the approved migration review.
+
+## Main branch container scan follow-up
+
+Main commit `37ef4ec` failed the `Security - Container Scan` workflow (`48270051976`) on the AI service image. Trivy reported two HIGH package findings for `CVE-2026-136270` in Debian `libc-bin` and `libc6`, installed as `2.41-12+deb13u5`; the scanner lists `2.41-12+deb13u6` as fixed. The Dockerfile refreshed OpenSSL/zstd but did not include the glibc packages in its `--only-upgrade` list.
+
+The local fix on `fix/container-scan-libc` adds `libc-bin` and `libc6` to that targeted upgrade list. Local Docker validation is unavailable on this host; a PR workflow scan is required to verify the image. At the time of inspection, Backend CI, Docker Build Check, Documentation, AI Service CI, CodeQL, dependency audit, and secret scan had passed; CD was still in progress.

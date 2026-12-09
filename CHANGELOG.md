@@ -31,6 +31,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 - Added the patient-scoped Book of Life timeline across seven clinical record types (DEF-HIGH-14).
 - Protected login and consent withdrawal from disablement, rejected unapproved flags, and documented authoritative flag metadata and audited updates (DEF-MED-15).
 - Patched the AI service Debian runtime OpenSSL and zstd packages (CI-03).
+- Added `libc-bin` and `libc6` to the AI service Debian security-package upgrade after main-branch Trivy run `48270051976` detected `CVE-2026-136270`; the fix is local on `fix/container-scan-libc` and awaits CI retest.
 - **Dependency Vulnerabilities & Security Workflow Hardening (`CI-02` / `CI-03`, `fix/ci-02-03-security-deps`)**:
   - Upgraded `zod` (`^4.6.7`, updated `ZodError.issues` in `src/config/env.validation.ts`), aligned `prisma`/`@prisma/client` (`6.12.0`), and applied targeted npm `overrides` (`body-parser`, `multer`, `js-yaml`, `lodash`, `picomatch`, `tmp`, `glob`) without major NestJS upgrades — eliminating all `16` High/Critical advisories (`npm audit --audit-level=high` exits `0`).
   - Hardened `.github/workflows/container-scan.yml` (pinned `trivy-action` SHA `v0.36.0`, blocking `exit-code: '1'`, added `ai-service/Dockerfile` scan), raised `.github/workflows/dependency-audit.yml` to `--audit-level=high`, removed dead `develop` branch triggers, and stripped unused global `npm`/`corepack` from `Dockerfile` runtime stage (`./node_modules/.bin/prisma`).
