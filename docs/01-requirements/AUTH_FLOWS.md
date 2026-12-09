@@ -1,6 +1,6 @@
 # Authentication and account lifecycle
 
-> **Status:** Current standard for S2-2 (Backend Implemented) · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** Mobile, web and admin authentication flows
+> **Status:** Current standard · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Mobile, web and admin authentication flows
 
 This document specifies required behavior. The [open mismatch table](../05-quality/DEFECTS.md#21-auth-flow-mismatches) records implementation gaps. User-facing error strings belong in the U1 error catalogue. The normative inputs are [UC-01–UC-04](USE_CASES.md), [M1](M1-M10_TEAM_REVIEW.md#m1--authentication-and-role-management), [SRS](UNIFIED_SRS_v6.md) FR-001, FR-002 and FR-097, and [team decisions](../05-quality/DEFECTS.md#1-team-business-decisions--conflict-resolutions-authoritative). FR-003 concerns profile changes and FR-004–FR-010 concern PHR measurements. Apply CONF-05's split signup routes where UC-01 and UC-03 refer to the older combined route. See the [validation reference](../05-quality/VALIDATION_SPEC.md) for DTO details.
 
@@ -17,7 +17,7 @@ Patient, practitioner and organization sign-in accept a registered email, phone 
 
 ## Registration and account states
 
-Registration start validates input and stages a short-lived challenge. Verification atomically claims the unexpired, unused challenge, checks duplicates and commits permanent records. Resend replaces the previous code and resets attempts. Abandoned challenges expire. Use an opaque challenge reference, with the purpose bound server-side. Phone OTP is required for patient registration under FR-001. Send verification through the contact required by each flow, and send recovery only through a verified recovery channel.
+Registration start validates input and stages independent phone and email OTP challenges, each with a 10-minute expiry, attempt limit, and resend cooldown. Registration checks phone, email, and national identity before sending OTP and returns field-specific duplicate codes without identifying another account; checks are limited by IP and HMACed identifier, and repeated duplicate attempts are audited without raw identifiers. Permanent account/profile/identifier records are created atomically only after both channels verify. Resend requires a channel and invalidates only that channel's prior code. Abandoned challenges expire and do not reserve identifiers. This is the approved CR-02-01/02 implementation contract.
 
 ### Patient
 
@@ -28,14 +28,17 @@ sequenceDiagram
     participant D as Identity and database
     M->>A: POST /v1/auth/register/patient
     A->>D: Stage normalized details and verification challenge
-    A-->>M: Challenge reference and SMS OTP delivery
+    A-->>M: Challenge reference; dispatch phone SMS and email OTP
     opt Resend after cooldown
-        M->>A: POST /v1/auth/resend-otp
-        A-->>M: Rotate code and return retry timing
+        M->>A: POST /v1/auth/resend-otp { channel }
+        A-->>M: Rotate that channel's code and return retry timing
     end
-    M->>A: POST /v1/auth/verify-otp
-    A->>D: Claim challenge and atomically resolve MPI and create account
-    A-->>M: Verified, continue to sign-in
+    loop Until both channels are verified
+        M->>A: POST /v1/auth/verify-otp { channel, code }
+        A-->>M: Remaining unverified channels; never return a code
+    end
+    A->>D: Atomically resolve MPI and create account after both verifications
+    A-->>M: Account created; continue to sign-in
 ```
 
 ### Practitioner
@@ -47,8 +50,8 @@ sequenceDiagram
     participant V as Verification admin
     alt New practitioner
         C->>A: POST /v1/auth/register/practitioner
-        A-->>C: Stage challenge and send OTP
-        C->>A: POST /v1/auth/verify-otp
+        A-->>C: Stage challenge and dispatch phone and email OTPs
+        C->>A: POST /v1/auth/verify-otp once per channel
         A-->>C: Pending application and limited application session
     else Verified patient adding practitioner role
         C->>A: POST /v1/auth/roles/practitioner with patient session
@@ -77,8 +80,8 @@ sequenceDiagram
     participant A as Registration API
     participant V as Platform reviewer
     W->>A: POST /v1/organizations/register
-    A-->>W: Stage application and send OTP to administrator contact
-    W->>A: POST /v1/auth/verify-otp
+    A-->>W: Stage application and dispatch phone and email OTPs
+    W->>A: POST /v1/auth/verify-otp once per channel
     A->>A: Atomically create organization, verified user and membership
     A-->>W: Organization pending approval
     V->>A: Review and approve organization
@@ -86,6 +89,14 @@ sequenceDiagram
 ```
 
 Account verification, professional approval and organization membership are separate. An active account can have a pending practitioner profile or pending organization membership. Organization approval maps to stored status `verified`. Rejection or suspension removes organization access. Account suspension or lock denies use of all scopes while effective.
+
+### Legacy contact verification and contact changes
+
+Existing non-admin accounts may sign in when one contact channel is unverified. `GET /v1/auth/me` reports `unverifiedChannels` and role-specific `profile` / `profilesByRole` values (`complete`, `incomplete`, or `pending_review`) with stable `missingFields` codes. A signed-in user starts and confirms verification at `POST /v1/auth/me/verify/start` and `POST /v1/auth/me/verify/confirm` using the selected channel and OTP. For a changed email or phone, start accepts `newValue`; the new contact remains pending until confirmation, then the prior contact receives a security notice. Admin accounts use their separate provisioned/MFA flow.
+
+The server guards profile-dependent actions, including appointment booking, slot creation, consent grant, and shared-patient workflows. An incomplete profile returns `403 PROFILE_INCOMPLETE` with `missingFields`; profile read/update, contact verification, logout, and public legal pages remain available for remediation. Practitioner review and organization approval remain distinct eligibility gates.
+
+Patient profile requirements are full name, date of birth, sex, nationality, verified CNIC/passport and verified phone/email. Practitioner requirements are category, registration authority/number, qualification, specialization, fee, practice address, credential documents and verified phone/email; after these are present the profile remains `pending_review` until approval. Organization staff requirements are organization name/type, official email and phone; approval then determines review state.
 
 ## Sign-in
 
@@ -136,13 +147,14 @@ The `mfaToken` expires after five minutes, binds the account, challenge, portal 
 
 | Field | Standard |
 |---|---|
-| Email | Trim, lowercase for identity lookup, validate with backend email validation. Required for platform admins and for official and administrator email on organization signup. Organization emails max 255 characters. Patient email is optional and does not replace the FR-001 phone check. |
+| Email | Trim, lowercase for identity lookup, validate with backend email validation. Required for patient and practitioner registration, platform admins, and official and administrator email on organization signup. Organization emails max 255 characters. |
 | Phone | Pakistani mobile accepts `03XXXXXXXXX` or `+923XXXXXXXXX`, with equivalent `923XXXXXXXXX` input normalized to the same `+92` form. Strip formatting separators and require exactly ten national digits starting with 3. Apply nationality-aware E.164 validation to supported international numbers. Organization facility contact may use a valid landline. |
 | CNIC | Remove display dashes and store a 13-digit normalized identity for encrypted storage and HMAC lookup per CONF-01. Display `XXXXX-XXXXXXX-X` during collection and mask the middle seven digits after save. Use nationality-specific rules for other identifiers. Never return a raw saved CNIC to the client. |
 | Names | Trim human-readable Unicode text. Patient/practitioner requires full name (minimum two characters) or given name (minimum one), with optional family name. Organization legal name 2–255 characters and administrator name 2–100. |
 | Date of birth | Calendar date `YYYY-MM-DD`, strictly in the past and within 125 years. Collect for patient signup under UC-01. Apply the same date validation on practitioner signup when supplied. |
 | Password | Preserve exactly as entered. Backend `IsStrongPassword` requires at least eight characters, an ASCII uppercase letter, an ASCII lowercase letter, a digit and at least one symbol from the validator set `@$!%*?&#^()_+-=[]{}|;:,.<>`. Apply to new passwords, including reset. Sign-in follows the login DTO's minimum length of eight. |
 | OTP | Six decimal digits as a string. Backend enforces 10-minute expiry, 5 failed attempts, 3 resend requests per 60 seconds, and a 60-second per-challenge resend cooldown returning `429 RATE_LIMITED` with `retryAfterSeconds` / `Retry-After`. |
+| Registration OTP channel | `verify-otp` and `resend-otp` require `channel: phone|email`. Registration responses return only `unverifiedChannels`; OTP values are never in API responses. |
 | Credential file | Use the backend validator defaults of PDF (`application/pdf`), JPEG (`image/jpeg`) and PNG (`image/png`) with maximum 5 MiB (5,242,880 bytes) per file. Verify file signatures, reject SVG and empty or truncated files, and expose files only to the owner and authorized reviewers. |
 
 ## Auth error and state contract
@@ -164,7 +176,9 @@ Use the backend response envelope and request ID. Handle by `errorCode` and HTTP
 | `OTP_EXPIRED` | 400 | Challenge expired; restart or resend if eligible. |
 | `RATE_LIMITED` | 429 | Throttle, 60s resend cooldown, or MFA factor attempt limit reached (`Retry-After` + `retryAfterSeconds`). |
 | `WRONG_PORTAL` | 403 | Valid credentials for an active account with no eligible role for the requested portal. Optional top-level `destination` is `mobile` when the only effective role is patient or `admin` for a platform administrator. Other mismatches omit the field. |
-| `CONFLICT` | 409 | Generic duplicate or concurrent conflict; deterministic response for parallel same-CNIC registrations. |
+| `CONFLICT` | 409 | Generic concurrent conflict; field-specific duplicates use `PHONE_ALREADY_REGISTERED`, `EMAIL_ALREADY_REGISTERED`, or `NATIONAL_ID_ALREADY_REGISTERED`. |
+| `PROFILE_INCOMPLETE` | 403 | Profile-gated action denied; response includes `missingFields`. |
+| `PHONE_ALREADY_REGISTERED`, `EMAIL_ALREADY_REGISTERED`, `NATIONAL_ID_ALREADY_REGISTERED` | 409 | Field-specific registration/contact duplicate; no value or details about the other account. |
 | `REGISTRATION_CONFLICT`, `ACCOUNT_EXISTS` | 409 | Existing signup conflict variants maintained for client compatibility. |
 | `DUPLICATE_REGISTRATION_NUMBER` | 409 | Existing practitioner license duplicate. |
 | `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `INVALID_STATUS_TRANSITION` | 400, 401, 403, 400 | Generic validation, unusable session, denied operation, and workflow state-transition guard codes. |
@@ -174,6 +188,8 @@ Use the backend response envelope and request ID. Handle by `errorCode` and HTTP
 | `NOT_FOUND`, `INTERNAL_SERVER_ERROR`, `DATABASE_ERROR` | 404, 500, 400 | Missing-resource, internal failure, and generic Prisma request-error mappings. |
 
 ## Sessions, refresh and logout
+
+Administrator provisioning requires a 2–100 character full name. `PATCH /v1/admin/me/name` updates the signed-in administrator's own name; `PATCH /v1/admin/admins/:id` permits a super admin to update another administrator. Admin lists, details, and audit responses expose the actor name, using `Name not set` for legacy rows; historical audit events are not rewritten.
 
 | Client | Session handling |
 |---|---|

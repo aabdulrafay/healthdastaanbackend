@@ -84,10 +84,56 @@ export class NotificationsService implements OnModuleInit {
       );
       return { success: true, simulated: true };
     }
-
     this.logger.log(
       `[SIMULATED SMS] Dispatched ${purpose} OTP to ${this.maskPhone(phone)} (code redacted)`,
     );
+    return { success: true, simulated: true };
+  }
+
+  async sendContactChangeNotice(phone: string): Promise<{ success: boolean; simulated?: boolean }> {
+    const smsWebhook = getConfigString(
+        this.configService,
+        'app.sms.providerUrl',
+        'SMS_PROVIDER_URL',
+      );
+    if (smsWebhook) {
+      const smsApiKey = getConfigString(
+          this.configService,
+          'app.sms.providerApiKey',
+          'SMS_PROVIDER_API_KEY',
+        );
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const response = await fetch(smsWebhook, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(smsApiKey ? { Authorization: `Bearer ${smsApiKey}` } : {}),
+          },
+          body: JSON.stringify({
+            to: phone,
+            message:
+              'Your HealthDastaan account phone number was changed. Contact support if you did not make this change.',
+            purpose: 'contact_change_notice',
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+        if (!response.ok) {
+          this.logger.warn(
+            `SMS gateway returned HTTP ${response.status} for ${this.maskPhone(phone)}`,
+          );
+          return { success: false };
+        }
+        return { success: true };
+      } catch {
+        this.logger.warn(`SMS contact-change notice failed for ${this.maskPhone(phone)}`);
+        return { success: false };
+      }
+    }
+
+    this.logger.log(`[SIMULATED SMS NOTICE] Contact change notice queued for ${this.maskPhone(phone)}`);
     return { success: true, simulated: true };
   }
 

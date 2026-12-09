@@ -18,16 +18,19 @@ import { SharedService } from './shared.service';
 import { SharedCreateConditionDto, SharedCreateObservationDto } from './dto/shared.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { envelope } from 'src/common/utils/envelope.util';
 import { pipeSecureDocumentResponse } from 'src/common/utils/document-stream.util';
+import { RequireCompleteProfile } from 'src/common/decorators/require-complete-profile.decorator';
 
 @ApiTags('Shared Clinical Access (Consent-Gated)')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ProfileCompletionGuard)
 @Roles('practitioner', 'org_staff')
+@RequireCompleteProfile(['practitioner', 'org_staff'])
 @Controller('shared')
 export class SharedController {
   constructor(private readonly sharedService: SharedService) {}

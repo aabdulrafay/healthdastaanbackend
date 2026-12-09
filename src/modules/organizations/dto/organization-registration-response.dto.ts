@@ -35,8 +35,8 @@ export class OrganizationRegistrationResponseDto {
   @ApiProperty({ format: 'uuid', description: 'Compatibility alias for challengeId' })
   userId: string;
 
-  @ApiProperty({ enum: ['email'] })
-  channel: 'email';
+  @ApiProperty({ enum: ['phone', 'email'], isArray: true })
+  unverifiedChannels: Array<'phone' | 'email'>;
 
   @ApiProperty({ type: 'integer', example: 600, description: 'Challenge lifetime in seconds' })
   expiresIn: number;

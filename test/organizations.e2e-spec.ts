@@ -7,6 +7,8 @@ import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { UserRole, UserStatus, AdminRole, OrganizationStatus } from '@prisma/client';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
+import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
+import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
 
 jest.setTimeout(60000);
 
@@ -34,6 +36,7 @@ describe('Organizations & API Clients System (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureE2ERegistrationClientIps(app);
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({
@@ -139,14 +142,7 @@ describe('Organizations & API Clients System (e2e)', () => {
 
       // Verify OTP via /v1/auth/verify-otp to create pending Organization, User, and Membership
       const otp = '778899';
-      await prisma.pendingRegistration.update({
-        where: { id: res.body.challengeId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-      });
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: res.body.challengeId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, res.body.challengeId, otp);
 
       const createdOrg = await prisma.organization.findFirst({
         where: { contactEmail: orgOfficialEmail },
@@ -164,6 +160,7 @@ describe('Organizations & API Clients System (e2e)', () => {
         phone: '+92518463000',
         admin_full_name: 'Dr. Another Admin',
         admin_email: `unique_admin_${testRunId}@shifa.pk`,
+        admin_phone: `+92301${testRunId}`,
         admin_password: password,
         nationality_code: 'PK',
       };
@@ -356,14 +353,7 @@ describe('Organizations & API Clients System (e2e)', () => {
 
       // Complete OTP verification (P2 OTP-first registration) before checking created user/org
       const otp = '777888';
-      await prisma.pendingRegistration.update({
-        where: { id: res.body.userId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-      });
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: res.body.userId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, res.body.userId, otp);
 
       // Verify that an organization was automatically created for this doctor
       const doctorUser = await prisma.user.findUnique({

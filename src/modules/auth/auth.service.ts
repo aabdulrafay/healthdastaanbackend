@@ -10,6 +10,7 @@ import {
   HttpStatus,
   Logger,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -72,6 +73,8 @@ import {
   MfaSetupResponseDto,
   MfaSetupVerifyResponseDto,
   MfaRecoveryCodesResponseDto,
+  StartContactVerificationDto,
+  ConfirmContactVerificationDto,
 } from './dto';
 
 // Precomputed valid bcrypt hash for constant-time comparison when user does not exist (ADR-BE-004)
@@ -103,11 +106,11 @@ export class AuthService {
   // ============================================================================
   // 1. PATIENT REGISTRATION (OTP-FIRST: Stage challenge only, NO permanent rows)
   // ============================================================================
-  async registerPatient(dto: RegisterPatientDto): Promise<RegisterResponseDto> {
-    if (!dto.phone) {
+  async registerPatient(dto: RegisterPatientDto, ipAddress?: string): Promise<RegisterResponseDto> {
+    if (!dto.phone || !dto.email) {
       throw new BadRequestException({
         errorCode: 'BAD_REQUEST',
-        message: 'Phone number is required for patient registration',
+        message: 'Both phone number and email are required for patient registration',
       });
     }
 
@@ -122,7 +125,7 @@ export class AuthService {
     this.validateNationalIdentifier(nationalityCode, nationalId);
 
     const normalizedPhone = this.normalizeAndValidatePhone(dto.phone, nationalityCode);
-    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
+    const normalizedEmail = dto.email.toLowerCase().trim();
     const names = this.parseNames(dto);
     const dobRaw = dto.dateOfBirth || dto.dob;
     const dob = dobRaw ? new Date(dobRaw) : null;
@@ -134,34 +137,30 @@ export class AuthService {
       const hmacSecret = this.getCnicHmacSecret();
       cnicLookupHash = hashCnicHmac(nationalId, hmacSecret);
       encryptedCnic = encryptCnic(nationalId, encKey);
-
-      const existingCnic =
-        await this.authRepository.findPatientIdentifierByLookupHash(cnicLookupHash);
-      if (existingCnic && (!existingCnic.patient || existingCnic.patient.userId !== null)) {
-        throw new ConflictException({
-          errorCode: 'CONFLICT',
-          message: 'Unable to complete registration with the provided details.',
-        });
-      }
+    } else if (nationalId) {
+      cnicLookupHash = this.hashForeignIdentifier(nationalId, nationalityCode);
     }
 
-    const existingUser = await this.findExistingUserByContact(
-      normalizedEmail,
-      normalizedPhone,
-      dto.phone?.trim(),
-    );
-    if (existingUser) {
-      throw new ConflictException({
-        errorCode: 'REGISTRATION_CONFLICT',
-        message: 'Unable to complete registration with the provided details.',
-      });
-    }
+    await this.enforceRegistrationRateLimit('patient', ipAddress, {
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      nationalIdHash: cnicLookupHash,
+    });
+    await this.assertNoDuplicateRegistration({
+      role: 'patient',
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      nationalIdHash: cnicLookupHash,
+      nationalIdField: 'nationalId',
+      allowUnclaimedPatient: true,
+    });
 
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
-    const { code, codeHash } = this.generateOtp();
-    // FR-001: Phone OTP is mandatory for patient registration
+    const phoneOtp = this.generateOtp();
+    const emailOtp = this.generateOtp();
     const channel: VerificationChannel = VerificationChannel.phone;
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const phoneExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const emailExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     const payloadJson = {
       givenName: names.givenName,
@@ -191,46 +190,56 @@ export class AuthService {
           phone: normalizedPhone,
           cnicLookupHash,
           channel,
-          codeHash,
+          codeHash: phoneOtp.codeHash,
+          phoneCodeHash: phoneOtp.codeHash,
+          emailCodeHash: emailOtp.codeHash,
+          phoneLastSentAt: new Date(),
+          emailLastSentAt: new Date(),
+          phoneExpiresAt,
+          emailExpiresAt,
           payloadJson: payloadJson as unknown as Prisma.InputJsonValue,
-          expiresAt,
+          expiresAt: new Date(Math.min(phoneExpiresAt.getTime(), emailExpiresAt.getTime())),
         },
         tx,
       );
     });
 
-    if (normalizedPhone) {
-      void this.notificationsService?.sendSmsOtp(normalizedPhone, code, 'verify_account');
-    }
+    await this.dispatchRegistrationChallenges(
+      normalizedPhone,
+      normalizedEmail,
+      names.givenName,
+      phoneOtp.code,
+      emailOtp.code,
+    );
 
     void this.auditService?.log({
       actionCode: 'AUTH_REGISTER_CHALLENGE',
       resourceType: 'PendingRegistration',
       resourceId: challenge.id,
-      metadata: { role: 'patient', nationalityCode, channel },
+      metadata: { role: 'patient', nationalityCode },
     });
 
     return {
       userId: challenge.id,
       challengeId: challenge.id,
       roles: ['patient'],
-      channel: 'phone',
       retryAfterSeconds: 60,
       message:
-        'Verification code sent to your phone number. Please verify the 6-digit code to complete registration.',
-      email: normalizedEmail || undefined,
-      phone: normalizedPhone || undefined,
+        'Verification codes sent. Verify both your phone number and email address to complete registration.',
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      unverifiedChannels: ['phone', 'email'],
     };
   }
 
   // ============================================================================
   // 2. PRACTITIONER REGISTRATION (OTP-FIRST: Stage challenge only)
   // ============================================================================
-  async registerPractitioner(dto: RegisterPractitionerDto): Promise<RegisterResponseDto> {
-    if (!dto.email && !dto.phone) {
+  async registerPractitioner(dto: RegisterPractitionerDto, ipAddress?: string): Promise<RegisterResponseDto> {
+    if (!dto.email || !dto.phone) {
       throw new BadRequestException({
         errorCode: 'BAD_REQUEST',
-        message: 'Either email or phone number must be provided',
+        message: 'Both email and phone number are required',
       });
     }
 
@@ -248,6 +257,27 @@ export class AuthService {
     this.validateNationalIdentifier(nationalityCode, nationalId);
 
     const regNumber = dto.registrationNumber.trim();
+
+    let cnicLookupHash: string | null = null;
+    let encryptedCnic: string | null = null;
+    if (nationalId && isPk) {
+      cnicLookupHash = hashCnicHmac(nationalId, this.getCnicHmacSecret());
+      encryptedCnic = encryptCnic(nationalId, this.getCnicEncryptionKey());
+    } else if (nationalId) {
+      cnicLookupHash = this.hashForeignIdentifier(nationalId, nationalityCode);
+    }
+
+    const normalizedPhone = this.normalizeAndValidatePhone(dto.phone, nationalityCode);
+    const normalizedEmail = dto.email.toLowerCase().trim();
+    const names = this.parseNames(dto);
+    const dob = dto.dateOfBirth ? new Date(dto.dateOfBirth) : dto.dob ? new Date(dto.dob) : null;
+
+    await this.enforceRegistrationRateLimit('practitioner', ipAddress, {
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      nationalIdHash: cnicLookupHash,
+      registrationNumber: regNumber,
+    });
     const existingPractitioner =
       await this.authRepository.findPractitionerByRegistrationNumber(regNumber);
     if (existingPractitioner) {
@@ -256,38 +286,21 @@ export class AuthService {
         message: 'A practitioner with this registration number is already registered.',
       });
     }
-
-    let cnicLookupHash: string | null = null;
-    let encryptedCnic: string | null = null;
-    if (nationalId && isPk) {
-      cnicLookupHash = hashCnicHmac(nationalId, this.getCnicHmacSecret());
-      encryptedCnic = encryptCnic(nationalId, this.getCnicEncryptionKey());
-    }
-
-    const normalizedPhone = dto.phone
-      ? this.normalizeAndValidatePhone(dto.phone, nationalityCode)
-      : null;
-    const normalizedEmail = dto.email ? dto.email.toLowerCase().trim() : null;
-    const names = this.parseNames(dto);
-    const dob = dto.dateOfBirth ? new Date(dto.dateOfBirth) : dto.dob ? new Date(dto.dob) : null;
-
-    const existingUser = await this.findExistingUserByContact(
-      normalizedEmail,
-      normalizedPhone,
-      dto.phone?.trim(),
-    );
-    if (existingUser) {
-      throw new ConflictException({
-        errorCode: 'ACCOUNT_EXISTS',
-        message:
-          'An account with this contact already exists. Existing verified patients must use the authenticated role-addition workflow.',
-      });
-    }
+    await this.assertNoDuplicateRegistration({
+      role: 'practitioner',
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      nationalIdHash: cnicLookupHash,
+      nationalIdField: 'nationalId',
+      allowUnclaimedPatient: true,
+    });
 
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
-    const { code, codeHash } = this.generateOtp();
-    const channel: VerificationChannel = normalizedEmail ? 'email' : 'phone';
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const phoneOtp = this.generateOtp();
+    const emailOtp = this.generateOtp();
+    const phoneExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const emailExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const channel: VerificationChannel = 'phone';
 
     const payloadJson = {
       givenName: names.givenName,
@@ -325,24 +338,27 @@ export class AuthService {
           cnicLookupHash,
           registrationNumber: regNumber,
           channel,
-          codeHash,
+          codeHash: phoneOtp.codeHash,
+          phoneCodeHash: phoneOtp.codeHash,
+          emailCodeHash: emailOtp.codeHash,
+          phoneLastSentAt: new Date(),
+          emailLastSentAt: new Date(),
+          phoneExpiresAt,
+          emailExpiresAt,
           payloadJson: payloadJson as unknown as Prisma.InputJsonValue,
-          expiresAt,
+          expiresAt: new Date(Math.min(phoneExpiresAt.getTime(), emailExpiresAt.getTime())),
         },
         tx,
       );
     });
 
-    if (channel === 'email' && normalizedEmail) {
-      void this.mailService?.sendOtpEmail(
-        normalizedEmail,
-        names.givenName || 'Doctor',
-        code,
-        'verify_account',
-      );
-    } else if (normalizedPhone) {
-      void this.notificationsService?.sendSmsOtp(normalizedPhone, code, 'verify_account');
-    }
+    await this.dispatchRegistrationChallenges(
+      normalizedPhone,
+      normalizedEmail,
+      names.givenName || 'Doctor',
+      phoneOtp.code,
+      emailOtp.code,
+    );
 
     void this.auditService?.log({
       actionCode: 'AUTH_REGISTER_PRACTITIONER_CHALLENGE',
@@ -351,8 +367,6 @@ export class AuthService {
       metadata: {
         role: 'practitioner',
         category: dto.category,
-        registrationNumber: regNumber,
-        channel,
       },
     });
 
@@ -360,13 +374,24 @@ export class AuthService {
       userId: challenge.id,
       challengeId: challenge.id,
       roles: [],
-      channel,
       retryAfterSeconds: 60,
       message:
-        'Verification code sent. Please verify your OTP. Administrator verification and approval are required before portal access is granted.',
-      email: normalizedEmail || undefined,
-      phone: normalizedPhone || undefined,
+        'Verification codes sent. Verify both your phone number and email address to complete registration. Administrator approval is required before portal access is granted.',
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      unverifiedChannels: ['phone', 'email'],
     };
+  }
+
+  async assertRegistrationContactsAvailable(
+    role: string,
+    ipAddress: string | undefined,
+    email: string,
+    phone: string,
+    additionalEmails: string[] = [],
+  ): Promise<void> {
+    await this.enforceRegistrationRateLimit(role, ipAddress, { email, phone, additionalEmails });
+    await this.assertNoDuplicateRegistration({ role, email, phone });
   }
 
   // ============================================================================
@@ -1349,7 +1374,7 @@ export class AuthService {
       }
 
       if (pending) {
-        return this.completePendingRegistrationWithOtp(pending, dto.code);
+        return this.completePendingRegistrationWithOtp(pending, dto.code, dto.channel);
       }
     }
 
@@ -1369,7 +1394,11 @@ export class AuthService {
       });
     }
 
-    const activeCode = await this.authRepository.findActiveVerificationCode(targetUserId, purpose);
+    const activeCode = await this.authRepository.findActiveVerificationCode(
+      targetUserId,
+      purpose,
+      dto.channel,
+    );
     if (!activeCode) {
       throw new BadRequestException({
         errorCode: 'OTP_INVALID',
@@ -1403,7 +1432,11 @@ export class AuthService {
     let applicationToken: string | undefined;
     if (purpose === 'verify_account') {
       const now = new Date();
-      const updateData: Prisma.UserUpdateInput = { status: 'active' };
+      const currentUser = await this.authRepository.findUserById(targetUserId);
+      const updateData: Prisma.UserUpdateInput = {};
+      if (currentUser?.status === 'pending_verification') {
+        updateData.status = 'active';
+      }
       if (activeCode.channel === 'email') {
         updateData.emailVerifiedAt = now;
       } else {
@@ -1440,6 +1473,9 @@ export class AuthService {
     return {
       userId: targetUserId,
       roles: userAfter ? this.getUserRoles(userAfter) : undefined,
+      unverifiedChannels: userAfter
+        ? this.getUnverifiedChannels(userAfter)
+        : [],
       ...(applicationToken
         ? {
             applicationToken,
@@ -1456,6 +1492,7 @@ export class AuthService {
   private async completePendingRegistrationWithOtp(
     challenge: PendingRegistration,
     otpCode: string,
+    channel: VerificationChannel,
   ): Promise<MessageResponseDto> {
     const now = new Date();
 
@@ -1466,15 +1503,60 @@ export class AuthService {
       });
     }
 
-    if (challenge.expiresAt <= now) {
-      await this.authRepository.cleanupExpiredPendingRegistrations(now);
+    const verification = await this.authRepository.transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
+      const lockKey = `pending-registration:${challenge.id}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const fresh = await tx.pendingRegistration.findUnique({ where: { id: challenge.id } });
+      if (!fresh || fresh.consumedAt) return { state: 'invalid' as const };
+
+      const channelHash =
+        channel === VerificationChannel.phone ? fresh.phoneCodeHash : fresh.emailCodeHash;
+      const channelExpiresAt =
+        channel === VerificationChannel.phone ? fresh.phoneExpiresAt : fresh.emailExpiresAt;
+      const channelAttempts =
+        channel === VerificationChannel.phone ? fresh.phoneAttempts : fresh.emailAttempts;
+      const channelVerifiedAt =
+        channel === VerificationChannel.phone ? fresh.phoneVerifiedAt : fresh.emailVerifiedAt;
+
+      if (!channelHash || channelVerifiedAt) return { state: 'invalid' as const };
+      if ((channelExpiresAt || fresh.expiresAt) <= now) return { state: 'expired' as const };
+      if (channelAttempts >= 5) return { state: 'limited' as const };
+      if (this.sha256(otpCode) !== channelHash) {
+        await tx.pendingRegistration.update({
+          where: { id: fresh.id },
+          data:
+            channel === VerificationChannel.phone
+              ? { phoneAttempts: { increment: 1 }, attempts: { increment: 1 } }
+              : { emailAttempts: { increment: 1 }, attempts: { increment: 1 } },
+        });
+        return { state: 'invalid' as const };
+      }
+
+      await tx.pendingRegistration.update({
+        where: { id: fresh.id },
+        data:
+          channel === VerificationChannel.phone
+            ? { phoneVerifiedAt: now }
+            : { emailVerifiedAt: now },
+      });
+      const updated = await tx.pendingRegistration.findUnique({ where: { id: fresh.id } });
+      if (!updated) return { state: 'invalid' as const };
+      const unverifiedChannels: VerificationChannel[] = [];
+      if (!updated.phoneVerifiedAt) unverifiedChannels.push(VerificationChannel.phone);
+      if (!updated.emailVerifiedAt) unverifiedChannels.push(VerificationChannel.email);
+      return unverifiedChannels.length > 0
+        ? { state: 'partial' as const, challenge: updated, unverifiedChannels }
+        : { state: 'ready' as const, challenge: updated };
+    });
+
+    if (verification.state === 'expired') {
       throw new BadRequestException({
         errorCode: 'OTP_EXPIRED',
         message: 'Verification code has expired. Please request a new one.',
       });
     }
-
-    if (challenge.attempts >= 5) {
+    if (verification.state === 'limited') {
       throw new HttpException(
         {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,
@@ -1485,32 +1567,338 @@ export class AuthService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-
-    if (this.sha256(otpCode) !== challenge.codeHash) {
-      await this.authRepository.incrementPendingRegistrationAttempts(challenge.id);
+    if (verification.state === 'invalid') {
       throw new BadRequestException({
         errorCode: 'OTP_INVALID',
         message: 'Invalid verification code',
       });
     }
 
+    challenge = verification.challenge;
+    if (verification.state === 'partial') {
+      return {
+        userId: challenge.id,
+        unverifiedChannels: verification.unverifiedChannels,
+        message: 'Verification successful. Complete verification for the remaining channel(s).',
+      };
+    }
+    return this.finalizePendingRegistration(challenge, now);
+  }
+
+    async startContactVerification(
+      userId: string,
+      dto: StartContactVerificationDto,
+    ): Promise<MessageResponseDto> {
+      const user = await this.authRepository.findUserById(userId);
+      if (!user || user.adminProfile) {
+        throw new NotFoundException({
+          errorCode: 'NOT_FOUND',
+          message: 'User profile not found',
+        });
+      }
+
+      const channel =
+        dto.channel === 'phone' ? VerificationChannel.phone : VerificationChannel.email;
+      const isEmail = channel === VerificationChannel.email;
+      const currentValue = isEmail ? user.email : user.phone;
+      const currentlyVerified = isEmail ? user.emailVerifiedAt : user.phoneVerifiedAt;
+      const now = new Date();
+      const { code, codeHash } = this.generateOtp();
+      const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+
+      if (dto.newValue !== undefined) {
+        const newValue = isEmail
+          ? dto.newValue.trim().toLowerCase()
+          : this.normalizeAndValidatePhone(dto.newValue, user.nationalityCode || 'PK');
+        if (newValue === currentValue) {
+          throw new BadRequestException({
+            errorCode: 'BAD_REQUEST',
+            message: 'The new contact value must be different from the current value.',
+          });
+        }
+
+        const duplicate = isEmail
+          ? await this.authRepository.findUserByEmail(newValue)
+          : await this.authRepository.findUserByPhone(newValue);
+        if (duplicate) {
+          throw new ConflictException({
+            errorCode: isEmail ? 'EMAIL_ALREADY_REGISTERED' : 'PHONE_ALREADY_REGISTERED',
+            field: isEmail ? 'email' : 'phone',
+            message: `This ${isEmail ? 'email' : 'phone number'} is already registered. Sign in or reset your password.`,
+          });
+        }
+
+        const pending = await this.authRepository.findPendingContactChange(userId, channel);
+        if (pending && Date.now() - pending.lastSentAt.getTime() < OTP_COOLDOWN_MS) {
+          throw new HttpException(
+            {
+              statusCode: HttpStatus.TOO_MANY_REQUESTS,
+              errorCode: 'RATE_LIMITED',
+              message: 'Please wait before requesting another verification code.',
+              retryAfterSeconds: Math.max(
+                1,
+                Math.ceil((OTP_COOLDOWN_MS - (Date.now() - pending.lastSentAt.getTime())) / 1000),
+              ),
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+        await this.authRepository.replacePendingContactChange({
+          userId,
+          channel,
+          newValue,
+          codeHash,
+          expiresAt,
+        });
+        await this.sendVerificationCode(channel, newValue, user, code, 'verify_account');
+        void this.auditService?.log({
+          actorUserId: userId,
+          actionCode: 'AUTH_CONTACT_CHANGE_STARTED',
+          resourceType: 'User',
+          resourceId: userId,
+          metadata: { channel },
+        });
+        return {
+          message: 'A verification code has been sent to the new contact value.',
+          unverifiedChannels: this.getUnverifiedChannels(user),
+        };
+      }
+
+      if (!currentValue) {
+        throw new BadRequestException({
+          errorCode: 'BAD_REQUEST',
+          message: 'A contact value is required before it can be verified.',
+        });
+      }
+      if (currentlyVerified) {
+        throw new ConflictException({
+          errorCode: 'CONTACT_ALREADY_VERIFIED',
+          message: 'This contact value is already verified.',
+        });
+      }
+
+      const activeCode = await this.authRepository.findActiveVerificationCode(
+        userId,
+        VerificationPurpose.verify_account,
+        channel,
+      );
+      if (activeCode && Date.now() - activeCode.createdAt.getTime() < OTP_COOLDOWN_MS) {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            errorCode: 'RATE_LIMITED',
+            message: 'Please wait before requesting another verification code.',
+            retryAfterSeconds: Math.max(
+              1,
+              Math.ceil((OTP_COOLDOWN_MS - (Date.now() - activeCode.createdAt.getTime())) / 1000),
+            ),
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      await this.authRepository.transaction(async (tx) => {
+        await this.authRepository.invalidateActiveVerificationCodes(
+          userId,
+          VerificationPurpose.verify_account,
+          tx,
+          channel,
+        );
+        await this.authRepository.createVerificationCode(
+          { userId, channel, purpose: VerificationPurpose.verify_account, codeHash, expiresAt },
+          tx,
+        );
+      });
+      await this.sendVerificationCode(channel, currentValue, user, code, 'verify_account');
+      return {
+        message: 'A verification code has been sent to your contact value.',
+        unverifiedChannels: this.getUnverifiedChannels(user),
+      };
+    }
+
+    async confirmContactVerification(
+      userId: string,
+      dto: ConfirmContactVerificationDto,
+    ): Promise<MessageResponseDto> {
+      const user = await this.authRepository.findUserById(userId);
+      if (!user || user.adminProfile) {
+        throw new NotFoundException({
+          errorCode: 'NOT_FOUND',
+          message: 'User profile not found',
+        });
+      }
+      const channel =
+        dto.channel === 'phone' ? VerificationChannel.phone : VerificationChannel.email;
+      const pending = await this.authRepository.findPendingContactChange(userId, channel);
+      let isContactChange = false;
+      let oldValue: string | null = null;
+
+      if (pending) {
+        isContactChange = true;
+        const result = await this.authRepository.confirmPendingContactChange({
+          userId,
+          changeId: pending.id,
+          channel,
+          codeHash: this.sha256(dto.code),
+          now: new Date(),
+        });
+        if (result.status === 'duplicate') {
+          throw new ConflictException({
+            errorCode: channel === VerificationChannel.email
+              ? 'EMAIL_ALREADY_REGISTERED'
+              : 'PHONE_ALREADY_REGISTERED',
+            field: channel,
+            message: 'This contact value is already registered. Sign in or reset your password.',
+          });
+        }
+        this.throwForVerificationResult(result.status);
+        if (result.status !== 'success') {
+          throw new BadRequestException({
+            errorCode: 'OTP_INVALID',
+            message: 'Verification code is invalid or has expired.',
+          });
+        }
+        oldValue = result.oldValue;
+      } else {
+        const activeCode = await this.authRepository.findActiveVerificationCode(
+          userId,
+          VerificationPurpose.verify_account,
+          channel,
+        );
+        if (!activeCode) {
+          throw new BadRequestException({
+            errorCode: 'OTP_INVALID',
+            message: 'Verification code is invalid or has expired.',
+          });
+        }
+        const result = await this.authRepository.confirmExistingContactVerification({
+          userId,
+          codeId: activeCode.id,
+          channel,
+          codeHash: this.sha256(dto.code),
+          now: new Date(),
+        });
+        this.throwForVerificationResult(result.status);
+      }
+
+      if (isContactChange && oldValue) {
+        if (channel === VerificationChannel.email) {
+          void this.mailService?.sendSecurityAlertEmail(
+            oldValue,
+            user.patient?.givenName || user.practitioner?.givenName || 'Valued User',
+            'Contact detail changed',
+            'The email address on your HealthDastaan account was changed. Contact support if you did not make this change.',
+          );
+        } else {
+          void this.notificationsService?.sendContactChangeNotice(oldValue);
+        }
+      }
+
+      void this.auditService?.log({
+        actorUserId: userId,
+        actionCode: isContactChange ? 'AUTH_CONTACT_CHANGED' : 'AUTH_CONTACT_VERIFIED',
+        resourceType: 'User',
+        resourceId: userId,
+        metadata: { channel },
+        critical: true,
+      });
+      const updatedUser = await this.authRepository.findUserById(userId);
+      return {
+        message: isContactChange ? 'Contact value updated and verified.' : 'Contact value verified.',
+        unverifiedChannels: updatedUser ? this.getUnverifiedChannels(updatedUser) : [],
+      };
+    }
+
+    private async sendVerificationCode(
+      channel: VerificationChannel,
+      destination: string,
+      user: UserWithProfiles,
+      code: string,
+      purpose: 'verify_account' | 'reset_password',
+    ): Promise<void> {
+      if (channel === VerificationChannel.phone) {
+        const delivery = await this.notificationsService?.sendSmsOtp(destination, code, purpose);
+        if (delivery?.success) return;
+        throw new ServiceUnavailableException({
+          errorCode: 'SERVICE_UNAVAILABLE',
+          message: 'We could not send the verification code. Please try again shortly.',
+        });
+      }
+      const delivery = await this.mailService?.sendOtpEmail(
+        destination,
+        user.patient?.givenName || user.practitioner?.givenName || 'Valued User',
+        code,
+        purpose,
+      );
+      if (delivery?.success) return;
+      throw new ServiceUnavailableException({
+        errorCode: 'SERVICE_UNAVAILABLE',
+        message: 'We could not send the verification code. Please try again shortly.',
+      });
+    }
+
+    private async dispatchRegistrationChallenges(
+      phone: string,
+      email: string,
+      recipientName: string,
+      phoneCode: string,
+      emailCode: string,
+    ): Promise<void> {
+      const [phoneDelivery, emailDelivery] = await Promise.all([
+        this.notificationsService?.sendSmsOtp(phone, phoneCode, 'verify_account'),
+        this.mailService?.sendOtpEmail(email, recipientName, emailCode, 'verify_account'),
+      ]);
+      if (phoneDelivery?.success && emailDelivery?.success) return;
+      throw new ServiceUnavailableException({
+        errorCode: 'SERVICE_UNAVAILABLE',
+        message: 'We could not send all verification codes. Please try again shortly.',
+      });
+    }
+
+    private throwForVerificationResult(status: 'invalid' | 'expired' | 'limited' | 'duplicate' | 'success'): void {
+      if (status === 'expired') {
+        throw new BadRequestException({
+          errorCode: 'OTP_EXPIRED',
+          message: 'Verification code has expired. Please request a new one.',
+        });
+      }
+      if (status === 'limited') {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            errorCode: 'RATE_LIMITED',
+            message: 'Verification code has exceeded the maximum allowed attempts. Please request a new one.',
+            retryAfterSeconds: 60,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      if (status === 'invalid') {
+        throw new BadRequestException({
+          errorCode: 'OTP_INVALID',
+          message: 'Verification code is invalid or has expired.',
+        });
+      }
+    }
+
+  private async finalizePendingRegistration(
+    challenge: PendingRegistration,
+    now: Date,
+  ): Promise<MessageResponseDto> {
     const payload = (challenge.payloadJson || {}) as Record<string, any>;
 
     const result = await this.authRepository.transaction(async (tx) => {
       // Advisory transaction locks serialize parallel verification for the same identity
-      if (typeof (tx as any).$executeRaw === 'function') {
-        await (tx as any).$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
-        const lockKeys = [
-          challenge.email ? `email:${challenge.email.toLowerCase()}` : null,
-          challenge.phone ? `phone:${challenge.phone}` : null,
-          challenge.cnicLookupHash ? `cnic:${challenge.cnicLookupHash}` : null,
-          challenge.registrationNumber ? `reg:${challenge.registrationNumber.toLowerCase()}` : null,
-          payload.officialEmail ? `org:${String(payload.officialEmail).toLowerCase()}` : null,
-        ].filter(Boolean) as string[];
+      await tx.$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
+      const lockKeys = [
+        challenge.email ? `email:${challenge.email.toLowerCase()}` : null,
+        challenge.phone ? `phone:${challenge.phone}` : null,
+        challenge.cnicLookupHash ? `cnic:${challenge.cnicLookupHash}` : null,
+        challenge.registrationNumber ? `reg:${challenge.registrationNumber.toLowerCase()}` : null,
+        payload.officialEmail ? `org:${String(payload.officialEmail).toLowerCase()}` : null,
+      ].filter((key): key is string => Boolean(key));
 
-        for (const key of lockKeys) {
-          await (tx as any).$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
-        }
+      for (const key of lockKeys) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
       }
 
       // Re-check challenge inside serialized transaction for same-challenge replay vs expiry
@@ -1530,6 +1918,12 @@ export class AuthService {
             message: 'Verification code has expired. Please request a new one.',
           });
         }
+        if (!freshChallenge.phoneVerifiedAt || !freshChallenge.emailVerifiedAt) {
+          throw new BadRequestException({
+            errorCode: 'OTP_INVALID',
+            message: 'Verification code is invalid or has expired',
+          });
+        }
       }
 
       // Re-check permanent conflicts inside serialized transaction BEFORE claiming challenge
@@ -1540,8 +1934,9 @@ export class AuthService {
         });
         if (dupEmail) {
           throw new ConflictException({
-            errorCode: 'CONFLICT',
-            message: 'Unable to complete registration with the provided details.',
+            errorCode: 'EMAIL_ALREADY_REGISTERED',
+            field: 'email',
+            message: 'This email is already registered. Sign in or reset your password.',
           });
         }
       }
@@ -1552,8 +1947,9 @@ export class AuthService {
         });
         if (dupPhone) {
           throw new ConflictException({
-            errorCode: 'CONFLICT',
-            message: 'Unable to complete registration with the provided details.',
+            errorCode: 'PHONE_ALREADY_REGISTERED',
+            field: 'phone',
+            message: 'This phone number is already registered. Sign in or reset your password.',
           });
         }
       }
@@ -1564,8 +1960,9 @@ export class AuthService {
         );
         if (dupCnic && (!dupCnic.patient || dupCnic.patient.userId !== null)) {
           throw new ConflictException({
-            errorCode: 'CONFLICT',
-            message: 'A record with this identifier already exists',
+            errorCode: 'NATIONAL_ID_ALREADY_REGISTERED',
+            field: 'nationalId',
+            message: 'This CNIC or passport is already registered. Sign in or reset your password.',
           });
         }
       }
@@ -1582,7 +1979,8 @@ export class AuthService {
         });
         if (dupOrg) {
           throw new ConflictException({
-            errorCode: 'CONFLICT',
+            errorCode: 'EMAIL_ALREADY_REGISTERED',
+            field: 'official_email',
             message: 'An organization with this official email already exists',
           });
         }
@@ -1621,8 +2019,8 @@ export class AuthService {
             nationalityCode: payload.nationalityCode || 'PK',
             passwordHash: payload.passwordHash,
             status: 'active',
-            emailVerifiedAt: challenge.channel === 'email' ? now : null,
-            phoneVerifiedAt: challenge.channel === 'phone' ? now : null,
+            emailVerifiedAt: challenge.emailVerifiedAt,
+            phoneVerifiedAt: challenge.phoneVerifiedAt,
           },
           tx,
         );
@@ -1671,8 +2069,8 @@ export class AuthService {
             nationalityCode: payload.nationalityCode || 'PK',
             passwordHash: payload.passwordHash,
             status: 'active',
-            emailVerifiedAt: challenge.channel === 'email' ? now : null,
-            phoneVerifiedAt: challenge.channel === 'phone' ? now : null,
+            emailVerifiedAt: challenge.emailVerifiedAt,
+            phoneVerifiedAt: challenge.phoneVerifiedAt,
           },
           tx,
         );
@@ -1777,8 +2175,8 @@ export class AuthService {
           nationalityCode: payload.nationalityCode || 'PK',
           passwordHash: payload.passwordHash,
           status: 'active',
-          emailVerifiedAt: challenge.channel === 'email' ? now : null,
-          phoneVerifiedAt: challenge.channel === 'phone' ? now : null,
+          emailVerifiedAt: challenge.emailVerifiedAt,
+          phoneVerifiedAt: challenge.phoneVerifiedAt,
         },
         tx,
       );
@@ -1825,7 +2223,7 @@ export class AuthService {
                 ? 'https://healthdastaan.com/fhir/sid/pk-cnic'
                 : 'https://healthdastaan.com/fhir/sid/passport',
               value: payload.nationalId,
-              lookupHash: isPk ? challenge.cnicLookupHash : null,
+              lookupHash: challenge.cnicLookupHash,
               verifiedStatus: 'verified',
               verifiedAt: now,
             },
@@ -1834,7 +2232,7 @@ export class AuthService {
           newIdentifiersForMpi.push({
             idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
             value: payload.nationalId,
-            lookupHash: isPk ? challenge.cnicLookupHash : null,
+            lookupHash: challenge.cnicLookupHash,
           });
         }
       }
@@ -1855,8 +2253,8 @@ export class AuthService {
               idType: IdentifierType.phone,
               system: 'https://healthdastaan.com/fhir/sid/phone',
               value: challenge.phone,
-              verifiedStatus: challenge.channel === 'phone' ? 'verified' : 'unverified',
-              verifiedAt: challenge.channel === 'phone' ? now : null,
+              verifiedStatus: 'verified',
+              verifiedAt: now,
             },
             tx,
           );
@@ -1998,32 +2396,41 @@ export class AuthService {
     if (purpose === 'verify_account') {
       const pending = await this.findPendingRegistrationByIdentifierString(dto.identifier);
       if (pending) {
-        if (pending.lastSentAt) {
-          const elapsed = Date.now() - new Date(pending.lastSentAt).getTime();
-          if (elapsed < OTP_COOLDOWN_MS) {
-            const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000));
-            throw new HttpException(
-              {
-                statusCode: HttpStatus.TOO_MANY_REQUESTS,
-                errorCode: 'RATE_LIMITED',
-                message: `Please wait ${retryAfterSeconds} second(s) before requesting another verification code.`,
-                retryAfterSeconds,
-              },
-              HttpStatus.TOO_MANY_REQUESTS,
-            );
-          }
+        const alreadyVerified =
+          dto.channel === VerificationChannel.phone
+            ? pending.phoneVerifiedAt
+            : pending.emailVerifiedAt;
+        const lastSentAt =
+          dto.channel === VerificationChannel.phone
+            ? pending.phoneLastSentAt
+            : pending.emailLastSentAt;
+        const codeHash =
+          dto.channel === VerificationChannel.phone
+            ? pending.phoneCodeHash
+            : pending.emailCodeHash;
+        const destination =
+          dto.channel === VerificationChannel.phone ? pending.phone : pending.email;
+        if (alreadyVerified || !destination || !codeHash) return genericResponse;
+
+        if (lastSentAt && Date.now() - lastSentAt.getTime() < OTP_COOLDOWN_MS) {
+          return genericResponse;
         }
 
-        const { code, codeHash } = this.generateOtp();
+        const { code, codeHash: newCodeHash } = this.generateOtp();
         const newExpiry = new Date(Date.now() + 10 * 60 * 1000);
-        await this.authRepository.rotatePendingRegistrationOtp(pending.id, codeHash, newExpiry);
+        await this.authRepository.rotatePendingRegistrationOtp(
+          pending.id,
+          dto.channel,
+          newCodeHash,
+          newExpiry,
+        );
 
-        if (pending.channel === 'phone' && pending.phone) {
-          void this.notificationsService?.sendSmsOtp(pending.phone, code, 'verify_account');
-        } else if (pending.email) {
+        if (dto.channel === VerificationChannel.phone) {
+          void this.notificationsService?.sendSmsOtp(destination, code, 'verify_account');
+        } else {
           const payload = (pending.payloadJson || {}) as Record<string, any>;
           void this.mailService?.sendOtpEmail(
-            pending.email,
+            destination,
             payload.givenName || payload.adminFullName || 'Valued User',
             code,
             'verify_account',
@@ -2040,38 +2447,53 @@ export class AuthService {
       return genericResponse;
     }
 
-    if (purpose === 'verify_account' && user.status !== 'pending_verification') {
+    if (
+      purpose === 'verify_account' &&
+      (user.status !== 'pending_verification' ||
+        (dto.channel === VerificationChannel.phone
+          ? Boolean(user.phoneVerifiedAt)
+          : Boolean(user.emailVerifiedAt)))
+    ) {
       return genericResponse;
     }
     if (purpose === 'reset_password' && (user.status !== 'active' || Boolean(user.adminProfile) || user.role === 'admin')) {
       return genericResponse;
     }
+    if (
+      purpose === 'reset_password' &&
+      (dto.channel === VerificationChannel.phone
+        ? !user.phoneVerifiedAt
+        : !user.emailVerifiedAt)
+    ) {
+      return genericResponse;
+    }
 
-    const activeExisting = await this.authRepository.findActiveVerificationCode(user.id, purpose);
+    const destination =
+      dto.channel === VerificationChannel.phone ? user.phone : user.email;
+    if (!destination) return genericResponse;
+
+    const activeExisting = await this.authRepository.findActiveVerificationCode(
+      user.id,
+      purpose,
+      dto.channel,
+    );
     if (activeExisting?.createdAt) {
       const elapsed = Date.now() - new Date(activeExisting.createdAt).getTime();
       if (elapsed < OTP_COOLDOWN_MS) {
-        const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000));
-        throw new HttpException(
-          {
-            statusCode: HttpStatus.TOO_MANY_REQUESTS,
-            errorCode: 'RATE_LIMITED',
-            message: `Please wait ${retryAfterSeconds} second(s) before requesting another verification code.`,
-            retryAfterSeconds,
-          },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
+        return genericResponse;
       }
     }
 
     const { code, codeHash } = this.generateOtp();
-    const channel: VerificationChannel = this.selectVerifiedChannel(
-      user,
-      dto.identifier.includes('@'),
-    );
+    const channel = dto.channel;
 
     await this.authRepository.transaction(async (tx) => {
-      await this.authRepository.invalidateActiveVerificationCodes(user.id, purpose, tx);
+      await this.authRepository.invalidateActiveVerificationCodes(
+        user.id,
+        purpose,
+        tx,
+        channel,
+      );
       await this.authRepository.createVerificationCode(
         {
           userId: user.id,
@@ -2084,12 +2506,12 @@ export class AuthService {
       );
     });
 
-    if (channel === 'email' && user.email) {
+    if (channel === 'email') {
       const recipientName =
         user.patient?.givenName || user.practitioner?.givenName || 'Valued User';
-      void this.mailService?.sendOtpEmail(user.email, recipientName, code, purpose);
-    } else if (user.phone) {
-      void this.notificationsService?.sendSmsOtp(user.phone, code, purpose);
+      void this.mailService?.sendOtpEmail(destination, recipientName, code, purpose);
+    } else {
+      void this.notificationsService?.sendSmsOtp(destination, code, purpose);
     }
 
     return genericResponse;
@@ -2555,7 +2977,7 @@ export class AuthService {
   // ============================================================================
   // 9. CURRENT USER PROFILE
   // ============================================================================
-  async getProfile(userId: string): Promise<UserProfileSummaryDto> {
+  async getProfile(userId: string, activeRole?: string): Promise<UserProfileSummaryDto> {
     const user = await this.authRepository.findUserById(userId);
     if (!user) {
       throw new NotFoundException({
@@ -2563,7 +2985,25 @@ export class AuthService {
         message: 'User profile not found',
       });
     }
-    return this.formatUserProfileSummary(user);
+    return this.formatUserProfileSummary(user, activeRole);
+  }
+
+  async assertProfileComplete(userId: string, role: string): Promise<void> {
+    const user = await this.authRepository.findUserById(userId);
+    if (!user) {
+      throw new NotFoundException({
+        errorCode: 'NOT_FOUND',
+        message: 'User profile not found',
+      });
+    }
+    const profile = this.getProfileStatus(user, role);
+    if (profile.status === 'incomplete') {
+      throw new ForbiddenException({
+        errorCode: 'PROFILE_INCOMPLETE',
+        message: 'Complete your profile before performing this action.',
+        missingFields: profile.missingFields,
+      });
+    }
   }
 
   // ============================================================================
@@ -2665,30 +3105,127 @@ export class AuthService {
   private async cleanupExpiredChallengesSafe(): Promise<void> {
     try {
       await this.authRepository.cleanupExpiredPendingRegistrations?.();
+      await this.authRepository.cleanupRegistrationRateLimitBuckets(
+        new Date(Date.now() - 24 * 60 * 60 * 1000),
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Failed cleaning expired pending registrations: ${msg}`);
     }
   }
 
-  private async findExistingUserByContact(
-    normalizedEmail: string | null,
-    normalizedPhone: string | null,
-    rawPhone?: string,
-  ): Promise<UserWithProfiles | null> {
-    if (normalizedEmail) {
-      const byEmail = await this.authRepository.findUserByEmail(normalizedEmail);
-      if (byEmail) return byEmail;
+  private async enforceRegistrationRateLimit(
+    role: string,
+    ipAddress: string | undefined,
+    identifiers: {
+      email?: string | null;
+      phone?: string | null;
+      nationalIdHash?: string | null;
+      registrationNumber?: string | null;
+      additionalEmails?: string[];
+    },
+  ): Promise<void> {
+    if (!this.authRepository.consumeRegistrationRateLimit) return;
+
+    const windowMs = 15 * 60 * 1000;
+    const windowFrom = new Date(Math.floor(Date.now() / windowMs) * windowMs);
+    const keys = [
+      { scope: 'ip', value: ipAddress?.trim() || 'unknown' },
+      ...(identifiers.email ? [{ scope: 'email', value: identifiers.email.trim().toLowerCase() }] : []),
+      ...(identifiers.additionalEmails || []).map((email) => ({
+        scope: 'email',
+        value: email.trim().toLowerCase(),
+      })),
+      ...(identifiers.phone ? [{ scope: 'phone', value: identifiers.phone.trim() }] : []),
+      ...(identifiers.nationalIdHash
+        ? [{ scope: 'national_id', value: identifiers.nationalIdHash }]
+        : []),
+      ...(identifiers.registrationNumber
+        ? [{ scope: 'registration_number', value: identifiers.registrationNumber.trim().toLowerCase() }]
+        : []),
+    ];
+
+    for (const key of keys) {
+      const keyHash = crypto
+        .createHmac('sha256', this.getCnicHmacSecret())
+        .update(`${key.scope}:${key.value}`)
+        .digest('hex');
+      const bucket = await this.authRepository.consumeRegistrationRateLimit(
+        key.scope,
+        keyHash,
+        windowFrom,
+      );
+      if (bucket.attempts > 5) {
+        void this.auditService?.log({
+          actionCode: 'REGISTRATION_DUPLICATE_ATTEMPT',
+          resourceType: 'registration',
+          outcome: AuditOutcome.failure,
+          metadata: { role, scope: key.scope },
+        });
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.TOO_MANY_REQUESTS,
+            errorCode: 'RATE_LIMITED',
+            message: 'Too many registration attempts. Please try again later.',
+            retryAfterSeconds: Math.max(
+              1,
+              Math.ceil((windowFrom.getTime() + windowMs - Date.now()) / 1000),
+            ),
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
     }
-    if (normalizedPhone) {
-      const byPhone =
-        (await this.authRepository.findUserByPhone(normalizedPhone)) ||
-        (rawPhone && rawPhone !== normalizedPhone
-          ? await this.authRepository.findUserByPhone(rawPhone)
-          : null);
-      if (byPhone) return byPhone;
+  }
+
+  private async assertNoDuplicateRegistration(params: {
+    role?: string;
+    email?: string | null;
+    phone?: string | null;
+    nationalIdHash?: string | null;
+    nationalIdField?: string;
+    allowUnclaimedPatient?: boolean;
+  }): Promise<void> {
+    if (params.email && (await this.authRepository.findUserByEmail(params.email))) {
+      await this.auditRegistrationDuplicate('email', params.role);
+      throw new ConflictException({
+        errorCode: 'EMAIL_ALREADY_REGISTERED',
+        field: 'email',
+        message: 'This email is already registered. Sign in or reset your password.',
+      });
     }
-    return null;
+    if (params.phone && (await this.authRepository.findUserByPhone(params.phone))) {
+      await this.auditRegistrationDuplicate('phone', params.role);
+      throw new ConflictException({
+        errorCode: 'PHONE_ALREADY_REGISTERED',
+        field: 'phone',
+        message: 'This phone number is already registered. Sign in or reset your password.',
+      });
+    }
+    if (params.nationalIdHash) {
+      const identifier = await this.authRepository.findPatientIdentifierByLookupHash(
+        params.nationalIdHash,
+      );
+      const isUnclaimedPatient =
+        identifier?.patient !== null && identifier?.patient?.userId === null;
+      if (identifier && !(params.allowUnclaimedPatient && isUnclaimedPatient)) {
+        await this.auditRegistrationDuplicate('national_id', params.role);
+        throw new ConflictException({
+          errorCode: 'NATIONAL_ID_ALREADY_REGISTERED',
+          field: params.nationalIdField || 'nationalId',
+          message: 'This CNIC or passport is already registered. Sign in or reset your password.',
+        });
+      }
+    }
+  }
+
+  private async auditRegistrationDuplicate(field: string, role = 'unknown'): Promise<void> {
+    await this.auditService?.log({
+      actionCode: 'REGISTRATION_DUPLICATE_ATTEMPT',
+      resourceType: 'registration',
+      outcome: AuditOutcome.failure,
+      metadata: { role, field },
+    });
   }
 
   private async resolveUserByIdentifier(identifier: string): Promise<UserWithProfiles | null> {
@@ -2838,6 +3375,14 @@ export class AuthService {
     return hashCnicHmac(nationalId, secret);
   }
 
+  private hashForeignIdentifier(identifier: string, issuingCountry: string): string {
+    const normalized = identifier.trim().toUpperCase().replace(/[\s-]/g, '');
+    return crypto
+      .createHmac('sha256', this.getCnicHmacSecret())
+      .update(`${issuingCountry.toUpperCase()}:${normalized}`)
+      .digest('hex');
+  }
+
   hashCnic(cnic: string): string {
     return this.hashNationalId(cnic);
   }
@@ -2980,7 +3525,10 @@ export class AuthService {
     return crypto.createHash('sha256').update(input).digest('hex');
   }
 
-  private formatUserProfileSummary(user: UserWithProfiles): UserProfileSummaryDto {
+  private formatUserProfileSummary(
+    user: UserWithProfiles,
+    activeRole?: string,
+  ): UserProfileSummaryDto {
     const roles = this.getUserRoles(user);
     const fullName = this.getUserFullName(user);
 
@@ -3003,6 +3551,20 @@ export class AuthService {
           category: user.practitioner.category,
         }
       : null;
+    const profileRoles = [
+      ...(user.patient ? ['patient'] : []),
+      ...(user.practitioner ? ['practitioner'] : []),
+      ...(user.organizationMembers?.length ? ['org_staff'] : []),
+      ...(user.adminProfile ? ['admin'] : []),
+    ];
+    const profilesByRole = Object.fromEntries(
+      profileRoles.map((role) => [role, this.getProfileStatus(user, role)]),
+    );
+    const activeProfileRole = activeRole?.startsWith('org_') ? 'org_staff' : activeRole;
+    const selectedRole =
+      activeProfileRole && profilesByRole[activeProfileRole]
+        ? activeProfileRole
+        : roles.find((role) => profilesByRole[role]) || profileRoles[0] || 'patient';
 
     return {
       id: user.id,
@@ -3020,6 +3582,86 @@ export class AuthService {
       practitionerId: user.practitioner?.id || undefined,
       practitioner,
       organizations,
+      profile:
+        profilesByRole[selectedRole] ||
+        this.getProfileStatus(user, selectedRole),
+      profilesByRole,
+      unverifiedChannels: this.getUnverifiedChannels(user),
+    };
+  }
+
+  private getUnverifiedChannels(user: Pick<UserWithProfiles, 'emailVerifiedAt' | 'phoneVerifiedAt'>) {
+    const channels: VerificationChannel[] = [];
+    if (!user.phoneVerifiedAt) channels.push(VerificationChannel.phone);
+    if (!user.emailVerifiedAt) channels.push(VerificationChannel.email);
+    return channels;
+  }
+
+  private getProfileStatus(
+    user: UserWithProfiles,
+    role: string,
+  ): { status: 'complete' | 'incomplete' | 'pending_review'; missingFields: string[] } {
+    const missingFields: string[] = [];
+    if (role === 'patient') {
+      const patient = user.patient;
+      if (!patient || ![patient.givenName, patient.familyName].some((value) => value?.trim())) {
+        missingFields.push('full_name');
+      }
+      if (!patient?.dob) missingFields.push('date_of_birth');
+      if (!patient || patient.gender === Gender.unknown) missingFields.push('sex');
+      if (!user.nationalityCode) missingFields.push('nationality');
+      if (
+        !patient?.identifiers?.some(
+          (identifier) =>
+            ['cnic', 'passport'].includes(identifier.idType) &&
+            identifier.verifiedStatus === 'verified',
+        )
+      ) {
+        missingFields.push('national_id');
+      }
+      if (!user.phoneVerifiedAt) missingFields.push('verified_phone');
+      if (!user.emailVerifiedAt) missingFields.push('verified_email');
+    } else if (role === 'practitioner') {
+      const practitioner = user.practitioner;
+      const primaryRole =
+        practitioner?.roles?.find((practitionerRole) => practitionerRole.isActive) ||
+        practitioner?.roles?.[0];
+      if (!practitioner?.category) missingFields.push('category');
+      if (!practitioner?.registrationAuthority?.trim()) {
+        missingFields.push('registration_authority');
+      }
+      if (!practitioner?.registrationNumber?.trim()) missingFields.push('registration_number');
+      if (!practitioner?.qualification?.trim()) missingFields.push('qualification');
+      if (!primaryRole?.specialtyCode?.trim()) missingFields.push('specialization');
+      if (primaryRole?.feeAmount === null || primaryRole?.feeAmount === undefined) {
+        missingFields.push('fee');
+      }
+      if (!primaryRole?.organization?.address?.trim()) missingFields.push('practice_address');
+      if (!practitioner?.credentials?.length) missingFields.push('credential_documents');
+      if (!user.phoneVerifiedAt) missingFields.push('verified_phone');
+      if (!user.emailVerifiedAt) missingFields.push('verified_email');
+    } else if (role === 'org_staff') {
+      const membership = user.organizationMembers?.find((item) => item.status === 'active');
+      const organization = membership?.organization;
+      if (!organization?.name.trim()) missingFields.push('organization_name');
+      if (!organization?.typeCode.trim()) missingFields.push('organization_type');
+      if (!organization?.contactEmail?.trim()) missingFields.push('organization_email');
+      if (!organization?.contactPhone?.trim()) missingFields.push('organization_phone');
+      if (
+        missingFields.length === 0 &&
+        organization?.status !== OrganizationStatus.verified
+      ) {
+        return { status: 'pending_review', missingFields };
+      }
+    }
+
+    if (role === 'practitioner' && missingFields.length === 0 &&
+      user.practitioner?.verificationStatus !== 'approved') {
+      return { status: 'pending_review', missingFields };
+    }
+    return {
+      status: missingFields.length === 0 ? 'complete' : 'incomplete',
+      missingFields,
     };
   }
 }

@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
   Logger,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
@@ -20,11 +21,14 @@ import {
   MemberStatus,
   PendingRegistrationType,
   VerificationChannel,
+  AuditOutcome,
 } from '@prisma/client';
 import { OrganizationsRepository } from './organizations.repository';
 import { AuthRepository } from '../auth/auth.repository';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { AuthService } from '../auth/auth.service';
 import {
   RegisterOrganizationDto,
   OrganizationRegistrationResponseDto,
@@ -44,9 +48,13 @@ export class OrganizationsService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     @Optional() private readonly mailService?: MailService,
+    @Optional() private readonly notificationsService?: NotificationsService,
     @Optional()
     @Inject(forwardRef(() => AuthRepository))
     private readonly authRepository?: AuthRepository,
+    @Optional()
+    @Inject(forwardRef(() => AuthService))
+    private readonly authService?: AuthService,
   ) {}
 
   // ============================================================================
@@ -59,40 +67,45 @@ export class OrganizationsService {
   ): Promise<OrganizationRegistrationResponseDto> {
     const adminEmail = dto.admin_email.trim().toLowerCase();
     const officialEmail = dto.official_email.trim().toLowerCase();
-    const adminPhone = dto.admin_phone ? dto.admin_phone.trim() : null;
+    const adminPhone = dto.admin_phone.trim();
     const phone = dto.phone.trim();
     const typeCode = dto.type_code.toLowerCase();
     const country = dto.nationality_code.toUpperCase().slice(0, 2);
 
-    // Check if organization with official email already exists
-    const existingOrg = await this.orgRepository.findOrganizationByEmail(officialEmail);
-    if (existingOrg) {
-      throw new ConflictException({
-        errorCode: 'CONFLICT',
-        message: 'An organization with this official email already exists',
+    if (!this.authService) {
+      throw new BadRequestException({
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        message: 'Registration security service is unavailable',
       });
     }
-
-    // Check if user exists by admin email or admin phone
-    const existingUser = await (this.orgRepository as any).prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: { equals: adminEmail, mode: 'insensitive' } },
-          ...(adminPhone ? [{ phone: adminPhone }] : []),
-        ],
-      },
-    });
-
-    if (existingUser) {
+    await this.authService.assertRegistrationContactsAvailable(
+      'organization',
+      ipAddress,
+      adminEmail,
+      adminPhone,
+      [officialEmail],
+    );
+    const existingOrg = await this.orgRepository.findOrganizationByEmail(officialEmail);
+    if (existingOrg) {
+      void this.auditService.log({
+        actionCode: 'REGISTRATION_DUPLICATE_ATTEMPT',
+        resourceType: 'registration',
+        outcome: AuditOutcome.failure,
+        metadata: { role: 'organization', field: 'official_email' },
+      });
       throw new ConflictException({
-        errorCode: 'CONFLICT',
-        message: 'A user with this admin email or phone number already exists',
+        errorCode: 'EMAIL_ALREADY_REGISTERED',
+        field: 'official_email',
+        message: 'This email is already registered. Sign in or reset your password.',
       });
     }
 
     const passwordHash = await bcrypt.hash(dto.admin_password, this.saltRounds);
-    const { code, codeHash } = this.generateOtp();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    const phoneOtp = this.generateOtp();
+    const emailOtp = this.generateOtp();
+    const phoneExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const emailExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Math.min(phoneExpiresAt.getTime(), emailExpiresAt.getTime()));
     const challengeTtlSeconds = 600;
 
     if (!this.authRepository) {
@@ -112,8 +125,14 @@ export class OrganizationsService {
       registrationType: PendingRegistrationType.organization,
       email: adminEmail,
       phone: adminPhone,
-      channel: VerificationChannel.email,
-      codeHash,
+      channel: VerificationChannel.phone,
+      codeHash: phoneOtp.codeHash,
+      phoneCodeHash: phoneOtp.codeHash,
+      emailCodeHash: emailOtp.codeHash,
+      phoneLastSentAt: new Date(),
+      emailLastSentAt: new Date(),
+      phoneExpiresAt,
+      emailExpiresAt,
       expiresAt,
       payloadJson: {
         name: dto.name.trim(),
@@ -135,27 +154,33 @@ export class OrganizationsService {
       resourceId: challenge.id,
       ipAddress,
       metadata: {
-        organizationName: dto.name.trim(),
+        role: 'organization',
         typeCode,
-        officialEmail,
-        adminEmail,
       },
     });
 
-    // Non-blocking email dispatch to the owner/admin candidate
-    void this.mailService?.sendOtpEmail(
-      adminEmail,
-      dto.admin_full_name || 'Administrator',
-      code,
-      'verify_account',
-    );
+    const [phoneDelivery, emailDelivery] = await Promise.all([
+      this.notificationsService?.sendSmsOtp(adminPhone, phoneOtp.code, 'verify_account'),
+      this.mailService?.sendOtpEmail(
+        adminEmail,
+        dto.admin_full_name || 'Administrator',
+        emailOtp.code,
+        'verify_account',
+      ),
+    ]);
+    if (!phoneDelivery?.success || !emailDelivery?.success) {
+      throw new ServiceUnavailableException({
+        errorCode: 'SERVICE_UNAVAILABLE',
+        message: 'We could not send all verification codes. Please try again shortly.',
+      });
+    }
 
     return {
       challengeId: challenge.id,
       userId: challenge.id,
-      channel: 'email',
       expiresIn: challengeTtlSeconds,
       retryAfterSeconds: 60,
+      unverifiedChannels: ['phone', 'email'],
       organization: {
         name: dto.name.trim(),
         type_code: typeCode,
@@ -169,7 +194,7 @@ export class OrganizationsService {
         role: 'owner',
       },
       message:
-        'Verification code sent. Please verify your OTP via /v1/auth/verify-otp to create your organization account. Platform Admin approval is required before activation.',
+        'Verification codes sent. Verify both your phone number and email address to create your organization account. Platform Admin approval is required before activation.',
     };
   }
 

@@ -2,6 +2,7 @@ import { IsNotEmpty, IsString, IsEnum, Length, IsUUID, Matches, IsOptional } fro
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { RequireAtLeastOne } from 'src/common/validators';
+import { VerificationChannel } from '@prisma/client';
 
 export enum OtpPurpose {
   VERIFY_ACCOUNT = 'verify_account',
@@ -43,6 +44,11 @@ export class VerifyOtpDto {
   @Length(6, 6, { message: 'OTP code must be exactly 6 characters' })
   @Matches(/^\d{6}$/, { message: 'OTP code must contain only numeric digits' })
   code: string;
+
+  @ApiProperty({ enum: ['phone', 'email'], example: 'phone' })
+  @IsNotEmpty({ message: 'channel is required' })
+  @IsEnum(['phone', 'email'], { message: 'channel must be phone or email' })
+  channel: VerificationChannel;
 
   @ApiProperty({ enum: OtpPurpose, example: OtpPurpose.VERIFY_ACCOUNT })
   @IsNotEmpty({ message: 'purpose is required' })

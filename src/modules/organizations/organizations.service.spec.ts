@@ -15,7 +15,9 @@ import { AuditService } from '../audit/audit.service';
 import { OrganizationStatus, OrgStaffRole, PendingRegistrationType } from '@prisma/client';
 import * as crypto from 'crypto';
 import { AuthRepository } from '../auth/auth.repository';
+import { AuthService } from '../auth/auth.service';
 import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 describe('OrganizationsService', () => {
   let service: OrganizationsService;
@@ -24,6 +26,7 @@ describe('OrganizationsService', () => {
   let auditService: jest.Mocked<AuditService>;
   let jwtService: jest.Mocked<JwtService>;
   let mailService: { sendOtpEmail: jest.Mock };
+  let registrationSecurity: { assertRegistrationContactsAvailable: jest.Mock };
 
   const mockOrg = {
     id: 'org-uuid-1',
@@ -88,10 +91,16 @@ describe('OrganizationsService', () => {
       deleteStalePendingRegistrationsForIdentity: jest.fn().mockResolvedValue(undefined),
       createPendingRegistration: jest.fn().mockResolvedValue({ id: 'org-challenge-1' }),
     };
+    registrationSecurity = {
+      assertRegistrationContactsAvailable: jest.fn().mockResolvedValue(undefined),
+    };
 
     const mockMail = {
       sendOtpEmail: jest.fn().mockResolvedValue({ success: true }),
       sendOrganizationStatusEmail: jest.fn().mockResolvedValue({ success: true }),
+    };
+    const mockNotifications = {
+      sendSmsOtp: jest.fn().mockResolvedValue({ success: true, simulated: true }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -99,10 +108,12 @@ describe('OrganizationsService', () => {
         OrganizationsService,
         { provide: OrganizationsRepository, useValue: mockRepo },
         { provide: AuthRepository, useValue: mockAuthRepo },
+        { provide: AuthService, useValue: registrationSecurity },
         { provide: AuditService, useValue: mockAudit },
         { provide: JwtService, useValue: mockJwt },
         { provide: ConfigService, useValue: mockConfig },
         { provide: MailService, useValue: mockMail },
+        { provide: NotificationsService, useValue: mockNotifications },
       ],
     }).compile();
 
@@ -137,7 +148,7 @@ describe('OrganizationsService', () => {
 
       expect(result.challengeId).toBe('org-challenge-1');
       expect(result.userId).toBe('org-challenge-1');
-      expect(result.channel).toBe('email');
+      expect(result.unverifiedChannels).toEqual(['phone', 'email']);
       expect(result.organization.status).toBe(OrganizationStatus.pending);
       expect(result.organization.official_email).toBe('info@nationalhospital.pk');
       expect(result.admin.email).toBe('admin@nationalhospital.pk');
@@ -159,7 +170,9 @@ describe('OrganizationsService', () => {
       expect(sentOtp).toMatch(/^\d{6}$/);
       expect(JSON.stringify(result)).not.toContain(sentOtp);
       const pendingArg = authRepo.createPendingRegistration.mock.calls[0][0];
-      expect(pendingArg.codeHash).toBe(crypto.createHash('sha256').update(sentOtp).digest('hex'));
+      expect(pendingArg.emailCodeHash).toBe(
+        crypto.createHash('sha256').update(sentOtp).digest('hex'),
+      );
       expect(JSON.stringify(pendingArg.payloadJson)).not.toContain(sentOtp);
       expect(JSON.stringify(auditService.log.mock.calls)).not.toContain(sentOtp);
     });
@@ -172,7 +185,13 @@ describe('OrganizationsService', () => {
 
     it('should throw ConflictException if admin user email already exists', async () => {
       repo.findOrganizationByEmail.mockResolvedValue(null);
-      (repo as any).prisma.user.findFirst.mockResolvedValue({ id: 'existing-user' });
+      registrationSecurity.assertRegistrationContactsAvailable.mockRejectedValueOnce(
+        new ConflictException({
+          errorCode: 'EMAIL_ALREADY_REGISTERED',
+          field: 'email',
+          message: 'This email is already registered. Sign in or reset your password.',
+        }),
+      );
 
       await expect(service.registerOrganization(dto)).rejects.toThrow(ConflictException);
     });

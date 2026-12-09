@@ -2,7 +2,7 @@
 
 # HealthDastaan – Priority Use Cases (stabilization & M7, 2026-12-07)
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization and M7 Appointments workflows (`UC-01`–`UC-18`)
+> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization and M7 Appointments workflows (`UC-01`–`UC-18`)
 
 These 18 use cases are the priority workflows for stabilization, M7 Appointments, and the demo. They do NOT replace the complete functional specifications. The full scope is in `docs/01-requirements/UNIFIED_SRS_v6.md` and `docs/01-requirements/M1-M10_TEAM_REVIEW.md`.
 
@@ -16,12 +16,13 @@ Actors: Patient (role patient, mobile); Doctor (role practitioner, mobile and we
 ## UC-01 Patient registration with CNIC and OTP
 Actor: Patient (mobile). Related: UC-M1-01, UC-M1-02, UC-M1-03, UC-M1-15; FR-001; BR-M1-01.
 Main flow:
-1. Patient enters name, CNIC (or other identifier allowed for their nationality), phone, date of birth, gender and password.
-2. Backend validates the registration details and creates a temporary verification challenge. Do not create permanent user, patient or identifier records before successful OTP verification.
-3. After successful OTP verification, resolve the patient identity through MPI and atomically create the required permanent records. Failed, expired or abandoned verification must not leave permanent unverified accounts.
-4. If the OTP did not arrive, patient taps "Resend"; backend sends a new code and the old one stops working.
-Must reject: a verified national identity that already belongs to an active patient (409, generic message, no detail about the other account); wrong, expired or replayed OTP; too many resend requests (429); two registrations at the same time for the same identity creating two accounts; weak password; login before OTP verification.
-Endpoints: POST /v1/auth/register, POST /v1/auth/verify-otp, POST /v1/auth/resend-otp.
+1. Patient enters name, CNIC or eligible national identifier, E.164 phone, email, date of birth, sex and password.
+2. Backend checks duplicate phone, email and national identity before delivery, applies IP and identifier rate limits, and stages independent 10-minute phone and email OTP challenges. No permanent records exist yet.
+3. Patient verifies each channel with `POST /v1/auth/verify-otp` and `channel: phone|email`; only after both succeed does the backend resolve MPI and atomically create permanent records.
+4. Resend names a channel, replaces only that channel's code, and invalidates its previous code. The response identifies remaining channels but never contains a code.
+5. After sign-in, a legacy account verifies missing contact channels through `/v1/auth/me/verify/start` and `/v1/auth/me/verify/confirm`. A later contact change is staged and takes effect only after OTP verification.
+Must reject: duplicate phone/email/national identity with field-specific 409 and no account details; registration-check rate-limit excess; wrong, expired, replayed or superseded OTP; one verified channel creating a permanent account; two registrations creating duplicate identity; weak password; login before account activation.
+Endpoints: POST `/v1/auth/register/patient`, POST `/v1/auth/verify-otp`, POST `/v1/auth/resend-otp`, POST `/v1/auth/me/verify/start`, POST `/v1/auth/me/verify/confirm`.
 Fixed by: P2, P3, P6.
 
 ## UC-02 Login, session refresh and logout
@@ -40,12 +41,12 @@ Fixed by: P2, P6, P7, P8.
 Actor: Doctor (mobile or web). Related: UC-M1-06 to UC-M1-12, UC-M1-14.
 Main flow:
 1. Doctor registers with PMDC registration number, qualification, specialty and credential documents (or, with an existing verified patient account, requests the practitioner role).
-2. Verify the registration OTP before creating permanent practitioner registration records. For an existing verified patient account, use the authorized role-addition workflow.
+2. Verify both phone and email OTP channels before creating permanent practitioner registration records. For an existing verified patient account, use the authorized role-addition workflow.
 3. Create the pending practitioner application and applicable inactive independent organization. Professional login and access remain blocked until admin approval. Logging in as practitioner returns 403 PRACTITIONER_NOT_APPROVED and no professional tokens; the app shows an "awaiting approval" screen.
 4. A dual-role user can still log in, but only the patient role is active until approval. After approval, the user can switch the active role through the approved role-switch workflow.
 5. After approval, the doctor can edit the profile (bio, languages, service mode, fee) through /v1/practitioners/me.
 Must reject: duplicate PMDC registration; login as practitioner before approval; switching to the practitioner role before approval; editing fields that need re-verification (registration number, name).
-Endpoints: POST /v1/auth/register (practitioner), role-addition endpoint (existing), GET/PATCH /v1/practitioners/me.
+Endpoints: POST `/v1/auth/register/practitioner`, role-addition endpoint (existing), GET/PATCH `/v1/practitioners/me`.
 Fixed by: P2, P3, P4, P6, P7.
 
 ## UC-04 Admin verifies a practitioner
@@ -55,6 +56,7 @@ Main flow:
 2. Admin sees the real submitted data and documents (through the backend or a short-lived signed URL). Missing data shows "Not provided".
 3. Admin approves, or rejects with a required reason, after a confirmation dialog.
 4. Backend, in one transaction, stores verifiedBy and verifiedAt from the token, activates the doctor's organization on approval, and writes PRACTITIONER_APPROVED or PRACTITIONER_REJECTED to the audit log.
+5. Admin lists, admin details, and admin audit events show the actor's stored full name; historical records without a name display “Name not set”.
 5. Approved doctors appear in the directory; rejected doctors see the reason in the app.
 Must reject: approving an account whose OTP is not verified; reject without reason; approving or rejecting twice at the same time; any non-admin role; invented default values in the admin UI.
 Endpoints: GET /v1/admin/practitioners, GET /v1/admin/practitioners/:id, POST /v1/admin/practitioners/:id/approve, POST /v1/admin/practitioners/:id/reject, GET /v1/directory/practitioners.

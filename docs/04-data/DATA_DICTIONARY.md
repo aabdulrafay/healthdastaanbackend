@@ -1,8 +1,8 @@
-# HealthDastaan Database Data Dictionary (`50` Tables — M7-1 Appointments Updated)
+# HealthDastaan Database Data Dictionary (`53` Models — CR-02 Schema Updated)
 
-- **Last Updated:** 2026-12-07 (`feat/m7-1-appointments`)
-- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`50` tables, `54` enums), `prisma/migrations/*` (`20` migrations), `prisma/sql/create_app_role.sql`
-- **Backend Branch:** `feat/m7-1-appointments`
+- **Last Updated:** 2026-12-09 (`feat/b1-account-rules`)
+- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`53` models, `56` enums), `prisma/migrations/*` (`24` migrations), `prisma/sql/create_app_role.sql`
+- **Migration status:** Four additive CR-02 migrations are pending SQL review and approval; no database has been migrated by this task.
 
 > **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
 > - **Fail-Closed RLS (`consents`, `audit_log`) & Forced Patient RLS (`patients`, `patient_identifiers`):** Replaced `ELSE true` / `WITH CHECK (true)` fallbacks with `app_is_admin()` (`app.is_admin`) and `app_is_system()` (`app.system_context`); enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.
@@ -22,11 +22,11 @@
 
 ---
 
-## 2. Row-Level Security (RLS) Classification (`47` Tables)
+## 2. Row-Level Security (RLS) Classification (`53` Tables)
 
 All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdastaan_app`). Policies use session variables set via `set_config(..., true)` per transaction (`DbContext` / `PrismaService.withContext`).
 
-### A. Tables WITH RLS Enabled & Forced (`30` Tables)
+### A. Tables WITH RLS Enabled & Forced (`33` Tables)
 - **Strict Tenant/Patient Isolation (No `ELSE true` fallback) — `26` Tables** (`20261027113037` + `20261204104000` + `20261207191500`):
   - `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `allergy_intolerances`, `document_references`, `appointments`, `mood_entries`, `assessments`, `ai_conversations`, `care_plans`, `recommendations`, `recommendation_feedback`, `patient_embeddings`, `immunizations`, `procedures`, `extraction_queue`, `ratings`, `reminders`, `lifestyle_log`, `medication_dose_logs`: Policies check `organization_id = app_org_id() OR patient_id = app_patient_id() OR patient_id = ANY(app_authorized_patient_ids()) OR app_identity_correction()`. `appointments` (`20261207191500`) additionally permits assigned `app_practitioner_id()`, `app_is_admin()`, and `app_is_system()`.
   - `availability_slots` (`20261207191500`): RLS enabled & `FORCE`d; permits owning `app_practitioner_id()`, `organization_id = app_org_id()`, booked/unbooked patient operations, `app_is_admin()`, and `app_is_system()`.
@@ -37,6 +37,11 @@ All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdast
   - **`consents`**: Fail-closed (`ELSE true` removed). Permits owner (`patient_id = app_patient_id()`), grantee (`app_practitioner_id()` / `app_org_id()`), `app_is_identity_correction()`, `app_is_admin()`, or `app_is_system()`; returns 0 rows when unset.
   - **`audit_log`**: Fail-closed (`ELSE true` and `WITH CHECK (true)` removed). Read requires `app_is_admin()`, `app_is_system()`, `patient_id = app_patient_id()`, `organization_id = app_org_id()`, or `actor_user_id = app_user_id()`; insert requires `app_is_context_set() OR app_is_admin() OR app_is_system()`. Append-only trigger `audit_log_prevent_mutation` blocks all `UPDATE`/`DELETE`.
   - **`patients` & `patient_identifiers`**: RLS enabled & `FORCE`d. Permits `app_patient_id()`, creating/owning `app_org_id()`, `app_authorized_patient_ids()`, `app_is_identity_correction()`, `app_is_admin()`, or `app_is_system()`.
+- **CR-02 Registration & Contact Verification — `2` Tables**:
+  - `pending_contact_changes`: RLS is enabled and forced; access is scoped to the owning `app_user_id()` or admin/system contexts.
+  - `registration_rate_limit_buckets`: RLS is enabled and forced; access is restricted to `app_is_system()` contexts.
+- **FHIR Sync Outbox — `1` Table**:
+  - `fhir_sync_outbox`: RLS is enabled and forced; select/insert permit patient, organization, system, admin, or identity-correction contexts, while update is limited to system, admin, or identity-correction contexts.
 
 ### B. Tables WITHOUT RLS (`20` Tables)
 `users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `mfa_challenges`, `mfa_recovery_codes`, `application_sessions`, `patient_merge_history`, `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `knowledge_chunks`, `device_tokens`.
@@ -91,7 +96,8 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
 |---|---|---|---|---|---|---|
 | `id` | `UUID` (`@id`) | No | `uuid()` | Admin profile UUID | N/A | — |
-| `user_id` | `UUID` (`@unique`, FK->`users`) | No | — | Linked `User` UUID (`role='admin'`) | N/A | Missing `full_name` column (`CreateAdminDto.fullName` discarded!). |
+| `user_id` | `UUID` (`@unique`, FK->`users`) | No | — | Linked `User` UUID (`role='admin'`) | N/A | — |
+| `full_name` | `VARCHAR(100)` | Yes | `NULL` | Administrator display name; existing rows may remain unset | N/A | Required and validated for new administrator creation; old rows display `Name not set`. |
 | `roles` | `AdminRole[]` (`enum[]`) | No | `'{}'` | Fine-grained admin sub-roles | N/A | Empty default array could permit roleless admin row unless app validates. |
 | `is_super_admin` | `BOOLEAN` | No | `false` | Master admin bypass flag | N/A | Redundant alongside `AdminRole.super_admin` enum value (`RolesGuard` checks both). |
 | `department` | `TEXT` | Yes | `NULL` | Admin operational unit | N/A | None. |
@@ -149,11 +155,31 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `registration_type` | `PendingRegistrationType` (`enum`) | No | — | `patient`, `practitioner`, or `organization` (`S2-06`) | N/A | Staged challenge prevents unverified rows in `users`/`patients`/`practitioners`/`organizations`. |
 | `email` / `phone` | `TEXT` | Yes | `NULL` | Normalized contact channel | N/A | Indexed for resend & stale cleanup. |
 | `cnic_lookup_hash` / `registration_number` | `TEXT` | Yes | `NULL` | Pre-verified identity/PMDC lookup keys | N/A | Indexed for duplicate/stale challenge cleanup. |
-| `channel` / `code_hash` | `VerificationChannel` / `TEXT` | No | — | Delivery channel & SHA-256 hashed 6-digit OTP | N/A | Rotated cleanly on `/v1/auth/resend-otp`. |
-| `attempts` / `resend_count` | `INT` | No | `0` | Failed verify count / resend count | N/A | Locked at 5 invalid verification attempts. |
-| `last_sent_at` / `expires_at` / `consumed_at` | `TIMESTAMPTZ(6)` | No / No / Yes | `now()` / — / `NULL` | Challenge dispatch, expiry & atomic claim timestamps | N/A | Claimed atomically inside `verifyOtp` `$transaction`. |
+| `channel` / `code_hash` | `VerificationChannel` / `TEXT` | No | — | Legacy single-channel fields retained for compatibility | N/A | New registrations use independent `phone_*` and `email_*` challenge columns. |
+| `phone_code_hash` / `email_code_hash` | `TEXT` | Yes | `NULL` | SHA-256 hashes for independent phone/email OTP challenges | N/A | Each channel tracks attempts, resend count, sent time, expiry and verified time independently; codes are not stored in plaintext. |
+| `phone_attempts` / `email_attempts`; `phone_resend_count` / `email_resend_count` | `INT` | No | `0` | Per-channel failed attempts and resend counters | N/A | Enforces channel-specific attempt and cooldown policy. |
+| `phone_last_sent_at` / `email_last_sent_at`; `phone_expires_at` / `email_expires_at`; `phone_verified_at` / `email_verified_at` | `TIMESTAMPTZ(6)` | Yes | `NULL` | Independent dispatch, expiry and verification timestamps | N/A | Permanent records are finalized only after both channels verify. |
+| `last_sent_at` / `expires_at` / `consumed_at` | `TIMESTAMPTZ(6)` | No / No / Yes | `now()` / — / `NULL` | Legacy challenge timestamps plus registration lifecycle | N/A | A staged registration expires without reserving contact or identity values. |
 | `payload_json` | `JSONB` | No | — | Registration metadata (bcrypt `passwordHash` + AES-256-GCM encrypted CNIC) | N/A | Zero plaintext passwords or CNICs persisted. |
 | `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 5F: `pending_contact_changes` — RLS: **YES**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `id` | `UUID` (`@id`) | No | `gen_random_uuid()` | Pending contact change UUID | N/A | — |
+| `user_id` | `UUID` (FK->`users`) | No | — | Contact owner | N/A | RLS limits user access to own row; admin/system context permitted. |
+| `channel` / `new_value` | `VerificationChannel` / `TEXT` | No | — | Contact channel and proposed normalized value | N/A | Not applied to `users` until successful OTP confirmation. |
+| `code_hash` / `attempts` | `TEXT` / `INT` | No | — / `0` | OTP hash and failed-attempt count | N/A | OTP value is never stored in plaintext. |
+| `last_sent_at` / `expires_at` / `consumed_at` | `TIMESTAMPTZ(6)` | No / No / Yes | `now()` / — / `NULL` | Delivery, expiry and single-use lifecycle | N/A | Successful changes notify the old contact value. |
+| `created_at` / `updated_at` | `TIMESTAMPTZ(6)` | No | `now()` / `@updatedAt` | Timestamps | N/A | — |
+
+### Table 5G: `registration_rate_limit_buckets` — RLS: **YES (system context only)**
+| Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
+|---|---|---|---|---|---|---|
+| `scope` / `key_hash` | `TEXT` | No | — | Limit dimension (IP or identifier) and HMACed key | N/A | Raw IPs and identifiers are not persisted in the bucket. |
+| `window_from` | `TIMESTAMPTZ(6)` | No | — | Fixed-window start | N/A | Composite primary key with scope and hash. |
+| `attempts` | `INT` | No | `1` | Attempts in the window | N/A | Registration check limits and repeated-hit audit events are enforced server-side. |
+| `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Bucket creation time | N/A | Expired buckets may be cleaned without affecting active limits. |
 
 ### Table 5C: `mfa_challenges` — RLS: **NO** *(Added in S2-2 migration `20261206120000_s2_2_mfa_and_application_sessions`)*
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
@@ -662,7 +688,7 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | Item | Required By | FHIR R4 Resource.Element | Impact / Current State |
 |---|---|---|---|
 | **Table `emergency_contacts` (ICE)** (`id`, `patient_id`, `name`, `relationship`, `phone`, `is_primary`, RLS `patient_id = app_patient_id()`) | `UC-12`, `UC-M4-18`, `FR-030` | `Patient.contact` (`relationship`, `name`, `telecom`) | **Completely missing** from `schema.prisma`, backend API, FHIR `PatientMapper`, and Flutter mobile app. |
-| **Table `pending_registrations` (or nullable pre-OTP staging table)** | `UC-01`, `UC-03`, `FR-001`, `BR-M1-01`, `E2E-02` | N/A | Currently permanent `users`, `patients`, `practitioners` rows are inserted BEFORE OTP because `verification_codes.user_id` is `NOT NULL` FK. |
+| **Table `pending_registrations` (or nullable pre-OTP staging table)** | `UC-01`, `UC-03`, `FR-001`, `BR-M1-01`, `E2E-02` | N/A | Implemented: stages registrations and independent channel OTPs; CR-02 migration is pending review/deployment. |
 | **Table `correction_requests`** (`id`, `patient_id`, `resource_type`, `record_id`, `reason`, `status`, `reviewed_by`, `reviewed_at`) | `UC-M2-13`, `UC-M4-19`, `FR-153` | Non-FHIR / `Task` | Required P1 workflow (`FR-153`) when patient disputes a provider-authored record (`BR-M4-04`). |
 | **Table `practitioner_affiliations` / `organization_invitations`** | `UC-M8-05..11`, `FR-082`, `FR-083`, `FR-161`, `FR-177` | `PractitionerRole` | Currently `OrganizationMember` / `PractitionerRole` lack invitation tokens, status (`pending/accepted/declined/revoked`), and affiliation approval workflow. |
 | **Column `consents.access_type`** (`read \| write`, update `consents_active_unique_idx`) | `UC-06`, `UC-09`, `BR-M2-01`, `FR-031`, `FR-035` | `Consent.provision.action` | Currently impossible to distinguish read consent from write consent or allow independent active read & write grants. |
@@ -670,7 +696,7 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | **Columns `patients.is_active`, `patients.merged_into_patient_id`** | `UC-M3-06`, `M3-AUD-015` | `Patient.active`, `Patient.link` | Replaces brittle `[MERGED_INTO_<uuid>]` string suffix in `patients.family_name`. |
 | **Columns `practitioners.reject_reason` & `organizations.reject_reason`** | `UC-04` step 5, `BR-M9-05` | Non-FHIR | Rejected doctors must see their rejection reason in the app (`UC-04`); currently only logged or attached per-credential. |
 | **Column `users.token_version` / `tokens_revoked_before`** | `UC-02`, `BR-M9-06`, `M9-G08` | N/A | Required so `POST /v1/admin/users/:id/revoke-tokens` & `suspend` invalidate live JWTs immediately instead of waiting for expiry. |
-| **Column `admin_profiles.full_name`** | `FR-097`, `CreateAdminDto` | N/A | Currently `CreateAdminDto.fullName` is dropped silently on admin creation/update. |
+| **Column `admin_profiles.full_name`** | `FR-097`, `CreateAdminDto`, CR-02-05 | N/A | Added as nullable for legacy records; additive migration pending review/deployment. |
 | **Column `system_feature_flags.is_protected_safeguard`** | `FR-103`, `BR-M9-09` | N/A | Prevents disabling mandatory clinical/consent/audit safety controls via feature flags. |
 | **Column `api_clients.suspended_by_org_at` (or revocation cause)** | `UC-M8-21`, `BR-M9-07`, `E2E-35` | N/A | Preserves independently revoked `ApiClient` credentials as revoked when an organization is reactivated. |
 | **FHIR Outbox / Sync Job Table (`fhir_sync_queue`)** | `UC-05` step 4, `UC-09` step 5, `UC-M5-11`, `UC-M5-12` | `Bundle` sync | Replaces removed manual `POST /v1/fhir/patients/:id/sync` endpoint for automatic asynchronous HAPI synchronization. |
