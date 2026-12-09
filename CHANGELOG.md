@@ -9,6 +9,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Added
+- Recorded the Authorship guidance and standardized pull request template.
 - **CR-02 account rules (approved by the supervisor 2026-12-09)**:
   - Added dual phone/email OTP staging and signed-in contact verification, registration duplicate checks with privacy-safe error codes and hashed rate-limit buckets, role-specific profile status/guards, and administrator full-name storage and audit display.
   - Added four additive Prisma migrations for dual-channel challenges, nullable admin names, registration limits, and pending contact changes. SQL is not applied; review and approve it before any Neon development-branch migration.
