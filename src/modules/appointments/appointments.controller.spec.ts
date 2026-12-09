@@ -5,6 +5,8 @@ import { FeatureFlagsService } from '../feature-flags';
 import { AppointmentsController } from './appointments.controller';
 import { AppointmentsRepository } from './appointments.repository';
 import { AppointmentsService } from './appointments.service';
+import { Reflector } from '@nestjs/core';
+import { AuthService } from '../auth/auth.service';
 
 describe('AppointmentsController', () => {
   let controller: AppointmentsController;
@@ -25,6 +27,8 @@ describe('AppointmentsController', () => {
               .mockResolvedValue({ isEnabled: true, disabledReason: null }),
           },
         },
+        { provide: AuthService, useValue: { assertProfileComplete: jest.fn() } },
+        Reflector,
       ],
     }).compile();
 

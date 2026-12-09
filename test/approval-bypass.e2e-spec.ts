@@ -15,6 +15,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
+import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
 
 jest.setTimeout(90000);
 
@@ -187,6 +188,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .send({
         fullName: 'Dr. Pending Clinician',
         email: doctorEmail,
+        phone: `+92331${runId.padStart(7, '0')}`,
         password,
         nationality_code: 'PK',
         registrationCountry: 'PK',
@@ -204,15 +206,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
 
     // Complete OTP verification on pending registration challenge
     const otp = '112233';
-    await prisma.pendingRegistration.update({
-      where: { id: doctorUserId },
-      data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-    });
-
-    await request(app.getHttpServer())
-      .post('/v1/auth/verify-otp')
-      .send({ userId: doctorUserId, code: otp, purpose: 'verify_account' })
-      .expect(200);
+    await verifyPendingRegistrationBothChannels(app, prisma, doctorUserId, otp);
 
     const dbDoc = await prisma.user.findUnique({
       where: { id: doctorUserId },
@@ -376,14 +370,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     dualUserId = regPat.body.userId;
 
     const otp = '223344';
-    await prisma.pendingRegistration.update({
-      where: { id: dualUserId },
-      data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-    });
-    await request(app.getHttpServer())
-      .post('/v1/auth/verify-otp')
-      .send({ userId: dualUserId, code: otp, purpose: 'verify_account' })
-      .expect(200);
+    await verifyPendingRegistrationBothChannels(app, prisma, dualUserId, otp);
 
     // Login as verified patient first to use authorized role-addition workflow
     const initialPatLogin = await request(app.getHttpServer())
@@ -397,6 +384,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .post('/v1/auth/register/practitioner')
       .send({
         email: dualEmail,
+        phone: `+92335${runId.slice(-7).padStart(7, '0')}`,
         password,
         fullName: 'Dr. Dual Role',
         nationality_code: 'PK',
@@ -462,6 +450,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         phone: '+92518463001',
         admin_full_name: 'Org Owner',
         admin_email: orgAdminEmail,
+        admin_phone: `+92332${runId.padStart(7, '0')}`,
         admin_password: password,
         nationality_code: 'PK',
       })
@@ -474,14 +463,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
 
     // Verify OTP for org admin via pending_registrations
     const otp = '334455';
-    await prisma.pendingRegistration.update({
-      where: { id: orgAdminUserId },
-      data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-    });
-    await request(app.getHttpServer())
-      .post('/v1/auth/verify-otp')
-      .send({ userId: orgAdminUserId, code: otp, purpose: 'verify_account' })
-      .expect(200);
+    await verifyPendingRegistrationBothChannels(app, prisma, orgAdminUserId, otp);
 
     const createdOrg = await prisma.organization.findFirst({ where: { contactEmail: orgEmail } });
     expect(createdOrg).toBeDefined();

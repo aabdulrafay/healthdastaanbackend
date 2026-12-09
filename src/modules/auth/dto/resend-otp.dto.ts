@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { OtpPurpose } from './verify-otp.dto';
+import { VerificationChannel } from '@prisma/client';
 
 export class ResendOtpDto {
   @ApiProperty({
@@ -12,6 +13,11 @@ export class ResendOtpDto {
   @IsString()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   identifier: string;
+
+  @ApiProperty({ enum: ['phone', 'email'], example: 'email' })
+  @IsNotEmpty({ message: 'channel is required' })
+  @IsEnum(['phone', 'email'], { message: 'channel must be phone or email' })
+  channel: VerificationChannel;
 
   @ApiPropertyOptional({
     enum: OtpPurpose,

@@ -1,6 +1,6 @@
 # Database Architecture & Row-Level Security (RLS)
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Prisma schema overview (`50` models, `54` enums, `20` SQL migrations), ERDs, fail-closed PostgreSQL RLS policies, and migration conventions
+> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Prisma schema overview (`53` models, `56` enums, `24` SQL migrations), ERDs, fail-closed PostgreSQL RLS policies, and migration conventions
 
 For column-by-column definitions, foreign keys, and indexes, see [Data Dictionary](../04-data/DATA_DICTIONARY.md).
 
@@ -12,15 +12,15 @@ HealthDastaan runs on **PostgreSQL 16** (Neon managed PostgreSQL in deployed env
 - **`pgcrypto`**: UUID generation (`gen_random_uuid()`) and cryptographic helpers.
 - **`pgvector`**: 384-dimensional vector columns for planned semantic search and RAG (`knowledge_chunks`, `patient_embeddings`).
 - **Fail-Closed Row-Level Security (RLS)**: Enforced via transaction-local PostgreSQL session variables (`set_config(..., true)`) inside `PrismaService.withContext()`.
-- **Schema Count (verified from `prisma/schema.prisma`)**: **50 models** and **54 enums**, managed across **20 SQL migrations** (`prisma/migrations/`).
+- **Schema Count (verified from `prisma/schema.prisma`)**: **53 models** and **56 enums**, managed across **24 SQL migrations** (`prisma/migrations/`). The four additive CR-02 migrations are committed but have not been applied; review their SQL and obtain explicit approval before applying them to Neon development.
 
 ---
 
 ## 2. Models by Domain
 
-| Domain | Models (`48` total) | Implementation Status |
+| Domain | Models (selected inventory) | Implementation Status |
 |---|---|---|
-| **Identity, Auth & Admin (`11`)** | `users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patients`, `patient_identifiers`, `patient_contacts`, `identity_review_tasks`, `patient_merge_history` | Live (`pending_registrations` & `patient_contacts` added in P2/P3) |
+| **Identity, Auth & Admin (`13`)** | `users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `pending_contact_changes`, `registration_rate_limit_buckets`, `patients`, `patient_identifiers`, `patient_contacts`, `identity_review_tasks`, `patient_merge_history` | Includes CR-02 schema additions; deployment pending review |
 | **Organizations & Practitioners (`6`)** | `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles` | Live (`practitioner_credentials` upload endpoint planned for `S2-2`) |
 | **PHR Clinical Core (`8`)** | `encounters`, `observations`, `conditions`, `medication_requests`, `medication_statements`, `medication_dose_logs`, `allergy_intolerances`, `document_references` | Live (`medication_dose_logs` added in P3) |
 | **Consent, Audit & FHIR (`5`)** | `consents`, `audit_log`, `fhir_resources`, `fhir_sync_outbox`, `idempotency_keys` | Live (`fhir_sync_outbox` + `FhirSyncStatus` added in P4) |
@@ -123,7 +123,10 @@ Standard PostgreSQL superusers and Neon's default owner role (`neondb_owner`) ca
    - `consents`: Legacy `ELSE true` fallback was removed; access is gated strictly to `patient_id`, `grantee_id` (`app_practitioner_id()` / `app_org_id()`), `app_authorized_patient_ids()`, admin, system, or identity correction.
    - `audit_log`: Legacy `WITH CHECK (true)` was replaced with explicit `actor_user_id`, `patient_id`, `organization_id`, admin, system, or identity correction checks; PostgreSQL triggers block `UPDATE` and `DELETE`.
 4. **Global / Pre-Auth / Directory Tables (No RLS)**:
-   - `users`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `patient_merge_history` (append-only trigger), `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `knowledge_chunks`, `device_tokens`, `admin_profiles`, `system_feature_flags`.
+   - `users`, `admin_profiles`, `system_feature_flags`, `refresh_tokens`, `verification_codes`, `pending_registrations`, `mfa_challenges`, `mfa_recovery_codes`, `application_sessions`, `patient_merge_history` (append-only trigger), `identity_review_tasks`, `organizations`, `organization_members`, `api_clients`, `practitioners`, `practitioner_credentials`, `practitioner_roles`, `idempotency_keys`, `knowledge_chunks`, `device_tokens`.
+5. **CR-02 Registration & Contact Verification Tables (`FORCE ROW LEVEL SECURITY`)**:
+   - `pending_contact_changes`: Access is scoped to the owning `app_user_id()` or authorized admin/system contexts.
+   - `registration_rate_limit_buckets`: Access is limited to `app_is_system()` contexts.
 
 ---
 

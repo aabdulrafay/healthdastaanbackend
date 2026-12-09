@@ -16,6 +16,7 @@ import { PrismaService } from '../src/database/prisma.service';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
 import { extractSecretFromOtpauthUri, generateTotpCode } from './helpers/mfa.helper';
+import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
 
 jest.setTimeout(180000);
 
@@ -616,6 +617,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         .send({
           fullName: 'Dr. S22 Applicant',
           email: doctorEmail,
+          phone: `+92334${runId.slice(-7).padStart(7, '0')}`,
           password,
           nationality_code: 'PK',
           registrationCountry: 'PK',
@@ -627,15 +629,12 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
       createdUserIds.push(doctorUserId);
 
       const otp = '456789';
-      await prisma.pendingRegistration.update({
-        where: { id: doctorUserId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-      });
-
-      const verifyOtpRes = await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: doctorUserId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      const verifyOtpRes = await verifyPendingRegistrationBothChannels(
+        app,
+        prisma,
+        doctorUserId,
+        otp,
+      );
       expect(verifyOtpRes.body).toEqual({
         message: expect.any(String),
         userId: doctorUserId,
@@ -825,6 +824,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
           phone: `+9251${runId.slice(-6)}9`,
           admin_full_name: 'S22 Owner',
           admin_email: orgAdminEmail,
+          admin_phone: `+92333${runId.slice(-7).padStart(7, '0')}`,
           admin_password: password,
           nationality_code: 'PK',
         })
@@ -833,7 +833,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
       expect(regRes.body).toMatchObject({
         challengeId: expect.any(String),
         userId: regRes.body.challengeId,
-        channel: 'email',
+        unverifiedChannels: expect.arrayContaining(['phone', 'email']),
         expiresIn: 600,
         retryAfterSeconds: 60,
       });
@@ -845,19 +845,25 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
       const otp = '987654';
       await prisma.pendingRegistration.update({
         where: { id: regRes.body.challengeId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
+        data: {
+          emailCodeHash: crypto.createHash('sha256').update(otp).digest('hex'),
+          emailExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          emailAttempts: 0,
+        },
       });
       const denied = await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
-        .send({ challengeId: regRes.body.challengeId, code: '111111', purpose: 'verify_account' })
+        .send({
+          challengeId: regRes.body.challengeId,
+          channel: 'email',
+          code: '111111',
+          purpose: 'verify_account',
+        })
         .expect(400);
       expect(denied.body.errorCode).toBe('OTP_INVALID');
       expect(await prisma.user.findFirst({ where: { email: orgAdminEmail } })).toBeNull();
       expect(await prisma.organization.findFirst({ where: { contactEmail: orgEmail } })).toBeNull();
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: regRes.body.challengeId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, regRes.body.challengeId, otp);
 
       const createdOrg = await prisma.organization.findFirst({ where: { contactEmail: orgEmail } });
       expect(createdOrg).toBeDefined();

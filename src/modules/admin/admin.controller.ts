@@ -35,6 +35,7 @@ import {
   UpdateUserStatusDto,
   CreateAdminDto,
   UpdateAdminDto,
+  UpdateAdminNameDto,
   UpdateFeatureFlagDto,
   ListAuditLogsQueryDto,
 } from './dto';
@@ -175,6 +176,22 @@ export class AdminController {
     @Req() req: Request,
   ) {
     return this.adminService.updateAdmin(id, dto, admin.id, this.getClientIp(req));
+  }
+
+  @Patch('me/name')
+  @Roles('admin')
+  @ApiOperation({ summary: 'Update the signed-in administrator full name' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Administrator name updated' })
+  async updateOwnAdminName(
+    @Body() dto: UpdateAdminNameDto,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateOwnAdminName(
+      admin.id,
+      dto.fullName,
+      this.getClientIp(req),
+    );
   }
 
   @Delete('admins/:id')

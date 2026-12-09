@@ -22,11 +22,10 @@ import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from 'src/common/vali
   message: 'Date of birth (YYYY-MM-DD) is required',
 })
 export class RegisterPatientDto {
-  @ApiPropertyOptional({ example: 'patient@example.com' })
-  @IsOptional()
+  @ApiProperty({ example: 'patient@example.com' })
   @IsEmail({}, { message: 'Please provide a valid email address' })
   @MaxLength(255)
-  email?: string;
+  email: string;
 
   @ApiProperty({ example: '+923001234567', description: 'Required mobile phone number (E.164 or PK 03XXXXXXXXX)' })
   @IsNotEmpty({ message: 'Phone number is required' })

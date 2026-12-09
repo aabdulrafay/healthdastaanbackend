@@ -4993,6 +4993,100 @@
         ]
       }
     },
+    "/v1/auth/me/verify/start": {
+      "post": {
+        "operationId": "AuthController_startContactVerification",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartContactVerificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification code dispatched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Start verification of an unverified contact or a proposed new contact value",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/me/verify/confirm": {
+      "post": {
+        "operationId": "AuthController_confirmContactVerification",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmContactVerificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Contact verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Confirm verification of a contact or proposed contact change",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/v1/identity/review-tasks": {
       "get": {
         "description": "Returns paginated identity review tasks. Filter by status (open, confirmed_same, confirmed_different, dismissed) and/or patientId.",
@@ -6715,6 +6809,36 @@
         ]
       }
     },
+    "/v1/admin/me/name": {
+      "patch": {
+        "operationId": "AdminController_updateOwnAdminName",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdminNameDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Administrator name updated"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Update the signed-in administrator full name",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/v1/admin/admins/{id}/mfa/reset": {
       "post": {
         "operationId": "AdminController_resetAdminMfa",
@@ -8157,7 +8281,7 @@
             "JWT": []
           }
         ],
-        "summary": "Update editable practitioner profile fields (bio, qualification, languages, serviceMode, fee)",
+        "summary": "Update editable practitioner profile fields, including application details",
         "tags": [
           "Practitioner Profile"
         ]
@@ -10153,6 +10277,7 @@
           }
         },
         "required": [
+          "email",
           "phone",
           "password",
           "nationality_code",
@@ -10202,12 +10327,23 @@
           "retryAfterSeconds": {
             "type": "number",
             "example": 60
+          },
+          "unverifiedChannels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "phone",
+                "email"
+              ]
+            }
           }
         },
         "required": [
           "userId",
           "message",
-          "roles"
+          "roles",
+          "unverifiedChannels"
         ]
       },
       "RegisterPractitionerDto": {
@@ -10334,6 +10470,8 @@
           }
         },
         "required": [
+          "email",
+          "phone",
           "password",
           "nationality_code",
           "registrationNumber",
@@ -10579,6 +10717,30 @@
           "status"
         ]
       },
+      "ProfileStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "incomplete",
+              "pending_review"
+            ]
+          },
+          "missingFields": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "missingFields"
+        ]
+      },
       "UserProfileSummaryDto": {
         "type": "object",
         "properties": {
@@ -10654,12 +10816,34 @@
             "items": {
               "$ref": "#/components/schemas/OrganizationMembershipSummaryDto"
             }
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileStatusDto"
+          },
+          "profilesByRole": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProfileStatusDto"
+            }
+          },
+          "unverifiedChannels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "phone",
+                "email"
+              ]
+            }
           }
         },
         "required": [
           "id",
           "roles",
-          "status"
+          "status",
+          "profile",
+          "profilesByRole",
+          "unverifiedChannels"
         ]
       },
       "AuthResponseDto": {
@@ -10892,6 +11076,14 @@
             "maxLength": 6,
             "description": "6-digit OTP code"
           },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ],
+            "example": "phone"
+          },
           "purpose": {
             "type": "string",
             "enum": [
@@ -10903,6 +11095,7 @@
         },
         "required": [
           "code",
+          "channel",
           "purpose"
         ]
       },
@@ -10913,6 +11106,14 @@
             "type": "string",
             "example": "patient@example.com",
             "description": "Email, phone number, or CNIC associated with the pending registration or account"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ],
+            "example": "email"
           },
           "purpose": {
             "type": "string",
@@ -10926,7 +11127,8 @@
           }
         },
         "required": [
-          "identifier"
+          "identifier",
+          "channel"
         ]
       },
       "MessageResponseDto": {
@@ -10964,6 +11166,16 @@
           "retryAfterSeconds": {
             "type": "number",
             "example": 60
+          },
+          "unverifiedChannels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "phone",
+                "email"
+              ]
+            }
           }
         },
         "required": [
@@ -11135,6 +11347,49 @@
         "required": [
           "clientId",
           "clientSecret"
+        ]
+      },
+      "StartContactVerificationDto": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ],
+            "example": "email"
+          },
+          "newValue": {
+            "type": "string",
+            "example": "new.address@example.com"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "ConfirmContactVerificationDto": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ],
+            "example": "email"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456",
+            "minLength": 6,
+            "maxLength": 6
+          }
+        },
+        "required": [
+          "channel",
+          "code"
         ]
       },
       "ResolveReviewTaskDto": {
@@ -11322,6 +11577,7 @@
           "phone",
           "admin_full_name",
           "admin_email",
+          "admin_phone",
           "admin_password",
           "nationality_code"
         ]
@@ -11393,11 +11649,15 @@
             "format": "uuid",
             "description": "Compatibility alias for challengeId"
           },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "email"
-            ]
+          "unverifiedChannels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "phone",
+                "email"
+              ]
+            }
           },
           "expiresIn": {
             "type": "integer",
@@ -11422,7 +11682,7 @@
         "required": [
           "challengeId",
           "userId",
-          "channel",
+          "unverifiedChannels",
           "expiresIn",
           "retryAfterSeconds",
           "organization",
@@ -11700,6 +11960,20 @@
             "description": "Account administrative status"
           }
         }
+      },
+      "UpdateAdminNameDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "example": "Zainab Ahmed",
+            "minLength": 2,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "fullName"
+        ]
       },
       "FeatureFlagActorDto": {
         "type": "object",
@@ -12104,6 +12378,10 @@
           "qualification": {
             "type": "string",
             "example": "MBBS, FCPS (Psychiatry)"
+          },
+          "practiceAddress": {
+            "type": "string",
+            "example": "Street 12, F-7/3, Islamabad"
           },
           "languages": {
             "example": [
