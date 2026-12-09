@@ -579,14 +579,14 @@ describe('AuthService', () => {
         emailVerifiedAt: new Date(),
       };
       const makeVerificationTransaction = (before: any, after: any) => ({
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         pendingRegistration: {
           findUnique: jest.fn().mockResolvedValueOnce(before).mockResolvedValueOnce(after),
           update: jest.fn().mockResolvedValue({}),
         },
       });
       const finalizationTransaction = {
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         pendingRegistration: { findUnique: jest.fn().mockResolvedValue(bothVerified) },
         user: { findFirst: jest.fn().mockResolvedValue(null) },
         patientIdentifier: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -670,7 +670,7 @@ describe('AuthService', () => {
       } as any;
       repository.findPendingRegistrationById.mockResolvedValueOnce(challenge);
       const transactionClient: any = {
-        $queryRaw: jest.fn().mockResolvedValue([]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         pendingRegistration: {
           findUnique: jest
             .fn()
@@ -1183,7 +1183,7 @@ describe('AuthService', () => {
       repository.findPendingRegistrationById.mockResolvedValueOnce(challenge);
       repository.transaction.mockImplementationOnce((callback: any) =>
         callback({
-          $queryRaw: jest.fn().mockResolvedValue([]),
+          $executeRaw: jest.fn().mockResolvedValue(1),
           pendingRegistration: {
             findUnique: jest.fn().mockResolvedValue(challenge),
             update: jest.fn().mockResolvedValue({}),

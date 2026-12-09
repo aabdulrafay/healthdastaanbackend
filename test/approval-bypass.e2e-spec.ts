@@ -16,6 +16,7 @@ import {
 } from '@prisma/client';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
+import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
 
 jest.setTimeout(90000);
 
@@ -50,6 +51,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureE2ERegistrationClientIps(app);
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({
@@ -86,16 +88,30 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         tx.user.create({
           data: {
             email: targetPatientEmail,
+            phone: `+92301${runId.padStart(7, '0')}`,
             passwordHash,
             role: UserRole.patient,
             status: UserStatus.active,
             nationalityCode: 'PK',
+            emailVerifiedAt: new Date(),
+            phoneVerifiedAt: new Date(),
             patient: {
               create: {
                 givenName: 'Target',
                 familyName: 'Patient',
                 gender: Gender.female,
                 dob: new Date('1992-05-10'),
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42101-${runId.padStart(7, '1')}-3`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
               },
             },
           },

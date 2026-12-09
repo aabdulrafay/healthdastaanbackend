@@ -118,10 +118,13 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
     const docAUser = await prisma.user.create({
       data: {
         email: `m7_doc_a_${runId}@test.local`,
+        phone: `+92301${runId.slice(-7)}`,
         passwordHash,
         role: UserRole.practitioner,
         status: UserStatus.active,
         nationalityCode: 'PK',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
       },
     });
     doctorAUserId = docAUser.id;
@@ -134,6 +137,7 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
         isIndividual: true,
         country: 'PK',
         city: 'Islamabad',
+        address: '100 Synthetic Street, Islamabad',
       },
     });
     doctorAOrgId = docAOrg.id;
@@ -153,6 +157,17 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
       },
     });
     doctorAPractitionerId = docA.id;
+    await prisma.practitionerCredential.create({
+      data: {
+        practitionerId: doctorAPractitionerId,
+        docType: 'pmdc_license',
+        fileKey: `private/credentials/m7-doc-a-${runId}.pdf`,
+        fileName: 'synthetic-pmdc-license.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 512,
+        status: ApprovalStatus.approved,
+      },
+    });
 
     await prisma.organizationMember.create({
       data: {
@@ -181,10 +196,13 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
     const docBUser = await prisma.user.create({
       data: {
         email: `m7_doc_b_${runId}@test.local`,
+        phone: `+92302${runId.slice(-7)}`,
         passwordHash,
         role: UserRole.practitioner,
         status: UserStatus.active,
         nationalityCode: 'PK',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
       },
     });
     doctorBUserId = docBUser.id;
@@ -196,6 +214,7 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
         status: OrganizationStatus.verified,
         isIndividual: true,
         country: 'PK',
+        address: '200 Synthetic Street, Islamabad',
       },
     });
     doctorBOrgId = docBOrg.id;
@@ -210,9 +229,21 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
         registrationAuthority: 'PMDC',
         category: PractitionerCategory.general_physician,
         verificationStatus: ApprovalStatus.approved,
+        qualification: 'MBBS',
       },
     });
     doctorBPractitionerId = docB.id;
+    await prisma.practitionerCredential.create({
+      data: {
+        practitionerId: doctorBPractitionerId,
+        docType: 'pmdc_license',
+        fileKey: `private/credentials/m7-doc-b-${runId}.pdf`,
+        fileName: 'synthetic-pmdc-license.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 512,
+        status: ApprovalStatus.approved,
+      },
+    });
 
     await prisma.organizationMember.create({
       data: {
@@ -239,10 +270,13 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
     const pendingUser = await prisma.user.create({
       data: {
         email: `m7_pending_${runId}@test.local`,
+        phone: `+92303${runId.slice(-7)}`,
         passwordHash,
         role: UserRole.practitioner,
         status: UserStatus.active,
         nationalityCode: 'PK',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
       },
     });
     pendingDocUserId = pendingUser.id;
@@ -278,22 +312,39 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
     const patAUser = await prisma.user.create({
       data: {
         email: `m7_pat_a_${runId}@test.local`,
+        phone: `+92311${runId.slice(-7)}`,
         passwordHash,
         role: UserRole.patient,
         status: UserStatus.active,
         nationalityCode: 'PK',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
       },
     });
     patientAUserId = patAUser.id;
-    const patA = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
-      tx.patient.create({
-        data: {
-          userId: patientAUserId,
-          givenName: 'Zainab',
-          familyName: 'Ali',
-          gender: Gender.female,
-        },
-      }),
+    const patA = await prisma.withContext(
+      { isAdmin: true, systemContext: true, identityCorrection: true },
+      (tx) =>
+        tx.patient.create({
+          data: {
+            userId: patientAUserId,
+            givenName: 'Zainab',
+            familyName: 'Ali',
+            gender: Gender.female,
+            dob: new Date('1995-02-01'),
+            identifiers: {
+              create: [
+                {
+                  idType: 'cnic',
+                  system: 'PK-CNIC',
+                  value: `42101-${runId.slice(0, 7)}-3`,
+                  verifiedStatus: 'verified',
+                  verifiedAt: new Date(),
+                },
+              ],
+            },
+          },
+        }),
     );
     patientAId = patA.id;
     patientAToken = await issueUserToken(patientAUserId, ['patient'], 'patient');
@@ -301,22 +352,39 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
     const patBUser = await prisma.user.create({
       data: {
         email: `m7_pat_b_${runId}@test.local`,
+        phone: `+92312${runId.slice(-7)}`,
         passwordHash,
         role: UserRole.patient,
         status: UserStatus.active,
         nationalityCode: 'PK',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
       },
     });
     patientBUserId = patBUser.id;
-    const patB = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
-      tx.patient.create({
-        data: {
-          userId: patientBUserId,
-          givenName: 'Hamza',
-          familyName: 'Noor',
-          gender: Gender.male,
-        },
-      }),
+    const patB = await prisma.withContext(
+      { isAdmin: true, systemContext: true, identityCorrection: true },
+      (tx) =>
+        tx.patient.create({
+          data: {
+            userId: patientBUserId,
+            givenName: 'Hamza',
+            familyName: 'Noor',
+            gender: Gender.male,
+            dob: new Date('1994-06-15'),
+            identifiers: {
+              create: [
+                {
+                  idType: 'cnic',
+                  system: 'PK-CNIC',
+                  value: `42102-${runId.slice(0, 7)}-5`,
+                  verifiedStatus: 'verified',
+                  verifiedAt: new Date(),
+                },
+              ],
+            },
+          },
+        }),
     );
     patientBId = patB.id;
     patientBToken = await issueUserToken(patientBUserId, ['patient'], 'patient');
@@ -324,63 +392,72 @@ describe('M7-1 Appointments End-to-End (e2e)', () => {
 
   afterAll(async () => {
     try {
-      await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
-        await tx.fhirSyncOutbox.deleteMany({
-          where: { patientId: { in: [patientAId, patientBId] } },
-        });
-        await tx.encounter.deleteMany({
-          where: { patientId: { in: [patientAId, patientBId] } },
-        });
-        await tx.appointment.deleteMany({
-          where: { patientId: { in: [patientAId, patientBId] } },
-        });
-        await tx.availabilitySlot.deleteMany({
-          where: { practitionerRoleId: doctorARoleId },
-        });
-        await tx.practitionerRole.deleteMany({
-          where: { practitionerId: { in: [doctorAPractitionerId, doctorBPractitionerId] } },
-        });
-        await tx.organizationMember.deleteMany({
-          where: { organizationId: { in: [doctorAOrgId, doctorBOrgId] } },
-        });
-        await tx.practitioner.deleteMany({
-          where: { userId: { in: [doctorAUserId, doctorBUserId, pendingDocUserId] } },
-        });
-        await tx.organization.deleteMany({
-          where: { id: { in: [doctorAOrgId, doctorBOrgId] } },
-        });
-        await tx.patient.deleteMany({
-          where: { id: { in: [patientAId, patientBId] } },
-        });
-        await tx.auditLog.deleteMany({
-          where: {
-            actorUserId: {
-              in: [doctorAUserId, doctorBUserId, patientAUserId, patientBUserId],
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          await tx.fhirSyncOutbox.deleteMany({
+            where: { patientId: { in: [patientAId, patientBId] } },
+          });
+          await tx.encounter.deleteMany({
+            where: { patientId: { in: [patientAId, patientBId] } },
+          });
+          await tx.appointment.deleteMany({
+            where: { patientId: { in: [patientAId, patientBId] } },
+          });
+          await tx.availabilitySlot.deleteMany({
+            where: { practitionerRoleId: doctorARoleId },
+          });
+          await tx.practitionerRole.deleteMany({
+            where: { practitionerId: { in: [doctorAPractitionerId, doctorBPractitionerId] } },
+          });
+          await tx.practitionerCredential.deleteMany({
+            where: { practitionerId: { in: [doctorAPractitionerId, doctorBPractitionerId] } },
+          });
+          await tx.organizationMember.deleteMany({
+            where: { organizationId: { in: [doctorAOrgId, doctorBOrgId] } },
+          });
+          await tx.practitioner.deleteMany({
+            where: { userId: { in: [doctorAUserId, doctorBUserId, pendingDocUserId] } },
+          });
+          await tx.organization.deleteMany({
+            where: { id: { in: [doctorAOrgId, doctorBOrgId] } },
+          });
+          await tx.patientIdentifier.deleteMany({
+            where: { patientId: { in: [patientAId, patientBId] } },
+          });
+          await tx.patient.deleteMany({
+            where: { id: { in: [patientAId, patientBId] } },
+          });
+          await tx.auditLog.deleteMany({
+            where: {
+              actorUserId: {
+                in: [doctorAUserId, doctorBUserId, patientAUserId, patientBUserId],
+              },
             },
-          },
-        });
-        await tx.applicationSession.deleteMany({
-          where: { userId: pendingDocUserId },
-        });
-        await tx.refreshToken.deleteMany({
-          where: {
-            userId: { in: [doctorAUserId, doctorBUserId, patientAUserId, patientBUserId] },
-          },
-        });
-        await tx.user.deleteMany({
-          where: {
-            id: {
-              in: [
-                doctorAUserId,
-                doctorBUserId,
-                pendingDocUserId,
-                patientAUserId,
-                patientBUserId,
-              ],
+          });
+          await tx.applicationSession.deleteMany({
+            where: { userId: pendingDocUserId },
+          });
+          await tx.refreshToken.deleteMany({
+            where: {
+              userId: { in: [doctorAUserId, doctorBUserId, patientAUserId, patientBUserId] },
             },
-          },
-        });
-      });
+          });
+          await tx.user.deleteMany({
+            where: {
+              id: {
+                in: [
+                  doctorAUserId,
+                  doctorBUserId,
+                  pendingDocUserId,
+                  patientAUserId,
+                  patientBUserId,
+                ],
+              },
+            },
+          });
+        },
+      );
     } catch {
       // best-effort cleanup
     }

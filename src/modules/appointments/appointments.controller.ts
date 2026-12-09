@@ -25,6 +25,7 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.guard';
 import { envelope } from 'src/common/utils/envelope.util';
 import { RequireCompleteProfile } from 'src/common/decorators/require-complete-profile.decorator';
 import { FeatureFlagsGuard, RequireFeatureFlag } from '../feature-flags';
@@ -41,7 +42,7 @@ import {
 
 @ApiTags('Appointments')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard, ProfileCompletionGuard)
 @RequireFeatureFlag('appointments')
 @Controller('appointments')
 export class AppointmentsController {
@@ -131,7 +132,7 @@ export class AppointmentsController {
 
 @ApiTags('Practitioner Schedule & Appointments')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard, ProfileCompletionGuard)
 @Roles('practitioner')
 @RequireFeatureFlag('appointments')
 @Controller('practitioners/me')

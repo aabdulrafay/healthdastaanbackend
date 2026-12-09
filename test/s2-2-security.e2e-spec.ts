@@ -17,6 +17,7 @@ import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
 import { extractSecretFromOtpauthUri, generateTotpCode } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
+import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
 
 jest.setTimeout(180000);
 
@@ -53,6 +54,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureE2ERegistrationClientIps(app);
     app.setGlobalPrefix('v1');
     app.useGlobalFilters(new GlobalExceptionFilter());
     app.useGlobalPipes(
@@ -108,6 +110,17 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
                 gender: Gender.female,
                 dob: new Date('1994-05-20'),
                 createdByOrganizationId: SYSTEM_ORGANIZATION_ID,
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42101-${runId.padStart(7, '1')}-3`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
               },
             },
           },
