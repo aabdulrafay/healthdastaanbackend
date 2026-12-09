@@ -1,6 +1,6 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
+> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
@@ -26,9 +26,10 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 | ID | Severity | Repo | File | Use Case | Status | Summary |
 |---|---|---|---|---|---|---|
 | **`DEF-M5-ING`** | **Medium** | `healthdastaanbackend` | `src/modules/fhir/` | `UC-M5-01`..`09` | **Deferred (FYP-II)** | Inbound external FHIR Bundle ingestion (`POST /v1/fhir`) and `IdempotencyKey` middleware are not yet implemented. |
-| **`DEF-M7-00`** | **Medium** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `src/modules/appointments/appointments.controller.ts` | `UC-M7-01`..`16` | **Planned (`M7-1`)** | Appointments module is an unbuilt stub (`0` routes); scheduled for `M7-1`..`M7-4`. |
-| **`U-01..U-25`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 below | Cross-cutting | **Open (Cross-client / U4 pending)** | Single-repo UI passes (`S2-5`, `U2`, `U3`) resolved individual items; cross-client consistency, Admin English-only `app/layout.tsx` (`U-21`), and physical-device U4 verification remain Open. |
+| **`DEF-M7-00`** | **Medium** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `src/modules/appointments/appointments.controller.ts` | `UC-M7-01`..`16` | **Closed (`2026-12-08`)** | M7-1 lean appointments implementation is present; slot, booking, cancellation, completion, and Encounter/outbox unit + DB E2E coverage passed. Manual mobile/web walkthrough, real HAPI, and Android-device evidence remain Gate G4 blockers. |
+| **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 below | Cross-cutting | **Open (Cross-client / U4 pending)** | Single-repo UI passes (`S2-5`, `U2`, `U3`) resolved individual items; cross-client consistency, Admin English-only `app/layout.tsx` (`U-21`), and physical-device U4 verification remain Open. |
 | **`CI-01`, `CI-04`, `CI-05`** | **Medium** | All / `web`, `admin`, `mobile` | See §2.3 below | CI/CD hygiene | **Open** | Stale `origin/stagging` branch vs `staging` (`CI-01`), Web/Admin `.dockerignore` omitting `env`/`.env` (`CI-04`), and env-gated synthetic E2E branches (`CI-05`). |
+| **`G4-INFRA-01`** | **High** | Cross-stack | Live web/mobile/HAPI/test environment | `UC-13`..`UC-18`, Gate G4 | **Open** | No Android SDK/`adb`/emulator or physical-device evidence on this host; no live HAPI R4 or real R2/MinIO verification; web and backend live browser/E2E cannot be counted as passed until isolated services and manual walkthrough execute. |
 
 *(Previously tracked coding defects `S2-05`–`S2-11`, `DEF-HIGH-05`, `DEF-HIGH-14`, `DEF-HIGH-31`, `DEF-MED-15`, `CI-02`, and `CI-03` are now resolved in code/automated suites and recorded in Section 3 / §2.3 below; physical Android device, real MinIO, real HAPI R4, and live comms remain pending external/device infrastructure.)*
 
@@ -135,6 +136,15 @@ The remaining U2 auth hints, profile fallbacks, clinical descriptors, shared-pat
 | U-20 | **Open (cross-client brand decision)**. Web uses the shared emblem. Cross-client asset policy remains a separate design decision. |
 
 The U3 follow-up web gate passed lint, typecheck, 81 unit tests, 32 Playwright scenarios and the production build. Eight axe scans on login and practitioner patients reported no serious or critical violations. Browser verification used synthetic role sessions and clinical data. Live status checks, writeback and destructive actions in a deployed environment remain pending. Cross-client findings remain tracked above.
+
+### U4 browser review follow-up
+
+| ID | Severity | App | Finding | Status |
+| --- | --- | --- | --- | --- |
+| U-26 | High | Admin | The destructive user-block dialog opens with focus on the underlying page and Tab can leave the dialog. Move initial focus to Cancel, trap Tab and restore focus to the opener on close. Related to U-24. | Open |
+| U-27 | High | Flutter web | Doctor registration truncates the selected country in the side-by-side authority and country fields at 410 CSS px. Rework the field layout and verify both locales and text scaling. Related to U-10 and U-24. | Open |
+
+U-21 and U-24 remain open for current-build localization, RTL, contrast and keyboard checks. U-04 remains open for Flutter web typography verification. The review includes Chromium evidence from the current clients and small web and mobile presentation fixes. See the [U4 review](reports/UI_CONSISTENCY_REVIEW_2026-12-07.md).
 
 #### Web U3 live verification handoff
 
