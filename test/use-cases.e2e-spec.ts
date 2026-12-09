@@ -126,6 +126,8 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
         name: `Demo Verified Clinic ${runId}`,
         typeCode: 'clinic',
         status: OrganizationStatus.verified,
+        contactEmail: `demo.clinic.${runId}@test.local`,
+        contactPhone: `+923130${runId}`,
         country: 'PK',
       },
     });
@@ -352,7 +354,12 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
       await request(app.getHttpServer())
         .patch('/v1/practitioners/me')
         .set('Authorization', `Bearer ${doctorToken}`)
-        .send({ bio: 'General Physician with 10 years experience', feeAmount: 2000 })
+        .send({
+          bio: 'General Physician with 10 years experience',
+          qualification: 'MBBS',
+          practiceAddress: '12 Demo Road, F-7/3, Islamabad',
+          feeAmount: 2000,
+        })
         .expect(200);
 
       const dirRes = await request(app.getHttpServer())
