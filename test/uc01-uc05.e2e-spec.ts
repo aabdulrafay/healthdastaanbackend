@@ -8,6 +8,7 @@ import { PrismaService } from '../src/database/prisma.service';
 import { AdminRole, ApprovalStatus, UserRole, UserStatus } from '@prisma/client';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
+import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
 
 jest.setTimeout(120000);
 
@@ -68,6 +69,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureE2ERegistrationClientIps(app);
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({
@@ -345,13 +347,26 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .send({ userId: patient1UserId, channel: 'email', code: oldOtp, purpose: 'verify_account' })
         .expect(400);
 
-      // Immediate resend hits 60s cooldown -> 429 RATE_LIMITED with retryAfterSeconds (S2-14)
+      const emailCodeHashAfterResend = (
+        await prisma.pendingRegistration.findUniqueOrThrow({
+          where: { id: patient1UserId },
+          select: { emailCodeHash: true },
+        })
+      ).emailCodeHash;
+
+      // The response stays generic during cooldown, but no replacement code is issued.
       const cooldownRes = await request(app.getHttpServer())
         .post('/v1/auth/resend-otp')
         .send({ identifier: emails.patient1, channel: 'email', purpose: 'verify_account' })
-        .expect(429);
-      expect(cooldownRes.body.errorCode).toBe('RATE_LIMITED');
-      expect(cooldownRes.body.retryAfterSeconds).toBeGreaterThan(0);
+        .expect(200);
+      expect(cooldownRes.body.message).toBe(resendKnown.body.message);
+      const emailCodeHashAfterCooldown = (
+        await prisma.pendingRegistration.findUniqueOrThrow({
+          where: { id: patient1UserId },
+          select: { emailCodeHash: true },
+        })
+      ).emailCodeHash;
+      expect(emailCodeHashAfterCooldown).toBe(emailCodeHashAfterResend);
 
       // Verify with fresh OTP
       const newOtp = '222222';

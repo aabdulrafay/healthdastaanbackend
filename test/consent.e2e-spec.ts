@@ -97,7 +97,7 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
 
     // 2. Seed Patient A & Patient B under system/admin RLS context
     const { userA, userB } = await prisma.withContext(
-      { isAdmin: true, systemContext: true },
+      { isAdmin: true, systemContext: true, identityCorrection: true },
       async (tx) => {
         const createdA = await tx.user.create({
           data: {
@@ -107,12 +107,25 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
             role: UserRole.patient,
             status: UserStatus.active,
             nationalityCode: 'PK',
+            emailVerifiedAt: new Date(),
+            phoneVerifiedAt: new Date(),
             patient: {
               create: {
                 givenName: 'Faiza',
                 familyName: 'Rehman',
                 gender: Gender.female,
                 dob: new Date('1994-08-15'),
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42101-${testRunId.padStart(7, '1')}-3`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
               },
             },
           },
@@ -127,12 +140,25 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
             role: UserRole.patient,
             status: UserStatus.active,
             nationalityCode: 'PK',
+            emailVerifiedAt: new Date(),
+            phoneVerifiedAt: new Date(),
             patient: {
               create: {
                 givenName: 'Kamran',
                 familyName: 'Ali',
                 gender: Gender.male,
                 dob: new Date('1990-02-28'),
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42102-${testRunId.padStart(7, '2')}-5`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
               },
             },
           },
@@ -199,11 +225,15 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
       const userIds = [userAId, userBId, doctorUserId].filter(Boolean);
 
       if (patientIds.length > 0) {
-        await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
-          await tx.patientEmbedding.deleteMany({ where: { patientId: { in: patientIds } } });
-          await tx.consent.deleteMany({ where: { patientId: { in: patientIds } } });
-          await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
-        });
+        await prisma.withContext(
+          { isAdmin: true, systemContext: true, identityCorrection: true },
+          async (tx) => {
+            await tx.patientEmbedding.deleteMany({ where: { patientId: { in: patientIds } } });
+            await tx.consent.deleteMany({ where: { patientId: { in: patientIds } } });
+            await tx.patientIdentifier.deleteMany({ where: { patientId: { in: patientIds } } });
+            await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
+          },
+        );
       }
 
       if (practitionerId) {

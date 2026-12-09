@@ -28,6 +28,7 @@ import { SharedService } from '../src/modules/shared/shared.service';
 import { PhrService } from '../src/modules/phr/phr.service';
 import { ConsentService } from '../src/modules/consent/consent.service';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
+import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
 
 jest.setTimeout(180000);
 
@@ -88,6 +89,7 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureE2ERegistrationClientIps(app);
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({
@@ -126,6 +128,9 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
         typeCode: 'clinic',
         status: OrganizationStatus.verified,
         country: 'PK',
+        address: '100 Synthetic Street, Islamabad',
+        contactEmail: `p4-clinic-${runId}@test.local`,
+        contactPhone: `+923101${runId}`,
       },
     });
     verifiedOrgId = org1.id;
@@ -136,49 +141,83 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
         typeCode: 'clinic',
         status: OrganizationStatus.verified,
         country: 'PK',
+        address: '200 Synthetic Street, Islamabad',
+        contactEmail: `p4-other-${runId}@test.local`,
+        contactPhone: `+923102${runId}`,
       },
     });
     otherOrgId = org2.id;
 
-    const { uA, uB } = await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
-      const createdA = await tx.user.create({
-        data: {
-          email: emails.patientA,
-          passwordHash,
-          role: UserRole.patient,
-          status: UserStatus.active,
-          nationalityCode: 'PK',
-          patient: {
-            create: {
-              givenName: 'Amina',
-              familyName: 'Malik',
-              gender: Gender.female,
-              dob: new Date('1995-04-10'),
+    const { uA, uB } = await prisma.withContext(
+      { isAdmin: true, systemContext: true, identityCorrection: true },
+      async (tx) => {
+        const createdA = await tx.user.create({
+          data: {
+            email: emails.patientA,
+            phone: `+92311${runId}`,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            emailVerifiedAt: new Date(),
+            phoneVerifiedAt: new Date(),
+            patient: {
+              create: {
+                givenName: 'Amina',
+                familyName: 'Malik',
+                gender: Gender.female,
+                dob: new Date('1995-04-10'),
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42101-${runId.padStart(7, '1')}-3`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
+              },
             },
           },
-        },
-        include: { patient: true },
-      });
-      const createdB = await tx.user.create({
-        data: {
-          email: emails.patientB,
-          passwordHash,
-          role: UserRole.patient,
-          status: UserStatus.active,
-          nationalityCode: 'PK',
-          patient: {
-            create: {
-              givenName: 'Bilal',
-              familyName: 'Tariq',
-              gender: Gender.male,
-              dob: new Date('1991-09-20'),
+          include: { patient: true },
+        });
+        const createdB = await tx.user.create({
+          data: {
+            email: emails.patientB,
+            phone: `+92312${runId}`,
+            passwordHash,
+            role: UserRole.patient,
+            status: UserStatus.active,
+            nationalityCode: 'PK',
+            emailVerifiedAt: new Date(),
+            phoneVerifiedAt: new Date(),
+            patient: {
+              create: {
+                givenName: 'Bilal',
+                familyName: 'Tariq',
+                gender: Gender.male,
+                dob: new Date('1991-09-20'),
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42102-${runId.padStart(7, '2')}-5`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
+              },
             },
           },
-        },
-        include: { patient: true },
-      });
-      return { uA: createdA, uB: createdB };
-    });
+          include: { patient: true },
+        });
+        return { uA: createdA, uB: createdB };
+      },
+    );
 
     patientAUserId = uA.id;
     patientAId = uA.patient!.id;
@@ -188,10 +227,13 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
     const docOkUser = await prisma.user.create({
       data: {
         email: emails.docApproved,
+        phone: `+92313${runId}`,
         passwordHash,
         role: UserRole.practitioner,
         status: UserStatus.active,
         nationalityCode: 'PK',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
         practitioner: {
           create: {
             givenName: 'Zara',
@@ -220,6 +262,17 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
         serviceMode: 'both',
         feeAmount: 3000,
         feeCurrency: 'PKR',
+      },
+    });
+    await prisma.practitionerCredential.create({
+      data: {
+        practitionerId: doctorApprovedId,
+        docType: 'pmdc_license',
+        fileKey: `private/credentials/p4-doctor-${runId}.pdf`,
+        fileName: 'synthetic-pmdc-license.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 512,
+        status: ApprovalStatus.approved,
       },
     });
 
@@ -323,20 +376,27 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
         adminUserId,
       ].filter(Boolean);
 
-      await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
-        if (patIds.length > 0) {
-          await tx.fhirSyncOutbox.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.fhirResource.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.patientContact.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.condition.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.observation.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.consent.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.patient.deleteMany({ where: { id: { in: patIds } } });
-        }
-      });
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          if (patIds.length > 0) {
+            await tx.fhirSyncOutbox.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.fhirResource.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.patientContact.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.condition.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.observation.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.consent.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.patientIdentifier.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.patient.deleteMany({ where: { id: { in: patIds } } });
+          }
+        },
+      );
 
       await prisma.apiClient.deleteMany({ where: { clientId: apiClientId } });
       await prisma.practitionerRole.deleteMany({ where: { practitionerId: doctorApprovedId } });
+      await prisma.practitionerCredential.deleteMany({
+        where: { practitionerId: doctorApprovedId },
+      });
       await prisma.practitioner.deleteMany({
         where: { id: { in: [doctorApprovedId, doctorPendingId].filter(Boolean) } },
       });
@@ -923,10 +983,12 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
       const firstRun = await fhirService.processOutboxBatch(10);
       expect(firstRun.failed).toBeGreaterThanOrEqual(1);
 
-      const pendingAfterFail = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
-        tx.fhirSyncOutbox.findFirst({
-          where: { resourceType: 'Observation', resourceId: createdOrgObsId },
-        }),
+      const pendingAfterFail = await prisma.withContext(
+        { isAdmin: true, systemContext: true },
+        (tx) =>
+          tx.fhirSyncOutbox.findFirst({
+            where: { resourceType: 'Observation', resourceId: createdOrgObsId },
+          }),
       );
       expect(pendingAfterFail?.status).toBe('pending');
       expect(pendingAfterFail?.attempts).toBe(1);

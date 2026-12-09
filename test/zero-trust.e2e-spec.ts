@@ -118,7 +118,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
 
     // 1. Patient A & Patient B (under admin/system context for RLS)
     const { uPatA, uPatB, uSusp } = await prisma.withContext(
-      { isAdmin: true, systemContext: true },
+      { isAdmin: true, systemContext: true, identityCorrection: true },
       async (tx) => {
         const a = await tx.user.create({
           data: {
@@ -128,12 +128,25 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
             role: UserRole.patient,
             status: UserStatus.active,
             nationalityCode: 'PK',
+            emailVerifiedAt: new Date(),
+            phoneVerifiedAt: new Date(),
             patient: {
               create: {
                 givenName: 'Zero',
                 familyName: 'PatientA',
                 gender: Gender.female,
                 dob: new Date('1994-03-10'),
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42101-${runId.padStart(7, '1')}-3`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
               },
             },
           },
@@ -147,12 +160,25 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
             role: UserRole.patient,
             status: UserStatus.active,
             nationalityCode: 'PK',
+            emailVerifiedAt: new Date(),
+            phoneVerifiedAt: new Date(),
             patient: {
               create: {
                 givenName: 'Zero',
                 familyName: 'PatientB',
                 gender: Gender.male,
                 dob: new Date('1991-07-22'),
+                identifiers: {
+                  create: [
+                    {
+                      idType: 'cnic',
+                      system: 'PK-CNIC',
+                      value: `42102-${runId.padStart(7, '2')}-5`,
+                      verifiedStatus: 'verified',
+                      verifiedAt: new Date(),
+                    },
+                  ],
+                },
               },
             },
           },
@@ -199,6 +225,8 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
         role: UserRole.practitioner,
         status: UserStatus.active,
         nationalityCode: 'PK',
+        emailVerifiedAt: new Date(),
+        phoneVerifiedAt: new Date(),
         practitioner: {
           create: {
             givenName: 'Tariq',
@@ -206,6 +234,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
             registrationNumber: `PMDC-ZT-${runId}`,
             registrationAuthority: 'PMDC',
             category: PractitionerCategory.general_physician,
+            qualification: 'MBBS',
             verificationStatus: ApprovalStatus.approved,
             verifiedAt: new Date(),
           },
@@ -227,11 +256,25 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
           role: UserRole.patient,
           status: UserStatus.active,
           nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
           patient: {
             create: {
               givenName: 'Dual',
               familyName: 'PendingDoc',
               gender: Gender.female,
+              dob: new Date('1992-11-18'),
+              identifiers: {
+                create: [
+                  {
+                    idType: 'cnic',
+                    system: 'PK-CNIC',
+                    value: `42103-${runId.padStart(7, '3')}-7`,
+                    verifiedStatus: 'verified',
+                    verifiedAt: new Date(),
+                  },
+                ],
+              },
             },
           },
           practitioner: {
@@ -257,10 +300,35 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
         typeCode: 'clinic',
         status: OrganizationStatus.verified,
         country: 'PK',
+        address: '100 Synthetic Street, Islamabad',
+        contactEmail: `zt.clinic1.${runId}@test.local`,
+        contactPhone: `+923101${runId}`,
       },
     });
     verifiedOrgId = org1.id;
     createdOrgIds.push(verifiedOrgId);
+
+    await prisma.practitionerRole.create({
+      data: {
+        practitionerId: doctorApprovedId,
+        organizationId: verifiedOrgId,
+        specialtyCode: PractitionerCategory.general_physician,
+        languages: ['English', 'Urdu'],
+        feeAmount: 1000,
+        feeCurrency: 'PKR',
+      },
+    });
+    await prisma.practitionerCredential.create({
+      data: {
+        practitionerId: doctorApprovedId,
+        docType: 'pmdc_license',
+        fileKey: `private/credentials/zt-doctor-${runId}.pdf`,
+        fileName: 'synthetic-pmdc-license.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 512,
+        status: ApprovalStatus.approved,
+      },
+    });
 
     const org2 = await prisma.organization.create({
       data: {
@@ -268,6 +336,9 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
         typeCode: 'clinic',
         status: OrganizationStatus.verified,
         country: 'PK',
+        address: '200 Synthetic Street, Islamabad',
+        contactEmail: `zt.clinic2.${runId}@test.local`,
+        contactPhone: `+923102${runId}`,
       },
     });
     otherOrgId = org2.id;
@@ -365,7 +436,9 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
     dualPendingToken = await login(`zt.dual.${runId}@test.local`);
     orgStaffToken = await login(`zt.staff1.${runId}@test.local`);
     otherOrgStaffToken = await login(`zt.staff2.${runId}@test.local`);
-    adminToken = (await loginAdminWithMfa(app, `zt.admin.${runId}@test.local`, password, { prisma })).accessToken;
+    adminToken = (
+      await loginAdminWithMfa(app, `zt.admin.${runId}@test.local`, password, { prisma })
+    ).accessToken;
 
     // Suspend suspendedUser AFTER issuing token so we verify live JwtStrategy check
     await prisma.user.update({
@@ -380,26 +453,29 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
     apiClientToken = clientTokenRes.body.data?.access_token ?? clientTokenRes.body.access_token;
 
     // Ensure system organization exists for self-reported PHR observations
-    await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
-      await tx.organization.upsert({
-        where: { id: SYSTEM_ORGANIZATION_ID },
-        update: {
-          name: 'HealthDastaan Patient Self-Reported',
-          typeCode: 'system',
-          isSystem: true,
-          status: OrganizationStatus.verified,
-          country: 'PK',
-        },
-        create: {
-          id: SYSTEM_ORGANIZATION_ID,
-          name: 'HealthDastaan Patient Self-Reported',
-          typeCode: 'system',
-          isSystem: true,
-          status: OrganizationStatus.verified,
-          country: 'PK',
-        },
-      });
-    });
+    await prisma.withContext(
+      { isAdmin: true, systemContext: true, identityCorrection: true },
+      async (tx) => {
+        await tx.organization.upsert({
+          where: { id: SYSTEM_ORGANIZATION_ID },
+          update: {
+            name: 'HealthDastaan Patient Self-Reported',
+            typeCode: 'system',
+            isSystem: true,
+            status: OrganizationStatus.verified,
+            country: 'PK',
+          },
+          create: {
+            id: SYSTEM_ORGANIZATION_ID,
+            name: 'HealthDastaan Patient Self-Reported',
+            typeCode: 'system',
+            isSystem: true,
+            status: OrganizationStatus.verified,
+            country: 'PK',
+          },
+        });
+      },
+    );
 
     // 9. Seed Patient A clinical records + emergency contact + consents
     const obsRes = await request(app.getHttpServer())
@@ -471,26 +547,38 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
   afterAll(async () => {
     try {
       const patIds = [patientAId, patientBId].filter(Boolean);
-      await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
-        if (patIds.length > 0) {
-          await tx.fhirSyncOutbox.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.patientContact.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.observation.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.condition.deleteMany({ where: { patientId: { in: patIds } } });
-          await tx.consent.deleteMany({ where: { patientId: { in: patIds } } });
-        }
-        if (createdOrgIds.length > 0) {
-          await tx.apiClient.deleteMany({ where: { organizationId: { in: createdOrgIds } } });
-          await tx.organizationMember.deleteMany({ where: { organizationId: { in: createdOrgIds } } });
-          await tx.organization.deleteMany({ where: { id: { in: createdOrgIds } } });
-        }
-        if (createdUserIds.length > 0) {
-          await tx.refreshToken.deleteMany({ where: { userId: { in: createdUserIds } } });
-          await tx.adminProfile.deleteMany({ where: { userId: { in: createdUserIds } } });
-          await tx.practitioner.deleteMany({ where: { userId: { in: createdUserIds } } });
-          await tx.patient.deleteMany({ where: { userId: { in: createdUserIds } } });
-        }
-      });
+      await prisma.withContext(
+        { isAdmin: true, systemContext: true, identityCorrection: true },
+        async (tx) => {
+          if (patIds.length > 0) {
+            await tx.fhirSyncOutbox.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.patientContact.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.observation.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.condition.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.consent.deleteMany({ where: { patientId: { in: patIds } } });
+            await tx.patientIdentifier.deleteMany({ where: { patientId: { in: patIds } } });
+          }
+          if (createdOrgIds.length > 0) {
+            await tx.apiClient.deleteMany({ where: { organizationId: { in: createdOrgIds } } });
+            await tx.organizationMember.deleteMany({
+              where: { organizationId: { in: createdOrgIds } },
+            });
+            await tx.practitionerRole.deleteMany({
+              where: { practitionerId: doctorApprovedId },
+            });
+            await tx.practitionerCredential.deleteMany({
+              where: { practitionerId: doctorApprovedId },
+            });
+            await tx.organization.deleteMany({ where: { id: { in: createdOrgIds } } });
+          }
+          if (createdUserIds.length > 0) {
+            await tx.refreshToken.deleteMany({ where: { userId: { in: createdUserIds } } });
+            await tx.adminProfile.deleteMany({ where: { userId: { in: createdUserIds } } });
+            await tx.practitioner.deleteMany({ where: { userId: { in: createdUserIds } } });
+            await tx.patient.deleteMany({ where: { userId: { in: createdUserIds } } });
+          }
+        },
+      );
     } catch (err) {
       console.warn('zero-trust cleanup warning:', err);
     }
@@ -539,7 +627,10 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
 
       const missingFromCatalogue = [...new Set(liveRoutes.map((r) => r.path))].filter((p) => {
         if (normalizedPaths.has(p)) return false;
-        if (p === '/v1/directory/practitioners/{id}' && normalizedPaths.has('/v1/directory/practitioners')) {
+        if (
+          p === '/v1/directory/practitioners/{id}' &&
+          normalizedPaths.has('/v1/directory/practitioners')
+        ) {
           return false;
         }
         if (p === '/v1/phr/me/contacts/{id}' && normalizedPaths.has('/v1/phr/me/contacts')) {
@@ -581,7 +672,9 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
     ];
 
     it.each(guardedSamples)('rejects unauthenticated $method $path with 401', async (route) => {
-      const res = await (request(app.getHttpServer()) as any)[route.method.toLowerCase()](route.path);
+      const res = await (request(app.getHttpServer()) as any)[route.method.toLowerCase()](
+        route.path,
+      );
       expect(res.status).toBe(401);
     });
 
