@@ -42,13 +42,14 @@ The local fix changes the auth verification transaction's advisory-lock and `set
 
 | Check | Result |
 |---|---|
-| Changed auth-file ESLint | PASS |
+| ESLint on all changed TypeScript files | PASS |
 | `npm test -- --runInBand src/modules/auth/auth.service.spec.ts` | PASS: 1 suite, 32 tests |
 | `npm test -- --runInBand` | PASS: 38 suites, 334 tests |
 | `npx tsc --noEmit` | PASS |
 | `npm run build` | PASS |
+| E2E suite compilation (`--testNamePattern='a^'`) | PASS: 16 suites / 268 tests loaded and skipped |
 | `git diff --check` | PASS |
 | Local database-backed E2E | NOT RUN; Docker engine unavailable |
-| CI E2E after fix | NOT RUN; requires pushing the fix branch |
+| CI run `48228369246` after raw-query fix | FAIL: 5 of 16 suites; 19 of 268 tests. Other local fixes below are not in that run. |
 
-The backend defect remains open until the database-backed CI workflow passes with this fix. No database or other remote service was contacted.
+The follow-up to run `48228369246` found that `ProfileCompletionGuard` ran before JWT authentication on decorated controllers, producing 401s; a local metadata/guard-order fix now runs it after authentication and role checks. The approval E2E fixture now includes the fields required to exercise the expected service behavior, and the outbox retry test isolates its pending row from nullable-ID entries. These fixes have not yet been rerun in CI. The run used its disposable PostgreSQL service; no Neon development or production database was contacted.

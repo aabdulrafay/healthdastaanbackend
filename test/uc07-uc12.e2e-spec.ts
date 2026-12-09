@@ -956,13 +956,10 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
     });
 
     it('outbox sync recovers after HAPI failure and never pushes the same record twice', async () => {
-      // Clean unrelated pending rows and reset createdOrgObsId's outbox row so batch is deterministic
+      // Isolate this retry scenario from all unrelated outbox rows.
       await prisma.withContext({ isAdmin: true, systemContext: true }, async (tx) => {
         await tx.fhirSyncOutbox.updateMany({
-          where: {
-            resourceId: { not: createdOrgObsId },
-            status: 'pending',
-          },
+          where: { status: 'pending' },
           data: { status: 'synced' },
         });
         await tx.fhirSyncOutbox.updateMany({
