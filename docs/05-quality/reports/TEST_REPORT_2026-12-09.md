@@ -33,3 +33,22 @@ Each migration is additive and includes a recovery note. Review the SQL and conf
 ## Known requirement clarification
 
 The SRS identifies organization registration and approval but does not define required fields by organization type. Confirm those fields with the supervisor before treating organization staff profile completeness as final.
+
+## Promotion E2E regression follow-up
+
+The promotion workflow's E2E step failed in run `164` before the fix below: `8` suites failed and `59` of `268` tests failed (`209` passed). OTP finalization failed because Prisma tried to deserialize PostgreSQL's `void` result from `pg_advisory_xact_lock` when called through `$queryRaw`.
+
+The local fix changes the auth verification transaction's advisory-lock and `set_config` statements to `$executeRaw`, and updates the focused unit-test transaction mocks. Verification on `fix/pr38-promotion-conflicts`:
+
+| Check | Result |
+|---|---|
+| Changed auth-file ESLint | PASS |
+| `npm test -- --runInBand src/modules/auth/auth.service.spec.ts` | PASS: 1 suite, 32 tests |
+| `npm test -- --runInBand` | PASS: 38 suites, 334 tests |
+| `npx tsc --noEmit` | PASS |
+| `npm run build` | PASS |
+| `git diff --check` | PASS |
+| Local database-backed E2E | NOT RUN; Docker engine unavailable |
+| CI E2E after fix | NOT RUN; requires pushing the fix branch |
+
+The backend defect remains open until the database-backed CI workflow passes with this fix. No database or other remote service was contacted.

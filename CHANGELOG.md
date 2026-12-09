@@ -27,6 +27,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 - Reconciled `docs/05-quality/reports/TEST_REPORT_2026-12-06.md`, `TEST_REPORT_2026-12-07.md`, `DEFECTS.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, and `docs/README.md` against the verified `development` commits (`bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`: `883` automated tests, loopback `UC-01..UC-12`, live `TEST_ADMIN_LIVE=1` MFA, and explicit environment/device Gate G3 blockers).
 
 ### Fixed
+- Corrected auth verification transactions to use `$executeRaw` for PostgreSQL `pg_advisory_xact_lock` calls, preventing Prisma from trying to deserialize the returned `void`; updated auth unit-test transaction mocks. The full unit suite (38 suites, 334 tests), changed-file lint, type-check, and build pass; CI E2E retest is pending.
 - Added the patient-scoped Book of Life timeline across seven clinical record types (DEF-HIGH-14).
 - Protected login and consent withdrawal from disablement, rejected unapproved flags, and documented authoritative flag metadata and audited updates (DEF-MED-15).
 - Patched the AI service Debian runtime OpenSSL and zstd packages (CI-03).
