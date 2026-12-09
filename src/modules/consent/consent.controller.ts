@@ -17,6 +17,7 @@ import { Request } from 'express';
 import { ConsentService } from './consent.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
@@ -34,7 +35,7 @@ import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 
 @ApiTags('Consent Management')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard, ProfileCompletionGuard)
 @Controller('consents')
 export class ConsentController {
   constructor(private readonly consentService: ConsentService) {}
