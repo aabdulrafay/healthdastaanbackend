@@ -6,9 +6,21 @@
 - **Commits:** `healthdastaanbackend@bc2557a` | `healthdastaanweb@3c74ae1` | `healthdastaanadmin@d2c8d54` | `healthdastaanmobileapp@0cc71b9`
 - **Contracts Baseline:** `UNIFIED_SRS_v6.md` (`FR-001`..`178`, `NFR-01`..`30`), `M1-M10_TEAM_REVIEW.md` (`146` UCs, `918` grouped scenarios, `U01`..`U14`), `USE_CASES.md` (`UC-01`..`UC-18`).
 - **Evidence Rule:** Implementation status reflects full-stack code inspection. Test status (`PASS` / `FAIL` / `BLOCKED` / `NOT RUN` / `NOT APPLICABLE`) reflects **actual execution only**. Re-verified on 2026-12-07: backend unit **296/296 PASS** (`32/32` suites), backend E2E **15/15 suites (263/263 tests incl. 14 RLS tests) PASS**, mobile `flutter test` **119/119 PASS** + `flutter build web --release` **PASS** (GitHub Actions `Build Android App` `47815979060` **PASS**; no local Android SDK/device on host), web Vitest **82/82 PASS** (`14/14` files) + Playwright **32/32 PASS** (`PLAYWRIGHT_USE_BUILD=1`), admin Vitest **69/69 PASS** (`15/15` files) + Playwright **21/21 synthetic + 1/1 `live-admin.spec.ts` MFA PASS**, plus live loopback `UC-01..UC-12`, error-parity check (`29/29` codes, `0` issues), and headless Web Chromium live DOM check (theme toggle, Urdu `dir="rtl"`, `INVALID_CREDENTIALS`). Live Android device/emulator checks, real MinIO/R2, real HAPI FHIR R4, and live email/SMS delivery remain `NOT RUN` / environment-blocked.
+- **Latest local release checks (2026-12-08):** At that time, main-equivalent source commits Backend `b193232`, Web `c7fcd2e`, Admin `cff398b`, and Mobile `cafc700` passed lint/analyzer, type-check where separate, unit/widget tests (Backend `322/322`, Web `85/85`, Admin `69/69`, Mobile `134/134`), and production builds. Web browser E2E was blocked before tests by `EACCES` binding `127.0.0.1:3101`; Admin browser E2E had `3/21` pass and `18` fail before execution because Chromium was missing. Backend DB E2E, Mobile E2E, and live-service checks were not run. See [TEST_REPORT_2026-12-08.md](reports/TEST_REPORT_2026-12-08.md) for commands and results.
 - **ADMIN MFA RESOLVED (`UC-M1-19` / `FR-097`):** Mandatory Admin TOTP MFA is implemented and verified end-to-end across `healthdastaanbackend` and `healthdastaanadmin` (`live-admin.spec.ts`, `mfa.spec.ts`, `s2-2-security.e2e-spec.ts`). All targeted FYP-I coding defects (`DEF-HIGH-25`, `DEF-HIGH-05`, `DEF-HIGH-31`, `DEF-MED-15`, `DEF-HIGH-14`, `CI-03`) are resolved in code and automated suites. `CI-02` is reopened for the main-branch AI-service Trivy finding. Gate **G3** remains **NO** pending Android device/emulator execution, real storage/real HAPI FHIR verification, and open cross-client UI items (`U-01..U-25` in `DEFECTS.md`).
 
 ---
+
+## Local release gate verification — 2026-12-08
+
+| Repository | Source commit (equal to local `main`) | Lint / analyzer | Type-check | Unit / widget tests | Build |
+|---|---|---|---|---|---|
+| Backend | `b193232` | PASS | PASS (`tsc --noEmit`) | PASS (`35` suites, `322` tests) | PASS |
+| Web | `c7fcd2e` | PASS | PASS | PASS (`14` files, `85` tests) | PASS |
+| Admin | `cff398b` | PASS | PASS | PASS (`15` files, `69` tests) | PASS |
+| Mobile | `cafc700` | PASS (`flutter analyze`, no issues) | PASS (included in analyzer) | PASS (`134` tests) | PASS (Flutter web release bundle) |
+
+The working branches were named `rafay`, but their checked-out commits equaled each local `main` ref. Lint, static type analysis, unit/widget tests, and production builds passed. Browser E2E attempts were environment-blocked as documented above; backend DB E2E, Mobile E2E, device, and live-service checks remain unverified. No test status in the requirement rows below is inferred from this aggregate check.
 
 ## U4 UI verification
 

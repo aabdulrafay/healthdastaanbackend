@@ -11,7 +11,7 @@
 | If you need... | Go to |
 |---|---|
 | Service quick start, Docker, scripts, project layout | [Root README](../README.md) |
-| Engineering & Zero-Trust rules | [AGENTS.md](../AGENTS.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| Engineering & Zero-Trust rules | [AGENTS.md](../AGENTS.md) · [CLAUDE.md](../CLAUDE.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Recent changes (Dec 3–5 stabilization onward) | [CHANGELOG.md](../CHANGELOG.md) |
 | What is built vs planned (M0–M10, FYP-I vs FYP-II) | [Project Overview](00-project/OVERVIEW.md) · [Roadmap](00-project/ROADMAP.md) |
 | Canonical domain terms (English & Urdu) | [Glossary](00-project/GLOSSARY.md) |
@@ -29,6 +29,7 @@
 | Test pyramid, isolated test DB/RLS setup, commands | [Test Strategy](05-quality/TEST_STRATEGY.md) |
 | Open/closed defects and team decisions | [Defects](05-quality/DEFECTS.md) · [RTM](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) |
 | Environment variables, deployment pipelines, container security scans, runbook | [Deployment](06-operations/DEPLOYMENT.md) · [Environments](06-operations/ENVIRONMENTS.md) · [Runbook](06-operations/RUNBOOK.md) |
+| Refinement priorities through 18 December | [REFINEMENT_PLAN_2026-12-18.md](05-quality/REFINEMENT_PLAN_2026-12-18.md) |
 | Architecture Decision Records (ADRs) | [Decisions Log](07-decisions/DECISIONS.md) |
 | Historical / superseded docs (do not develop against) | [Archive Folder](archive/) |
 
@@ -66,6 +67,7 @@
 | [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization & M7 workflows `UC-01..UC-18`, including CR-02 registration and admin actor names | Current | 2026-12-08 |
 | [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, dual-channel signup, profile completion, practitioner application sessions and admin MFA | Current standard | 2026-12-08 |
 | [01-requirements/UX_STANDARDS.md](01-requirements/UX_STANDARDS.md) | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | Current | 2026-12-05 |
+| [01-requirements/CR-02_REFINEMENT_RULES.md](01-requirements/CR-02_REFINEMENT_RULES.md) | Proposed refinement requirements CR-02-01 through CR-02-13, awaiting supervisor approval | Proposed | 2026-12-08 |
 
 ### `02-architecture/` — System, Database, Security, Interoperability & Design System
 
@@ -111,11 +113,12 @@
 | [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-06 |
 | [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, CR-02 evidence, deferred modules) | Current | 2026-12-09 |
 | [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions + Open and closed defects ledger, including resolved stabilization findings | Current | 2026-12-09 |
+| [05-quality/REFINEMENT_PLAN_2026-12-18.md](05-quality/REFINEMENT_PLAN_2026-12-18.md) | 2026-12-08 triage snapshot, fix priorities, effort, and disposition of open refinement items | Current | 2026-12-09 |
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, clinical enums, files) from source code | Current | 2026-12-06 |
 | [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |
 | [05-quality/reports/TEST_REPORT_2026-12-05.md](05-quality/reports/TEST_REPORT_2026-12-05.md) | P8 verification report across all 4 repos (`2026-12-05`) | Historical Report | 2026-12-05 |
 | [05-quality/reports/UI_CONSISTENCY_REVIEW_2026-12-07.md](05-quality/reports/UI_CONSISTENCY_REVIEW_2026-12-07.md) | U4 consistency review and Chromium screenshots | Partial verification | 2026-12-08 |
-| [05-quality/reports/TEST_REPORT_2026-12-08.md](05-quality/reports/TEST_REPORT_2026-12-08.md) | U4 client verification gates | Current | 2026-12-08 |
+| [05-quality/reports/TEST_REPORT_2026-12-08.md](05-quality/reports/TEST_REPORT_2026-12-08.md) | U4 client verification and main-equivalent release checks | Current | 2026-12-08 |
 | [05-quality/reports/TEST_REPORT_2026-12-07.md](05-quality/reports/TEST_REPORT_2026-12-07.md) | FYP-I stabilization verification, UC-13..UC-18 evidence, manual walkthrough, and Gate G4 assessment | Current | 2026-12-08 |
 | [05-quality/reports/TEST_REPORT_2026-12-09.md](05-quality/reports/TEST_REPORT_2026-12-09.md) | CR-02 account-rules verification, migration gate, and promotion E2E regression follow-up | Current | 2026-12-09 |
 | [05-quality/reports/TEST_REPORT_2026-12-06.md](05-quality/reports/TEST_REPORT_2026-12-06.md) | S2-6 cross-repo verification, Gate G3 assessment, and S2-2 contract verification | Verification Report | 2026-12-07 |
