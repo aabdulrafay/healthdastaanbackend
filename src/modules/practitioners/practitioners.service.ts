@@ -100,7 +100,12 @@ export class PractitionersService {
   }
 
   async updateMyProfile(user: AuthenticatedUser, dto: UpdatePractitionerProfileDto) {
-    const practitioner = await this.getMyProfile(user);
+    const practitioner = await this.prisma.practitioner.findUnique({
+      where: { userId: user.id },
+    });
+    if (!practitioner) {
+      throw new NotFoundException('Practitioner profile not found for this user account');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       if (dto.bio !== undefined || dto.qualification !== undefined) {
@@ -120,7 +125,8 @@ export class PractitionersService {
         dto.serviceMode !== undefined ||
         dto.feeAmount !== undefined ||
         dto.feeNightAmount !== undefined ||
-        dto.feeCurrency !== undefined;
+        dto.feeCurrency !== undefined ||
+        dto.practiceAddress !== undefined;
 
       if (hasRoleUpdate) {
         const existingRole = await tx.practitionerRole.findFirst({
@@ -139,6 +145,12 @@ export class PractitionersService {
               ...(dto.feeCurrency !== undefined ? { feeCurrency: dto.feeCurrency } : {}),
             },
           });
+          if (dto.practiceAddress !== undefined) {
+            await tx.organization.update({
+              where: { id: existingRole.organizationId },
+              data: { address: dto.practiceAddress },
+            });
+          }
         } else {
           const orgMember = await tx.organizationMember.findFirst({
             where: { userId: user.id, status: 'active' },
@@ -157,6 +169,12 @@ export class PractitionersService {
                 feeCurrency: dto.feeCurrency ?? 'PKR',
               },
             });
+            if (dto.practiceAddress !== undefined) {
+              await tx.organization.update({
+                where: { id: orgMember.organizationId },
+                data: { address: dto.practiceAddress },
+              });
+            }
           }
         }
       }

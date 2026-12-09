@@ -1,6 +1,6 @@
-# HealthDastaan Requirements Traceability Matrix (RTM — S2-6 Verification Update)
+# HealthDastaan Requirements Traceability Matrix (RTM — CR-02 Verification Update)
 
-- **Last updated:** 2026-12-07
+- **Last updated:** 2026-12-09
 
 - **Audit Date:** 2026-12-03 | **P2–P8 Updates:** 2026-12-04..2026-12-05 | **S2-6 Verification Update:** 2026-12-06..2026-12-07 ([TEST_REPORT_2026-12-06.md](reports/TEST_REPORT_2026-12-06.md), [TEST_REPORT_2026-12-07.md](reports/TEST_REPORT_2026-12-07.md))
 - **Commits:** `healthdastaanbackend@bc2557a` | `healthdastaanweb@3c74ae1` | `healthdastaanadmin@d2c8d54` | `healthdastaanmobileapp@0cc71b9`
@@ -322,3 +322,16 @@
 | Mobile | Flutter static analysis, unit/widget tests and web build | PASS | Flutter 3.44.8 reported no analysis issues, all 88 tests passed and the web build succeeded. | |
 
 See the [same-day verification log](reports/TEST_REPORT_2026-12-05.md#documentation-rules-and-link-verification). Documentation-only verification does not change the application use-case acceptance results above.
+
+## CR-02 account requirements verification (`feat/b1-account-rules`, 2026-12-09)
+
+CR-02 is **approved by the supervisor as of 2026-12-09**. This feature branch implements the backend requirements below; the dated [verification report](reports/TEST_REPORT_2026-12-09.md) records the current test evidence and limits.
+
+| Requirement | Backend implementation | Automated evidence | Test status | Remaining verification |
+|---|---|---|---|---|
+| CR-02-01 Dual-channel verification | Patient, practitioner and organization registrations stage independent phone/email OTPs; finalization requires both; signed-in contact verification and pending contact changes are supported. | `auth.service.spec.ts`; updated auth, organization, approval-bypass, security, use-case and UC-01..UC-05 E2E fixtures; `AUTH_FLOWS.md`; OpenAPI contract. | Unit PASS; E2E BLOCKED (no verified isolated database). | Run database-backed E2E after test DB isolation and migration review. |
+| CR-02-02 Privacy-safe duplicate checks | Registration returns field-specific 409 codes for phone, email and national-ID duplicates; HMAC-only per-IP/identifier rate buckets audit repeated attempts without raw values; unclaimed organization-created patients remain eligible for claim. | `auth.service.spec.ts` duplicate, claim-flow and rate-limit cases; updated UC-01..UC-05 duplicate E2E assertions. | Unit PASS; E2E BLOCKED (no verified isolated database). | Confirm E2E outcomes and migration on the approved development database. |
+| CR-02-03 Profile status and guard | `GET /v1/auth/me` reports role-based `complete`, `incomplete` or `pending_review` status and missing field codes; `RequireCompleteProfile` guards protected actions. | `profile-completion.guard.spec.ts`; appointment and consent controller tests; OpenAPI contract. | Unit PASS; database-backed profile and action-flow E2E NOT RUN. | Confirm organization-type-specific required fields with the supervisor, then run isolated E2E. |
+| CR-02-05 Administrator name | Admin profiles support validated full names; audit views resolve current actor names and label legacy unnamed actors without rewriting old rows. | `create-admin.dto.spec.ts`, `admin.service.spec.ts`, `audit.service.spec.ts`. | Unit PASS; database-backed E2E BLOCKED. | Run isolated admin list/detail/audit E2E after migration review. |
+
+Four additive SQL migrations are present for dual-channel registration challenges, admin full names, registration rate-limit buckets and pending contact changes. They have **not** been applied; see the report for the SQL review gate.

@@ -111,6 +111,9 @@ export class AuditService {
               email: true,
               phone: true,
               role: true,
+              adminProfile: {
+                select: { fullName: true },
+              },
             },
           },
         },
@@ -118,7 +121,21 @@ export class AuditService {
     ]);
 
     return {
-      items,
+      items: items.map((item) => {
+        const actorName =
+          item.actorUser?.adminProfile?.fullName ||
+          (item.actorUser?.role === 'admin' ? 'Name not set' : null);
+        return {
+          ...item,
+          actorName,
+          actorUser: item.actorUser
+            ? {
+                ...item.actorUser,
+                fullName: actorName,
+              }
+            : null,
+        };
+      }),
       meta: {
         page,
         limit,

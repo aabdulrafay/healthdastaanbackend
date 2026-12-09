@@ -442,6 +442,7 @@ model User {
   practitioner            Practitioner?
   refreshTokens           RefreshToken[]
   verificationCodes       VerificationCode[]
+  pendingContactChanges   PendingContactChange[]
   organizationMembers     OrganizationMember[]
   deviceTokens            DeviceToken[]
   patientMergeHistories   PatientMergeHistory[]    @relation("MergeDoneByUser")
@@ -469,6 +470,7 @@ model User {
 model AdminProfile {
   id           String      @id @default(uuid()) @map("id") @db.Uuid
   userId       String      @unique @map("user_id") @db.Uuid
+  fullName     String?     @map("full_name") @db.VarChar(100)
   roles        AdminRole[] @default([]) @map("roles")
   isSuperAdmin Boolean     @default(false) @map("is_super_admin")
   department   String?     @map("department")
@@ -557,6 +559,18 @@ model PendingRegistration {
   attempts           Int                     @default(0) @map("attempts")
   resendCount        Int                     @default(0) @map("resend_count")
   lastSentAt         DateTime                @default(now()) @map("last_sent_at") @db.Timestamptz(6)
+  phoneCodeHash      String?                 @map("phone_code_hash")
+  phoneAttempts      Int                     @default(0) @map("phone_attempts")
+  phoneResendCount   Int                     @default(0) @map("phone_resend_count")
+  phoneLastSentAt    DateTime?               @map("phone_last_sent_at") @db.Timestamptz(6)
+  phoneExpiresAt     DateTime?               @map("phone_expires_at") @db.Timestamptz(6)
+  phoneVerifiedAt    DateTime?               @map("phone_verified_at") @db.Timestamptz(6)
+  emailCodeHash      String?                 @map("email_code_hash")
+  emailAttempts      Int                     @default(0) @map("email_attempts")
+  emailResendCount   Int                     @default(0) @map("email_resend_count")
+  emailLastSentAt    DateTime?               @map("email_last_sent_at") @db.Timestamptz(6)
+  emailExpiresAt     DateTime?               @map("email_expires_at") @db.Timestamptz(6)
+  emailVerifiedAt    DateTime?               @map("email_verified_at") @db.Timestamptz(6)
   payloadJson        Json                    @map("payload_json") @db.JsonB
   expiresAt          DateTime                @map("expires_at") @db.Timestamptz(6)
   consumedAt         DateTime?               @map("consumed_at") @db.Timestamptz(6)
@@ -569,6 +583,38 @@ model PendingRegistration {
   @@index([registrationNumber])
   @@index([expiresAt])
   @@map("pending_registrations")
+}
+
+model PendingContactChange {
+  id         String             @id @default(uuid()) @map("id") @db.Uuid
+  userId     String             @map("user_id") @db.Uuid
+  channel    VerificationChannel @map("channel")
+  newValue   String             @map("new_value")
+  codeHash   String             @map("code_hash")
+  attempts   Int                @default(0) @map("attempts")
+  lastSentAt DateTime           @default(now()) @map("last_sent_at") @db.Timestamptz(6)
+  expiresAt  DateTime           @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?          @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, channel, expiresAt])
+  @@index([channel, newValue])
+  @@map("pending_contact_changes")
+}
+
+model RegistrationRateLimitBucket {
+  scope      String   @map("scope")
+  keyHash    String   @map("key_hash")
+  windowFrom DateTime @map("window_from") @db.Timestamptz(6)
+  attempts   Int      @default(1) @map("attempts")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([scope, keyHash, windowFrom])
+  @@index([windowFrom])
+  @@map("registration_rate_limit_buckets")
 }
 
 model MfaChallenge {

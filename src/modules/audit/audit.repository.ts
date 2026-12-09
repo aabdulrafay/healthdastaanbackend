@@ -28,14 +28,8 @@ export class AuditRepository {
     return this.prisma.withContext(ctx ?? { isAdmin: true }, (tx) => tx.auditLog.count({ where }));
   }
 
-  async findMany(
-    params: {
-      where: Prisma.AuditLogWhereInput;
-      orderBy?: Prisma.AuditLogOrderByWithRelationInput;
-      skip?: number;
-      take?: number;
-      include?: Prisma.AuditLogInclude;
-    },
+  async findMany<T extends Prisma.AuditLogFindManyArgs>(
+    params: Prisma.SelectSubset<T, Prisma.AuditLogFindManyArgs>,
     ctx?: DbContext,
   ) {
     return this.prisma.withContext(ctx ?? { isAdmin: true }, (tx) => tx.auditLog.findMany(params));

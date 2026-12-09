@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-07",
+  "lastUpdated": "2026-12-08",
   "fallback": {
     "codePattern": "HTTP_<statusCode>",
     "messageEn": "We could not complete this request.",
@@ -386,6 +386,56 @@
       "messageEn": "This appointment cannot be completed yet or is no longer active.",
       "messageUr": "یہ اپائنٹمنٹ ابھی مکمل نہیں کی جا سکتی یا اب فعال نہیں ہے۔",
       "clientAction": "Refresh appointment details and allow completion only after the scheduled start time."
+    },
+    {
+      "code": "PHONE_ALREADY_REGISTERED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Phone number already registered",
+      "when": "Registration or contact change matches an existing account phone",
+      "messageEn": "This phone number is already registered. Sign in or reset your password.",
+      "messageUr": "یہ فون نمبر پہلے سے رجسٹرڈ ہے۔ سائن اِن کریں یا اپنا پاس ورڈ دوبارہ ترتیب دیں۔",
+      "clientAction": "Show the message next to the phone field without identifying the other account."
+    },
+    {
+      "code": "EMAIL_ALREADY_REGISTERED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Email already registered",
+      "when": "Registration or contact change matches an existing account email",
+      "messageEn": "This email is already registered. Sign in or reset your password.",
+      "messageUr": "یہ ای میل پہلے سے رجسٹرڈ ہے۔ سائن اِن کریں یا اپنا پاس ورڈ دوبارہ ترتیب دیں۔",
+      "clientAction": "Show the message next to the email field without identifying the other account."
+    },
+    {
+      "code": "NATIONAL_ID_ALREADY_REGISTERED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "National identity already registered",
+      "when": "Registration matches a linked patient identity lookup hash",
+      "messageEn": "This CNIC or passport is already registered. Sign in or reset your password.",
+      "messageUr": "یہ شناختی کارڈ یا پاسپورٹ پہلے سے رجسٹرڈ ہے۔ سائن اِن کریں یا اپنا پاس ورڈ دوبارہ ترتیب دیں۔",
+      "clientAction": "Show the message next to the national identity field without identifying the other account."
+    },
+    {
+      "code": "PROFILE_INCOMPLETE",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Required profile details are missing",
+      "when": "A profile-gated action is requested before the active role profile is complete",
+      "messageEn": "Complete your profile before performing this action.",
+      "messageUr": "یہ کارروائی کرنے سے پہلے اپنا پروفائل مکمل کریں۔",
+      "clientAction": "Use missingFields to guide the user to the profile editor."
+    },
+    {
+      "code": "CONTACT_ALREADY_VERIFIED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Contact is already verified",
+      "when": "A user starts verification for an already verified contact without proposing a new value",
+      "messageEn": "This contact value is already verified.",
+      "messageUr": "رابطے کی اس معلومات کی پہلے ہی تصدیق ہو چکی ہے۔",
+      "clientAction": "Prompt the user to choose a new value if they intend to change the contact."
     }
   ]
 }

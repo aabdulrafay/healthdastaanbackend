@@ -519,6 +519,7 @@ export class AdminService {
         nationalityCode: 'PK',
       },
       {
+        fullName: dto.fullName.trim(),
         roles,
         isSuperAdmin: dto.isSuperAdmin ?? false,
         department: dto.department || null,
@@ -575,6 +576,9 @@ export class AdminService {
     }
     if (dto.department !== undefined) {
       profileData.department = dto.department;
+    }
+    if (dto.fullName !== undefined) {
+      profileData.fullName = dto.fullName.trim();
     }
 
     const updatedProfile = await this.adminRepository.updateAdminProfile(adminId, profileData);
@@ -675,6 +679,29 @@ export class AdminService {
     };
   }
 
+  async updateOwnAdminName(
+    adminUserId: string,
+    fullName: string,
+    ipAddress?: string,
+  ) {
+    const admin = await this.adminRepository.findUserById(adminUserId);
+    if (!admin?.adminProfile) {
+      throw new NotFoundException(`Admin with ID '${adminUserId}' not found`);
+    }
+    await this.adminRepository.updateAdminProfile(adminUserId, { fullName: fullName.trim() });
+    await this.auditService.log({
+      actorUserId: adminUserId,
+      actionCode: 'ADMIN_NAME_UPDATED',
+      resourceType: 'admin_profiles',
+      resourceId: admin.adminProfile.id,
+      ipAddress,
+      metadata: { updatedFields: ['fullName'] },
+      critical: true,
+    });
+    const refreshed = await this.adminRepository.findUserById(adminUserId);
+    return this.sanitizeUser(refreshed);
+  }
+
   async resetAdminMfa(targetAdminId: string, actorAdminUserId: string, ipAddress?: string) {
     const adminUser = await this.adminRepository.findUserById(targetAdminId);
     if (!adminUser || (!adminUser.adminProfile && adminUser.role !== 'admin')) {
@@ -755,6 +782,9 @@ export class AdminService {
           : 0;
     return {
       ...safe,
+      ...(user.adminProfile || user.role === 'admin'
+        ? { fullName: user.adminProfile?.fullName || 'Name not set' }
+        : {}),
       activeSessionsCount,
     };
   }

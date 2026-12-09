@@ -22,6 +22,7 @@ import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-us
 import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
 import { RequireFeatureFlag } from '../feature-flags/feature-flag.decorator';
 import { envelope } from 'src/common/utils/envelope.util';
+import { RequireCompleteProfile } from 'src/common/decorators/require-complete-profile.decorator';
 import {
   GrantConsentDto,
   WithdrawConsentDto,
@@ -54,6 +55,7 @@ export class ConsentController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @Roles('patient')
+  @RequireCompleteProfile('patient')
   @RequireFeatureFlag('consents.grant')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({

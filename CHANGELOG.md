@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -9,6 +9,12 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Added
+- **CR-02 account rules (approved by the supervisor 2026-12-09)**:
+  - Added dual phone/email OTP staging and signed-in contact verification, registration duplicate checks with privacy-safe error codes and hashed rate-limit buckets, role-specific profile status/guards, and administrator full-name storage and audit display.
+  - Added four additive Prisma migrations for dual-channel challenges, nullable admin names, registration limits, and pending contact changes. SQL is not applied; review and approve it before any Neon development-branch migration.
+  - Updated SRS proposal notes, use cases, auth/API/error contracts, OpenAPI source DTOs, data dictionary, database guide, ADR-033, and traceability documentation.
+  - Updated E2E fixtures for channel-specific OTP verification and field-specific duplicate responses. Added a 2026-12-09 verification report; database-backed E2E remains blocked pending confirmation of an isolated database.
+  - Fixed OpenAPI export startup so configured test secrets are set before loading the application module; regenerated the OpenAPI contract using an unreachable loopback database endpoint.
 - **M7-1 Appointments Scheduling & Lifecycle (`feat/m7-1-appointments`, `UC-13..UC-18`)**:
   - Added Prisma migration `20261207191500_m7_1_appointments` (`FeeBand` enum, `practitioner_roles.fee_night_amount`, `availability_slots.slot_type`/`meeting_link` with fail-closed RLS, `appointments` fee snapshot + cancellation/completion columns with `app_practitioner_id()` RLS, and `encounters_appointment_id_uidx`).
   - Implemented `AppointmentsModule` endpoints guarded by `@RequireFeatureFlag('appointments')`: `POST/GET/DELETE /v1/practitioners/me/slots`, `GET /v1/practitioners/me/appointments`, `GET /v1/directory/practitioners/:id/slots`, `POST /v1/appointments`, `GET /v1/appointments/me`, `POST /v1/appointments/:id/cancel`, and `POST /v1/appointments/:id/complete` (creates finished `Encounter` + queues `fhir_sync_outbox`), plus `feeNightAmount` on `PATCH /v1/practitioners/me` and `Asia/Karachi` `22:00–06:00` day/night fee computation.

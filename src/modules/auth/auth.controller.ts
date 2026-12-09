@@ -31,6 +31,8 @@ import {
   MfaSetupResponseDto,
   MfaSetupVerifyResponseDto,
   MfaRecoveryCodesResponseDto,
+  StartContactVerificationDto,
+  ConfirmContactVerificationDto,
 } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -84,8 +86,11 @@ export class AuthController {
     description: 'Generic conflict when identity or contact already belongs to an existing account',
     type: ErrorResponseDto,
   })
-  async registerPatient(@Body() dto: RegisterPatientDto): Promise<RegisterResponseDto> {
-    return this.authService.registerPatient(dto);
+  async registerPatient(
+    @Body() dto: RegisterPatientDto,
+    @Req() req: Request,
+  ): Promise<RegisterResponseDto> {
+    return this.authService.registerPatient(dto, req.ip);
   }
 
   // ============================================================================
@@ -110,8 +115,11 @@ export class AuthController {
     description: 'Registration number, email, or phone already registered',
     type: ErrorResponseDto,
   })
-  async registerPractitioner(@Body() dto: RegisterPractitionerDto): Promise<RegisterResponseDto> {
-    return this.authService.registerPractitioner(dto);
+  async registerPractitioner(
+    @Body() dto: RegisterPractitionerDto,
+    @Req() req: Request,
+  ): Promise<RegisterResponseDto> {
+    return this.authService.registerPractitioner(dto, req.ip);
   }
 
   // ============================================================================
@@ -446,6 +454,36 @@ export class AuthController {
     type: ErrorResponseDto,
   })
   async getProfile(@CurrentUser() user: AuthenticatedUser): Promise<UserProfileSummaryDto> {
-    return this.authService.getProfile(user.id);
+    return this.authService.getProfile(user.id, user.activeRole || user.role);
+  }
+
+  @Post('me/verify/start')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Start verification of an unverified contact or a proposed new contact value',
+  })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Verification code dispatched', type: MessageResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  async startContactVerification(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: StartContactVerificationDto,
+  ): Promise<MessageResponseDto> {
+    return this.authService.startContactVerification(user.id, dto);
+  }
+
+  @Post('me/verify/confirm')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirm verification of a contact or proposed contact change' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Contact verified', type: MessageResponseDto })
+  @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Invalid or expired code', type: ErrorResponseDto })
+  async confirmContactVerification(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ConfirmContactVerificationDto,
+  ): Promise<MessageResponseDto> {
+    return this.authService.confirmContactVerification(user.id, dto);
   }
 }

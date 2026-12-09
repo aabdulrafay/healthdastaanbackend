@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and closed security posture
+> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
 
@@ -16,13 +16,19 @@ HealthDastaan treats all client applications (`healthdastaanmobileapp`, `healthd
 
 ## 2. Authentication & Session Security
 
-### 2.1 OTP-First Registration (`pending_registrations`)
+### 2.1 Dual-Channel OTP Registration (`pending_registrations`)
 
-- **Patients, Practitioners & Organizations (`S2-06`)**: `POST /v1/auth/register/patient`, `POST /v1/auth/register/practitioner`, and `POST /v1/organizations/register` all stage encrypted signup payloads (AES-256-GCM CNIC where applicable, bcrypt password hash, SHA-256 OTP hash) in `pending_registrations` without inserting rows into `users`, `patients`, `practitioners`, or `organizations`.
-- Permanent account rows are created atomically inside `verifyOtp` (`POST /v1/auth/verify-otp`) serialized by `pg_advisory_xact_lock`, rejecting parallel duplicate CNIC claims deterministically with `409 CONFLICT` (`S2-03`).
+- **Patients, Practitioners & Organizations (CR-02-01)**: signup stages encrypted registration payloads (AES-256-GCM national ID where applicable, bcrypt password hash, and independent SHA-256 OTP hashes for phone and email) without inserting permanent user, patient, practitioner, organization or identifier rows.
+- `/v1/auth/verify-otp` and `/v1/auth/resend-otp` require a channel; each challenge has independent expiry, failed-attempt and resend state. Codes are never returned or stored in plaintext. Permanent records are committed atomically only after both channels verify.
+- Expired or abandoned challenges do not reserve contact or identity values. Existing users can sign in and verify missing channels through the authenticated `/v1/auth/me/verify/*` routes. Contact changes remain pending until the new value is verified; the old value is notified after confirmation.
+- **Registration duplicate feedback (CR-02-02)**: check phone, email and national identity before OTP delivery; return only a field-specific code and safe recovery instruction, never details about another account. Rate-limit checks by IP and HMACed identifier, and audit repeated hits without raw values. Login, forgot-password and resend responses remain enumeration-safe.
 - **Dual-Role Linking**: Silent merging of roles on public registration returns `409 Conflict`; verified patients add a practitioner profile only via authenticated `POST /v1/auth/roles/practitioner` (`@Roles('patient')`).
 
-### 2.2 JWT Validation & Token Family Rotation (`JwtStrategy` & `AuthService`)
+### 2.2 Profile Completion Authorization
+
+`GET /v1/auth/me` reports role-specific profile status and `missingFields`. `RequireCompleteProfile` guards profile-dependent appointment, consent, scheduling, and shared-patient actions in the backend; an incomplete profile receives `403 PROFILE_INCOMPLETE`. Profile read/update and verification routes remain available to remediate the profile. Client-side checks are only a UX mirror and never authorize the operation.
+
+### 2.3 JWT Validation & Token Family Rotation (`JwtStrategy` & `AuthService`)
 
 - **Access Token**: Short-lived signed JWT (`JWT_ACCESS_EXPIRATION`, default `15m`) carrying `sub`, `roles`, `activeRole`, and session family ID `fid`.
 - **Refresh Token**: Cryptographically random token stored as SHA-256 hash in `refresh_tokens` (`JWT_REFRESH_EXPIRATION`, default `7d`) with `familyId` lineage and `replacedById` chaining.
@@ -34,7 +40,7 @@ HealthDastaan treats all client applications (`healthdastaanmobileapp`, `healthd
   - Handles `payload.type === 'client_credentials'` (`isApiClient: true`, `roles: ['api_client']`) after checking live `apiClient.status === 'active'` and `organization.status === 'verified'`.
 - **Anti-Enumeration**: Login (`POST /v1/auth/login`) uses constant-time dummy bcrypt hashing (`DUMMY_BCRYPT_HASH`) for missing users and locks accounts after failed attempts.
 
-### 2.3 Platform Admin TOTP MFA (`S2-01` — Enforced) & Practitioner Application Sessions (`S2-05`)
+### 2.4 Platform Admin TOTP MFA (`S2-01` — Enforced) & Practitioner Application Sessions (`S2-05`)
 
 TOTP sign-in and recovery-code regeneration claim a strictly newer step on the active admin's current MFA enrollment. Regeneration commits the claim and replacement hashes together so a failed rotation leaves both the step and prior codes available.
 

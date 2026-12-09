@@ -48,6 +48,11 @@ const KNOWN_ERROR_CODES = new Set<string>([
   'OTP_INVALID',
   'OTP_EXPIRED',
   'RATE_LIMITED',
+  'PHONE_ALREADY_REGISTERED',
+  'EMAIL_ALREADY_REGISTERED',
+  'NATIONAL_ID_ALREADY_REGISTERED',
+  'PROFILE_INCOMPLETE',
+  'CONTACT_ALREADY_VERIFIED',
   'WRONG_PORTAL',
   'SLOT_OVERLAP',
   'SLOT_ALREADY_BOOKED',
@@ -113,6 +118,12 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         }
         if (typeof resp.retryAfterSeconds === 'number') {
           extraFields.retryAfterSeconds = resp.retryAfterSeconds;
+        }
+        if (typeof resp.field === 'string') {
+          extraFields.field = resp.field;
+        }
+        if (Array.isArray(resp.missingFields) && resp.missingFields.every((field) => typeof field === 'string')) {
+          extraFields.missingFields = resp.missingFields;
         }
         if (
           statusCode === HttpStatus.FORBIDDEN &&

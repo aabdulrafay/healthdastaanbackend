@@ -63,8 +63,9 @@ export class PractitionersController {
   }
 
   @Patch('me')
+  @AllowApplicationSession()
   @ApiOperation({
-    summary: 'Update editable practitioner profile fields (bio, qualification, languages, serviceMode, fee)',
+    summary: 'Update editable practitioner profile fields, including application details',
   })
   @ApiResponse({ status: 200, description: 'Practitioner profile updated' })
   @ApiResponse({

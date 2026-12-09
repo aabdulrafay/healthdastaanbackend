@@ -3,8 +3,6 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { writeFileSync, mkdirSync } from 'fs';
 import { dirname, join } from 'path';
-import { AppModule } from '../src/app.module';
-import { buildOpenApiDocument } from '../src/swagger.config';
 
 async function exportOpenApi() {
   if (!process.env.NODE_ENV) {
@@ -23,7 +21,11 @@ async function exportOpenApi() {
     process.env.CNIC_ENCRYPTION_KEY = 'openapi_export_cnic_enc_key_32b!';
   }
 
-  const app = await NestFactory.create(AppModule, { logger: false });
+  const [{ AppModule }, { buildOpenApiDocument }] = await Promise.all([
+    import('../src/app.module'),
+    import('../src/swagger.config'),
+  ]);
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
   app.setGlobalPrefix('v1');
   app.useGlobalPipes(
     new ValidationPipe({
