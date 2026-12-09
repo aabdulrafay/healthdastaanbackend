@@ -4,11 +4,13 @@ import { SharedService } from './shared.service';
 import { ConsentModule } from '../consent/consent.module';
 import { PhrModule } from '../phr/phr.module';
 import { AuditModule } from '../audit/audit.module';
+import { AuthModule } from '../auth/auth.module';
+import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.guard';
 
 @Module({
-  imports: [ConsentModule, PhrModule, AuditModule],
+  imports: [ConsentModule, PhrModule, AuditModule, AuthModule],
   controllers: [SharedController],
-  providers: [SharedService],
+  providers: [SharedService, ProfileCompletionGuard],
   exports: [SharedService],
 })
 export class SharedModule {}

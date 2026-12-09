@@ -129,11 +129,12 @@ describe('Practitioner application OpenAPI contract', () => {
     });
     const schema = document.components?.schemas?.OrganizationRegistrationResponseDto as SchemaObject;
     expect(schema.required).toEqual(expect.arrayContaining([
-      'challengeId', 'channel', 'expiresIn', 'retryAfterSeconds',
+      'challengeId', 'userId', 'unverifiedChannels', 'expiresIn', 'retryAfterSeconds',
     ]));
     expect(schema.properties).toMatchObject({
       challengeId: { type: 'string', format: 'uuid' },
-      channel: { type: 'string', enum: ['email'] },
+      userId: { type: 'string', format: 'uuid' },
+      unverifiedChannels: { type: 'array', items: { type: 'string', enum: ['phone', 'email'] } },
       expiresIn: { type: 'integer' },
       retryAfterSeconds: { type: 'integer' },
     });

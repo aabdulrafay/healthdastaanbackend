@@ -1,6 +1,6 @@
 # Organizations & Practitioner Directory API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-06 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/organizations/*`, `/v1/practitioners/me`, and `/v1/directory/practitioners*` endpoints
+> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/organizations/*`, `/v1/practitioners/me`, and `/v1/directory/practitioners*` endpoints
 
 Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modules/practitioners/practitioners.controller.ts` · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -32,7 +32,9 @@ Controllers: `src/modules/organizations/organizations.controller.ts` & `src/modu
 
 - **Role Naming**: Backend uses `org_staff` (with membership sub-roles `org_owner`, `org_admin`, `org_staff`), not `org_owner` as a top-level `UserRole` or `hospital_admin`.
 - **Solo Practitioner Org**: Independent practitioners receive a `pending` solo `Organization` (`isIndividual: true`) activated atomically upon admin practitioner approval.
-- **Organization OTP verification (`S2-06`)**: The registration `201` returns a top-level `challengeId`, `channel: email`, `expiresIn` (600 seconds), and `retryAfterSeconds` (60 seconds). The compatibility `userId` repeats the challenge ID. The `organization` and `admin` objects summarize the staged submission. Use `challengeId`, the emailed code and `purpose: verify_account` with `POST /v1/auth/verify-otp`. Successful verification creates the pending organization, its owner account, and the membership. The top-level `200` body includes `message`, `userId`, `roles`, and `organizationId`. See the [auth guide](AUTH.md#practitioner-application-responses) for practitioner application credentials.
+- **Organization OTP verification (CR-02-01)**: Registration stages separate OTP challenges for the administrator's phone and email. Use the returned `challengeId`, required `channel: phone|email`, six-digit `code`, and `purpose: verify_account` with `POST /v1/auth/verify-otp`; permanent organization, owner account, and membership records are created only after both succeed. Registration returns only unverified channels and never returns either code. Duplicate official/admin email or phone conflicts use field-specific codes without other-account details; checks are rate-limited and audited without raw identifiers.
+
+**Requirements question:** SRS FR-081 requires an authorized representative to submit an organization registration for approval but does not define the exact required fields by organization type. Current completion status requires name, type, official email, and phone; confirm with the supervisor whether address and registration number are mandatory for specific organization types.
 
 ## Integration credentials
 

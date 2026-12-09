@@ -21,6 +21,8 @@ import { PrismaService } from '../src/database/prisma.service';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
+import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
+import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
 
 jest.setTimeout(240000);
 
@@ -67,6 +69,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureE2ERegistrationClientIps(app);
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({
@@ -123,6 +126,8 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
         name: `Demo Verified Clinic ${runId}`,
         typeCode: 'clinic',
         status: OrganizationStatus.verified,
+        contactEmail: `demo.clinic.${runId}@test.local`,
+        contactPhone: `+923130${runId}`,
         country: 'PK',
       },
     });
@@ -216,15 +221,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
       expect(await prisma.user.findUnique({ where: { id: patientChallengeId } })).toBeNull();
 
       const otp = '654321';
-      await prisma.pendingRegistration.update({
-        where: { id: patientChallengeId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-      });
-
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: patientChallengeId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, patientChallengeId, otp);
 
       const loginRes = await request(app.getHttpServer())
         .post('/v1/auth/login')
@@ -315,15 +312,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
       doctorChallengeId = regRes.body.userId;
 
       const otp = '222333';
-      await prisma.pendingRegistration.update({
-        where: { id: doctorChallengeId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-      });
-
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: doctorChallengeId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, doctorChallengeId, otp);
 
       const docRow = await prisma.practitioner.findUnique({ where: { userId: doctorChallengeId } });
       expect(docRow).toBeDefined();
@@ -365,7 +354,12 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
       await request(app.getHttpServer())
         .patch('/v1/practitioners/me')
         .set('Authorization', `Bearer ${doctorToken}`)
-        .send({ bio: 'General Physician with 10 years experience', feeAmount: 2000 })
+        .send({
+          bio: 'General Physician with 10 years experience',
+          qualification: 'MBBS',
+          practiceAddress: '12 Demo Road, F-7/3, Islamabad',
+          feeAmount: 2000,
+        })
         .expect(200);
 
       const dirRes = await request(app.getHttpServer())
@@ -579,6 +573,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
           phone: `+9251${runId}01`,
           admin_full_name: 'Hosp Admin',
           admin_email: `hosp.admin.${runId}@test.local`,
+          admin_phone: `+92333${runId.slice(-7).padStart(7, '0')}`,
           admin_password: password,
           nationality_code: 'PK',
         })
@@ -590,14 +585,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
 
       // Verify OTP on staged organization registration (S2-06)
       const orgOtp = '889900';
-      await prisma.pendingRegistration.update({
-        where: { id: orgChallengeId },
-        data: { codeHash: crypto.createHash('sha256').update(orgOtp).digest('hex') },
-      });
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: orgChallengeId, code: orgOtp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, orgChallengeId, orgOtp);
 
       const createdHosp = await prisma.organization.findFirst({
         where: { contactEmail: `hosp.${runId}@test.local` },
