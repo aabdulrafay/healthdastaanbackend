@@ -16,6 +16,7 @@ describe('Authentication Module (e2e)', () => {
   const patientPhone = `+92300${testRunId.padStart(7, '0')}`;
   const patientCnic = `42101-${testRunId.padStart(7, '1')}-1`;
   const practitionerEmail = `doc_${testRunId}@test.com`;
+  const practitionerPhone = `+92302${testRunId.padStart(7, '0')}`;
   const rawPassword = 'StrongPassword123!';
   const newPassword = 'NewStrongPassword456!';
 
@@ -196,6 +197,7 @@ describe('Authentication Module (e2e)', () => {
   it('2. POST /v1/auth/register/practitioner -> should stage doctor challenge before OTP', async () => {
     const payload = {
       email: practitionerEmail,
+      phone: practitionerPhone,
       password: rawPassword,
       nationality_code: 'PK',
       registrationCountry: 'PK',
@@ -254,14 +256,34 @@ describe('Authentication Module (e2e)', () => {
 
     await prisma.pendingRegistration.update({
       where: { id: patientUserId },
-      data: { codeHash: testCodeHash },
+      data: {
+        phoneCodeHash: testCodeHash,
+        emailCodeHash: testCodeHash,
+        phoneAttempts: 0,
+        emailAttempts: 0,
+        phoneExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        emailExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
     });
+
+    const phoneRes = await request(app.getHttpServer())
+      .post('/v1/auth/verify-otp')
+      .send({
+        userId: patientUserId,
+        code: testCode,
+        channel: 'phone',
+        purpose: 'verify_account',
+      })
+      .expect(200);
+    expect(phoneRes.body.unverifiedChannels).toEqual(['email']);
+    expect(await prisma.user.findUnique({ where: { id: patientUserId } })).toBeNull();
 
     const res = await request(app.getHttpServer())
       .post('/v1/auth/verify-otp')
       .send({
         userId: patientUserId,
         code: testCode,
+        channel: 'email',
         purpose: 'verify_account',
       })
       .expect(200);
@@ -278,6 +300,7 @@ describe('Authentication Module (e2e)', () => {
     expect(userInDb).toBeDefined();
     expect(userInDb?.status).toBe('active');
     expect(userInDb?.emailVerifiedAt).toBeDefined();
+    expect(userInDb?.phoneVerifiedAt).toBeDefined();
     expect(userInDb?.patient?.givenName).toBe('Ayesha');
     expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'cnic')).toBe(true);
     expect(userInDb?.patient?.identifiers.some((i) => i.idType === 'phone')).toBe(true);
@@ -486,6 +509,7 @@ describe('Authentication Module (e2e)', () => {
       .post('/v1/auth/register/practitioner')
       .send({
         email: patientEmail,
+        phone: `+92311${testRunId.slice(-7).padStart(7, '0')}`,
         password: newPassword,
         nationality_code: 'PK',
         registrationCountry: 'PK',
@@ -636,23 +660,30 @@ describe('OTP Console Mode (e2e)', () => {
 
       createdUserId = registerRes.body.userId;
 
-      const otpLogLine = logSpy.mock.calls
+      const logLines = logSpy.mock.calls
         .map((call) => String(call[0]))
-        .find((msg) => msg.includes('[DEV SMS OTP] purpose=verify_account'));
+        .filter((msg) => msg.includes('purpose=verify_account'));
 
-      expect(otpLogLine).toBeDefined();
-      const codeMatch = otpLogLine!.match(/code=(\d{6})/);
-      expect(codeMatch).toBeTruthy();
-      const capturedCode = codeMatch![1];
+      const smsLine = logLines.find((msg) => msg.includes('[DEV SMS OTP]'));
+      const emailLine = logLines.find((msg) => msg.includes('[DEV EMAIL OTP]'));
+      expect(smsLine).toBeDefined();
+      expect(emailLine).toBeDefined();
+      const smsCode = smsLine!.match(/code=(\d{6})/)?.[1];
+      const emailCode = emailLine!.match(/code=(\d{6})/)?.[1];
+      expect(smsCode).toBeDefined();
+      expect(emailCode).toBeDefined();
 
-      expect(JSON.stringify(registerRes.body)).not.toContain(capturedCode);
+      expect(JSON.stringify(registerRes.body)).not.toContain(smsCode);
+      expect(JSON.stringify(registerRes.body)).not.toContain(emailCode);
 
       const pendingRow = await prisma.pendingRegistration.findUnique({
         where: { id: createdUserId },
       });
       expect(pendingRow).toBeDefined();
-      expect(pendingRow?.codeHash).not.toBe(capturedCode);
-      expect(JSON.stringify(pendingRow?.payloadJson)).not.toContain(capturedCode);
+      expect(pendingRow?.phoneCodeHash).not.toBe(smsCode);
+      expect(pendingRow?.emailCodeHash).not.toBe(emailCode);
+      expect(JSON.stringify(pendingRow?.payloadJson)).not.toContain(smsCode);
+      expect(JSON.stringify(pendingRow?.payloadJson)).not.toContain(emailCode);
 
       const auditRows = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
         tx.auditLog.findMany({
@@ -660,20 +691,35 @@ describe('OTP Console Mode (e2e)', () => {
         }),
       );
       for (const row of auditRows) {
-        expect(JSON.stringify(row.metadata)).not.toContain(capturedCode);
+        expect(JSON.stringify(row.metadata)).not.toContain(smsCode);
+        expect(JSON.stringify(row.metadata)).not.toContain(emailCode);
       }
+
+      const phoneVerifyRes = await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({
+          userId: createdUserId,
+          code: smsCode,
+          channel: 'phone',
+          purpose: 'verify_account',
+        })
+        .expect(200);
+      expect(phoneVerifyRes.body.unverifiedChannels).toEqual(['email']);
+      expect(await prisma.user.findUnique({ where: { id: createdUserId } })).toBeNull();
 
       const verifyRes = await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
         .send({
           userId: createdUserId,
-          code: capturedCode,
+          code: emailCode,
+          channel: 'email',
           purpose: 'verify_account',
         })
         .expect(200);
 
       expect(verifyRes.body.message).toContain('verified');
-      expect(JSON.stringify(verifyRes.body)).not.toContain(capturedCode);
+      expect(JSON.stringify(verifyRes.body)).not.toContain(smsCode);
+      expect(JSON.stringify(verifyRes.body)).not.toContain(emailCode);
     } finally {
       logSpy.mockRestore();
     }

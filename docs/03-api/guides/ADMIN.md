@@ -1,12 +1,12 @@
 # Admin & Control Plane API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
+> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
 
 Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `RolesGuard`, `MfaVerifiedGuard` (`mfaVerified = true` required on every admin endpoint) · OpenAPI contract: [../openapi.json](../openapi.json)
 
 ---
 
-## Endpoints (`21` Operations)
+## Endpoints (`22` Operations)
 
 ### User & Sub-Admin Management
 
@@ -16,9 +16,10 @@ Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `
 | `GET` | `/v1/admin/users/:id` | `super_admin`, `support_admin`, `verification_admin` | Full user profile and status detail |
 | `PATCH` | `/v1/admin/users/:id/status` | `super_admin`, `support_admin`, `verification_admin` | Update status (`active`, `suspended`, `blocked`) + audit + email alert |
 | `POST` | `/v1/admin/users/:id/revoke-tokens` | `super_admin`, `support_admin` | Revoke all active refresh tokens and sessions for a user |
-| `GET` | `/v1/admin/admins` | `super_admin` | List all admin accounts |
-| `POST` | `/v1/admin/admins` | `super_admin` | Create sub-admin user (`AdminRole[]`, department) |
-| `PATCH` | `/v1/admin/admins/:id` | `super_admin` | Update sub-admin roles or privileges |
+| `GET` | `/v1/admin/admins` | `super_admin` | List admin accounts with stored full names (`Name not set` for legacy rows) |
+| `POST` | `/v1/admin/admins` | `super_admin` | Create sub-admin with required validated 2–100 character full name |
+| `PATCH` | `/v1/admin/admins/:id` | `super_admin` | Update sub-admin name, roles or privileges; name changes are audited |
+| `PATCH` | `/v1/admin/me/name` | `admin` | Update the signed-in administrator's own full name and audit the change |
 | `DELETE` | `/v1/admin/admins/:id` | `super_admin` | Remove an admin account |
 | `POST` | `/v1/admin/admins/:id/mfa/reset` | `super_admin` | Reset an admin's TOTP MFA enrollment, clear recovery codes, revoke active sessions, and audit `ADMIN_MFA_RESET` |
 
@@ -28,7 +29,7 @@ Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `
 |---|---|---|---|
 | `GET` | `/v1/admin/feature-flags` | `super_admin`, `api_control_admin` | List approved feature flags, effective state and safeguard metadata |
 | `PATCH` | `/v1/admin/feature-flags/:key` | `super_admin`, `api_control_admin` | Change an approved flag and write its audit event in the same transaction |
-| `GET` | `/v1/admin/audit-logs` | `super_admin`, `compliance_admin` | Query immutable `audit_log` entries with filters |
+| `GET` | `/v1/admin/audit-logs` | `super_admin`, `compliance_admin` | Query immutable `audit_log` entries with actor names; old unnamed admin actors display `Name not set` |
 
 ### Practitioner & Organization Verification
 

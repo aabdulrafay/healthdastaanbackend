@@ -32,26 +32,21 @@ export enum PractitionerCategoryDto {
   peer_support_worker = 'peer_support_worker',
 }
 
-@RequireAtLeastOne(['email', 'phone'], {
-  message: 'Either email or phone number must be provided for registration',
-})
 @RequireAtLeastOne(['fullName', 'givenName'], {
   message: 'Either fullName or givenName must be provided',
 })
 export class RegisterPractitionerDto {
-  @ApiPropertyOptional({ example: 'dr.ali@example.com' })
-  @IsOptional()
+  @ApiProperty({ example: 'dr.ali@example.com' })
   @IsEmail({}, { message: 'Please provide a valid email address' })
-  email?: string;
+  email: string;
 
-  @ApiPropertyOptional({ example: '+923001234567' })
-  @IsOptional()
+  @ApiProperty({ example: '+923001234567' })
   @IsString()
   @Transform(({ value }) => (typeof value === 'string' ? value.replace(/[\s()-]/g, '') : value))
   @Matches(/^(\+?[1-9]\d{7,14}|03\d{9}|923\d{9})$/, {
     message: 'Phone number must be a valid E.164 or mobile format (e.g. +923001234567)',
   })
-  phone?: string;
+  phone: string;
 
   @ApiProperty({
     example: 'StrongPassword123!',

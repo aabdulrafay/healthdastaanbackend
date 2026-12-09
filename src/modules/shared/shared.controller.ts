@@ -23,11 +23,13 @@ import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-us
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { envelope } from 'src/common/utils/envelope.util';
 import { pipeSecureDocumentResponse } from 'src/common/utils/document-stream.util';
+import { RequireCompleteProfile } from 'src/common/decorators/require-complete-profile.decorator';
 
 @ApiTags('Shared Clinical Access (Consent-Gated)')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('practitioner', 'org_staff')
+@RequireCompleteProfile(['practitioner', 'org_staff'])
 @Controller('shared')
 export class SharedController {
   constructor(private readonly sharedService: SharedService) {}

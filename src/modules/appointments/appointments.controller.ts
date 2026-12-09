@@ -26,6 +26,7 @@ import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { envelope } from 'src/common/utils/envelope.util';
+import { RequireCompleteProfile } from 'src/common/decorators/require-complete-profile.decorator';
 import { FeatureFlagsGuard, RequireFeatureFlag } from '../feature-flags';
 import { AppointmentsService } from './appointments.service';
 import {
@@ -48,6 +49,7 @@ export class AppointmentsController {
 
   @Post()
   @Roles('patient')
+  @RequireCompleteProfile('patient')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Book an available practitioner slot atomically' })
   @ApiResponse({ status: 201, description: 'Appointment booked successfully' })
@@ -137,6 +139,7 @@ export class PractitionersAppointmentsController {
   constructor(private readonly appointmentsService: AppointmentsService) {}
 
   @Post('slots')
+  @RequireCompleteProfile('practitioner')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create one or many non-overlapping future availability slots' })
   @ApiResponse({ status: 201, description: 'Availability slots created' })

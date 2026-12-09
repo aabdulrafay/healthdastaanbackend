@@ -1,6 +1,6 @@
 # Deployment & CI/CD Pipelines
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
+> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
 
 > **Release Status Notice:** Environments currently operate on **synthetic data only**. Pre-release gates (`G3` Admin MFA / acceptance gate and `G5` release gate) are **not yet passed** — do not deploy for real patient data.
 
@@ -52,7 +52,7 @@ flowchart TD
 
 ## 4. Database Migrations & Deployment Commands
 
-Currently **`17` SQL migrations** (`18` entries including `migration_lock.toml` in `prisma/migrations/`) manage **`48` Prisma models** and **`54` enums**:
+The repository contains **`24` SQL migration directories** and the current Prisma schema defines **`53` models** and **`56` enums**. Four additive CR-02 migrations are pending SQL review and approval; they have not been applied to a database:
 
 ```bash
 # Deploy migrations safely using unpooled DDL connection

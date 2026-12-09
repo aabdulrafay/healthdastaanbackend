@@ -8,6 +8,7 @@ import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { FeatureFlagsGuard } from '../feature-flags/feature-flags.guard';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
+import { AuthService } from '../auth/auth.service';
 
 import { ConsentGranteeType, ConsentDataType, ConsentPurpose, ConsentStatus } from '@prisma/client';
 
@@ -45,6 +46,7 @@ describe('ConsentController & AccessLogController (Unit Tests)', () => {
           provide: FeatureFlagsService,
           useValue: { getFlagDetails: jest.fn().mockResolvedValue({ isEnabled: true }) },
         },
+        { provide: AuthService, useValue: { assertProfileComplete: jest.fn() } },
         Reflector,
       ],
     })

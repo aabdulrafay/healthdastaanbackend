@@ -122,7 +122,10 @@ describe('AuthService', () => {
       incrementVerificationCodeAttempts: jest.fn(),
       consumeVerificationCode: jest.fn(),
       invalidateActiveVerificationCodes: jest.fn(),
+      confirmExistingContactVerification: jest.fn(),
+      findPendingContactChange: jest.fn().mockResolvedValue(null),
       cleanupExpiredPendingRegistrations: jest.fn().mockResolvedValue({ count: 0 }),
+      consumeRegistrationRateLimit: jest.fn().mockResolvedValue({ attempts: 1 }),
       createPendingRegistration: jest.fn(),
       deleteStalePendingRegistrationsForIdentity: jest.fn().mockResolvedValue(undefined),
       findPendingRegistrationById: jest.fn(),
@@ -205,7 +208,7 @@ describe('AuthService', () => {
   });
 
   describe('registerPatient (OTP-first)', () => {
-    it('should return generic 409 ConflictException if contact already belongs to an existing user', async () => {
+    it('should return a field-specific email conflict without exposing the existing account', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(mockUser);
 
       await expect(
@@ -219,7 +222,36 @@ describe('AuthService', () => {
           givenName: 'Test',
           familyName: 'User',
         }),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          errorCode: 'EMAIL_ALREADY_REGISTERED',
+          field: 'email',
+          message: expect.stringContaining('Sign in or reset your password'),
+        }),
+      });
+    });
+
+    it('should identify a duplicate phone without exposing the existing account', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.findUserByPhone.mockResolvedValueOnce(mockUser);
+
+      await expect(
+        service.registerPatient({
+          email: 'new@example.com',
+          phone: '+923001234567',
+          gender: 'male',
+          dob: '1990-01-01',
+          password: 'Password123!',
+          nationality_code: 'PK',
+          fullName: 'New User',
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          errorCode: 'PHONE_ALREADY_REGISTERED',
+          field: 'phone',
+          message: expect.stringContaining('Sign in or reset your password'),
+        }),
+      });
     });
 
     it('should throw BadRequestException if PK nationalId is not a valid CNIC format', async () => {
@@ -277,7 +309,7 @@ describe('AuthService', () => {
       expect(repository.createPatientIdentifier).not.toHaveBeenCalled();
     });
 
-    it('should throw ConflictException with generic message if CNIC already belongs to active patient', async () => {
+    it('should return the national-ID duplicate message if CNIC belongs to an active patient', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(null);
       repository.findPatientIdentifierByLookupHash.mockResolvedValueOnce({
         id: 'existing-ident-id',
@@ -296,7 +328,104 @@ describe('AuthService', () => {
           fullName: 'Duplicate User',
           cnic: '42101-1234567-1',
         }),
-      ).rejects.toThrow('Unable to complete registration with the provided details.');
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          errorCode: 'NATIONAL_ID_ALREADY_REGISTERED',
+          field: 'nationalId',
+          message: expect.stringContaining(
+            'This CNIC or passport is already registered. Sign in or reset your password.',
+          ),
+        }),
+      });
+    });
+
+    it('should return the national-ID duplicate code for a matching passport hash', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.findPatientIdentifierByLookupHash.mockResolvedValueOnce({
+        id: 'existing-passport-ident',
+        patientId: 'other-patient-id',
+        patient: { id: 'other-patient-id', userId: 'other-user-id' },
+      } as any);
+
+      await expect(
+        service.registerPatient({
+          email: 'passport@example.com',
+          phone: '+923001234568',
+          gender: 'female',
+          dob: '1990-01-01',
+          password: 'Password123!',
+          nationality_code: 'US',
+          fullName: 'Passport User',
+          nationalId: 'AB1234567',
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          errorCode: 'NATIONAL_ID_ALREADY_REGISTERED',
+          field: 'nationalId',
+          message: expect.stringContaining('CNIC or passport'),
+        }),
+      });
+    });
+
+    it('should allow an organization-created unclaimed patient record to continue to the claim flow', async () => {
+      repository.findUserByEmail.mockResolvedValueOnce(null);
+      repository.findPatientIdentifierByLookupHash.mockResolvedValueOnce({
+        id: 'unclaimed-ident',
+        patientId: 'unclaimed-patient',
+        patient: { id: 'unclaimed-patient', userId: null },
+      } as any);
+      repository.createPendingRegistration.mockResolvedValueOnce({
+        id: 'claim-challenge',
+        email: 'claim@example.com',
+        phone: '+923001234569',
+      } as any);
+
+      const result = await service.registerPatient({
+        email: 'claim@example.com',
+        phone: '+923001234569',
+        gender: 'female',
+        dob: '1990-01-01',
+        password: 'Password123!',
+        nationality_code: 'PK',
+        fullName: 'Claim User',
+        cnic: '42101-1234567-1',
+      });
+
+      expect(result.challengeId).toBe('claim-challenge');
+      expect(repository.createPendingRegistration).toHaveBeenCalled();
+      expect(repository.createUser).not.toHaveBeenCalled();
+    });
+
+    it('should rate-limit registration checks and audit the hit without raw identifiers', async () => {
+      repository.consumeRegistrationRateLimit.mockResolvedValueOnce({ attempts: 6 } as any);
+
+      await expect(
+        service.registerPatient(
+          {
+            email: 'limited@example.com',
+            phone: '+923001234570',
+            gender: 'female',
+            dob: '1990-01-01',
+            password: 'Password123!',
+            nationality_code: 'PK',
+            fullName: 'Limited User',
+          },
+          '192.0.2.45',
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ errorCode: 'RATE_LIMITED' }),
+      });
+
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actionCode: 'REGISTRATION_DUPLICATE_ATTEMPT',
+          metadata: expect.not.objectContaining({
+            email: 'limited@example.com',
+            phone: '+923001234570',
+          }),
+        }),
+      );
+      expect(repository.createPendingRegistration).not.toHaveBeenCalled();
     });
 
     it('should securely decrypt patient CNIC when requested and authorized', async () => {
@@ -328,6 +457,7 @@ describe('AuthService', () => {
 
       const result = await service.registerPractitioner({
         email: 'newdoc@example.com',
+        phone: '+923001112233',
         password: 'Password123!',
         nationality_code: 'PK',
         registrationCountry: 'PK',
@@ -358,6 +488,7 @@ describe('AuthService', () => {
       await expect(
         service.registerPractitioner({
           email: 'another@example.com',
+          phone: '+923001112234',
           password: 'Password123!',
           nationality_code: 'PK',
           fullName: 'Dr. Another',
@@ -373,6 +504,7 @@ describe('AuthService', () => {
       await expect(
         service.registerPractitioner({
           email: 'test@example.com',
+          phone: '+923001112235',
           password: 'CorrectPassword123!',
           nationality_code: 'PK',
           registrationNumber: 'PMDC-99999',
@@ -406,19 +538,122 @@ describe('AuthService', () => {
   });
 
   describe('verifyOtp & resendOtp', () => {
-    it('should create permanent User, Patient, and PatientIdentifiers atomically when pending challenge OTP is verified', async () => {
+    it('creates permanent patient records only after both registration channels verify', async () => {
       const code = '123456';
       const codeHash = crypto.createHash('sha256').update(code).digest('hex');
       const challengeId = '99999999-9999-4999-8999-999999999999';
+      const expiresAt = new Date(Date.now() + 60000);
+      const challenge = {
+        id: challengeId,
+        registrationType: UserRole.patient,
+        email: 'two-channel@example.com',
+        phone: '+923001112233',
+        channel: 'phone',
+        codeHash,
+        cnicLookupHash: null,
+        phoneCodeHash: codeHash,
+        emailCodeHash: codeHash,
+        phoneExpiresAt: expiresAt,
+        emailExpiresAt: expiresAt,
+        phoneAttempts: 0,
+        emailAttempts: 0,
+        phoneVerifiedAt: null,
+        emailVerifiedAt: null,
+        attempts: 0,
+        expiresAt,
+        consumedAt: null,
+        payloadJson: {
+          givenName: 'Sara',
+          familyName: 'Khan',
+          dob: '1990-01-01',
+          gender: 'female',
+          nationalityCode: 'PK',
+          passwordHash: 'hashed_pw',
+          nationalId: null,
+          isPk: true,
+        },
+      } as any;
+      const phoneVerified = { ...challenge, phoneVerifiedAt: new Date() };
+      const bothVerified = {
+        ...phoneVerified,
+        emailVerifiedAt: new Date(),
+      };
+      const makeVerificationTransaction = (before: any, after: any) => ({
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        pendingRegistration: {
+          findUnique: jest.fn().mockResolvedValueOnce(before).mockResolvedValueOnce(after),
+          update: jest.fn().mockResolvedValue({}),
+        },
+      });
+      const finalizationTransaction = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        pendingRegistration: { findUnique: jest.fn().mockResolvedValue(bothVerified) },
+        user: { findFirst: jest.fn().mockResolvedValue(null) },
+        patientIdentifier: { findFirst: jest.fn().mockResolvedValue(null) },
+      };
+      const transactions = [
+        makeVerificationTransaction(challenge, phoneVerified),
+        makeVerificationTransaction(phoneVerified, bothVerified),
+        finalizationTransaction,
+      ];
 
-      repository.findPendingRegistrationById.mockResolvedValueOnce({
+      repository.findPendingRegistrationById.mockResolvedValue(challenge);
+      repository.transaction.mockImplementation((callback: any) => callback(transactions.shift()));
+      repository.claimPendingRegistration.mockResolvedValue(true);
+      repository.createUser.mockResolvedValue({
+        id: challengeId,
+        email: challenge.email,
+        role: UserRole.patient,
+      } as any);
+      repository.createPatient.mockResolvedValue({ id: 'patient-id' } as any);
+      repository.createPatientIdentifier.mockResolvedValue({ id: 'identifier-id' } as any);
+      repository.findOrCreateSystemOrganization.mockResolvedValue('system-org-id');
+
+      const phoneResult = await service.verifyOtp({
+        challengeId,
+        code,
+        channel: 'phone',
+        purpose: OtpPurpose.VERIFY_ACCOUNT,
+      });
+
+      expect(phoneResult.unverifiedChannels).toEqual(['email']);
+      expect(repository.createUser).not.toHaveBeenCalled();
+
+      const emailResult = await service.verifyOtp({
+        challengeId,
+        code,
+        channel: 'email',
+        purpose: OtpPurpose.VERIFY_ACCOUNT,
+      });
+
+      expect(emailResult.roles).toEqual(['patient']);
+      expect(emailResult.message).toContain('activated successfully');
+      expect(repository.createUser).toHaveBeenCalledTimes(1);
+      expect(repository.createPatient).toHaveBeenCalledTimes(1);
+      expect(repository.createPatientIdentifier).toHaveBeenCalledWith(
+        expect.objectContaining({ idType: IdentifierType.phone, verifiedStatus: 'verified' }),
+        finalizationTransaction,
+      );
+    });
+
+    it('should leave the account uncreated after only one registration channel is verified', async () => {
+      const code = '123456';
+      const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+      const challengeId = '99999999-9999-4999-8999-999999999999';
+      const challenge = {
         id: challengeId,
         registrationType: UserRole.patient,
         email: 'otp@example.com',
         phone: '+923001112233',
         cnicLookupHash: 'abc123hash',
-        channel: 'email',
-        codeHash,
+        phoneCodeHash: codeHash,
+        emailCodeHash: 'different-channel-hash',
+        phoneExpiresAt: new Date(Date.now() + 60000),
+        emailExpiresAt: new Date(Date.now() + 60000),
+        phoneAttempts: 0,
+        emailAttempts: 0,
+        phoneVerifiedAt: null,
+        emailVerifiedAt: null,
         attempts: 0,
         expiresAt: new Date(Date.now() + 60000),
         consumedAt: null,
@@ -432,31 +667,33 @@ describe('AuthService', () => {
           nationalId: 'v1:enc_cnic',
           isPk: true,
         },
-      } as any);
-      repository.createUser.mockResolvedValueOnce({
-        id: challengeId,
-        email: 'otp@example.com',
-        role: UserRole.patient,
-      } as any);
-      repository.createPatient.mockResolvedValueOnce({ id: 'pat-otp-1' } as any);
+      } as any;
+      repository.findPendingRegistrationById.mockResolvedValueOnce(challenge);
+      const transactionClient: any = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        pendingRegistration: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValueOnce(challenge)
+            .mockResolvedValueOnce({ ...challenge, phoneVerifiedAt: new Date() }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+      };
+      repository.transaction.mockImplementationOnce((callback: any) => callback(transactionClient));
 
       const res = await service.verifyOtp({
         userId: challengeId,
         code,
+        channel: 'phone',
         purpose: OtpPurpose.VERIFY_ACCOUNT,
       });
 
       expect(res.userId).toBe(challengeId);
-      expect(repository.claimPendingRegistration).toHaveBeenCalledWith(
-        challengeId,
-        expect.any(Date),
-        expect.anything(),
-      );
-      expect(repository.createUser).toHaveBeenCalledWith(
-        expect.objectContaining({ id: challengeId, status: 'active' }),
-        expect.anything(),
-      );
-      expect(repository.createPatientIdentifier).toHaveBeenCalledTimes(2);
+      expect(res.unverifiedChannels).toEqual(['email']);
+      expect(repository.claimPendingRegistration).not.toHaveBeenCalled();
+      expect(repository.createUser).not.toHaveBeenCalled();
+      expect(repository.createPatient).not.toHaveBeenCalled();
+      expect(repository.createPatientIdentifier).not.toHaveBeenCalled();
     });
 
     it('should still verify legacy pending_verification user via VerificationCode', async () => {
@@ -478,6 +715,7 @@ describe('AuthService', () => {
       const result = await service.verifyOtp({
         userId: mockUser.id,
         code: testCode,
+        channel: 'email',
         purpose: OtpPurpose.VERIFY_ACCOUNT,
       });
 
@@ -492,23 +730,28 @@ describe('AuthService', () => {
 
       const unknownRes = await service.resendOtp({
         identifier: 'nobody@example.com',
+        channel: 'email',
         purpose: OtpPurpose.VERIFY_ACCOUNT,
       });
 
       repository.findLatestPendingRegistrationByIdentifier.mockResolvedValueOnce({
         id: 'pending-1',
         email: 'pending@example.com',
+        emailCodeHash: 'previous-email-hash',
+        emailLastSentAt: new Date(Date.now() - 61000),
         payloadJson: { givenName: 'Pending' },
       } as any);
 
       const knownRes = await service.resendOtp({
         identifier: 'pending@example.com',
+        channel: 'email',
         purpose: OtpPurpose.VERIFY_ACCOUNT,
       });
 
       expect(unknownRes).toEqual(knownRes);
       expect(repository.rotatePendingRegistrationOtp).toHaveBeenCalledWith(
         'pending-1',
+        'email',
         expect.stringMatching(/^[0-9a-f]{64}$/),
         expect.any(Date),
       );
@@ -516,6 +759,68 @@ describe('AuthService', () => {
   });
 
   describe('login & switchRole', () => {
+    it('allows an active legacy account to sign in and verify its missing email', async () => {
+      const legacyUser = {
+        ...mockUser,
+        phoneVerifiedAt: new Date(),
+        emailVerifiedAt: null,
+        patient: {
+          ...mockUser.patient,
+          dob: new Date('1998-05-15'),
+          gender: 'female',
+          identifiers: [{ idType: IdentifierType.cnic, verifiedStatus: 'verified' }],
+        },
+      };
+      repository.findUserByEmail.mockResolvedValueOnce(legacyUser);
+      repository.createRefreshToken.mockResolvedValueOnce({} as any);
+
+      const loginResult = await service.login({
+        identifier: legacyUser.email,
+        password: 'CorrectPassword123!',
+      });
+
+      expect(loginResult.accessToken).toBe('mock_access_token');
+      expect(loginResult.user?.unverifiedChannels).toEqual(['email']);
+      expect(loginResult.user?.profile).toMatchObject({
+        status: 'incomplete',
+        missingFields: expect.arrayContaining(['verified_email']),
+      });
+
+      const updatedUser = { ...legacyUser, emailVerifiedAt: new Date() };
+      repository.findUserById
+        .mockResolvedValueOnce(legacyUser)
+        .mockResolvedValueOnce(legacyUser)
+        .mockResolvedValueOnce(updatedUser);
+      repository.findActiveVerificationCode.mockResolvedValueOnce(null);
+
+      await service.startContactVerification(legacyUser.id, { channel: 'email' });
+      const emailOtp = mailService.sendOtpEmail.mock.calls[0][2];
+      repository.findActiveVerificationCode.mockResolvedValueOnce({
+        id: 'legacy-email-code',
+        codeHash: crypto.createHash('sha256').update(emailOtp).digest('hex'),
+        attempts: 0,
+        expiresAt: new Date(Date.now() + 60000),
+      } as any);
+      repository.confirmExistingContactVerification.mockResolvedValueOnce({
+        status: 'success',
+      } as any);
+
+      const verificationResult = await service.confirmContactVerification(legacyUser.id, {
+        channel: 'email',
+        code: emailOtp,
+      });
+
+      expect(verificationResult.unverifiedChannels).toEqual([]);
+      expect(repository.confirmExistingContactVerification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: legacyUser.id,
+          codeId: 'legacy-email-code',
+          channel: 'email',
+          codeHash: crypto.createHash('sha256').update(emailOtp).digest('hex'),
+        }),
+      );
+    });
+
     it('should throw ForbiddenException with errorCode PRACTITIONER_NOT_APPROVED and issue NO tokens for pending practitioner', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(mockPractitionerUser);
 
@@ -803,6 +1108,7 @@ describe('AuthService', () => {
 
       const docRes = await service.registerPractitioner({
         email: 'safety_doc@example.com',
+        phone: '+923001112236',
         password: 'Password123!',
         nationality_code: 'PK',
         registrationCountry: 'PK',
@@ -815,25 +1121,28 @@ describe('AuthService', () => {
       expect(docCode).toMatch(/^\d{6}$/);
       expect(JSON.stringify(docRes)).not.toContain(docCode);
       const docStaged = repository.createPendingRegistration.mock.calls[0][0] as any;
-      expect(docStaged.codeHash).toBe(crypto.createHash('sha256').update(docCode).digest('hex'));
+      expect(docStaged.emailCodeHash).toBe(crypto.createHash('sha256').update(docCode).digest('hex'));
       expect(JSON.stringify(docStaged.payloadJson)).not.toContain(docCode);
       expect(JSON.stringify((auditService.log as jest.Mock).mock.calls)).not.toContain(docCode);
 
       repository.findLatestPendingRegistrationByIdentifier.mockResolvedValueOnce({
         id: 'challenge-safety-patient',
-        channel: 'phone',
         phone: '+923001234500',
+        phoneCodeHash: 'previous-phone-hash',
+        phoneLastSentAt: new Date(Date.now() - 61000),
         payloadJson: { givenName: 'Safety' },
       } as any);
 
       const resendRes = await service.resendOtp({
         identifier: '+923001234500',
+        channel: 'phone',
         purpose: OtpPurpose.VERIFY_ACCOUNT,
       });
-      const resentCode = (notificationsService.sendSmsOtp as jest.Mock).mock.calls[0][1] as string;
+      const resentCode = (notificationsService.sendSmsOtp as jest.Mock).mock.calls[1][1] as string;
       expect(JSON.stringify(resendRes)).not.toContain(resentCode);
       expect(repository.rotatePendingRegistrationOtp).toHaveBeenCalledWith(
         'challenge-safety-patient',
+        'phone',
         crypto.createHash('sha256').update(resentCode).digest('hex'),
         expect.any(Date),
       );
@@ -855,24 +1164,39 @@ describe('AuthService', () => {
       const realCode = '246810';
       const realHash = crypto.createHash('sha256').update(realCode).digest('hex');
 
-      repository.findPendingRegistrationById.mockResolvedValueOnce({
+      const challenge = {
         id: 'challenge-err-1',
         registrationType: UserRole.patient,
         email: 'err@example.com',
         phone: '+923001112299',
-        channel: 'phone',
-        codeHash: realHash,
+        phoneCodeHash: realHash,
+        emailCodeHash: 'unverified-email-hash',
+        phoneExpiresAt: new Date(Date.now() + 60_000),
+        phoneAttempts: 0,
+        phoneVerifiedAt: null,
+        emailVerifiedAt: null,
         attempts: 0,
         expiresAt: new Date(Date.now() + 60_000),
         consumedAt: null,
         payloadJson: {},
-      } as any);
+      } as any;
+      repository.findPendingRegistrationById.mockResolvedValueOnce(challenge);
+      repository.transaction.mockImplementationOnce((callback: any) =>
+        callback({
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          pendingRegistration: {
+            findUnique: jest.fn().mockResolvedValue(challenge),
+            update: jest.fn().mockResolvedValue({}),
+          },
+        }),
+      );
 
       let verifyErr: any;
       try {
         await service.verifyOtp({
           userId: 'challenge-err-1',
           code: '000000',
+          channel: 'phone',
           purpose: OtpPurpose.VERIFY_ACCOUNT,
         });
       } catch (err) {

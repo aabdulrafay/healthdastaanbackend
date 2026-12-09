@@ -1,4 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, Length, Matches, ValidateIf } from 'class-validator';
 
 export class PractitionerProfileSummaryDto {
   @ApiProperty({ example: 'd0000000-0000-4000-8000-000000000001' })
@@ -35,6 +37,14 @@ export class OrganizationMembershipSummaryDto {
 
   @ApiPropertyOptional({ example: false })
   isIndividual?: boolean;
+}
+
+export class ProfileStatusDto {
+  @ApiProperty({ enum: ['complete', 'incomplete', 'pending_review'] })
+  status: 'complete' | 'incomplete' | 'pending_review';
+
+  @ApiProperty({ type: [String], example: [] })
+  missingFields: string[];
 }
 
 export class UserProfileSummaryDto {
@@ -88,6 +98,18 @@ export class UserProfileSummaryDto {
     description: 'Organizations user belongs to and their role in each',
   })
   organizations?: OrganizationMembershipSummaryDto[];
+
+  @ApiProperty({ type: ProfileStatusDto })
+  profile: ProfileStatusDto;
+
+  @ApiProperty({
+    type: Object,
+    additionalProperties: { $ref: '#/components/schemas/ProfileStatusDto' },
+  })
+  profilesByRole: Record<string, ProfileStatusDto>;
+
+  @ApiProperty({ enum: ['phone', 'email'], isArray: true })
+  unverifiedChannels: Array<'phone' | 'email'>;
 }
 
 export class AuthResponseDto {
@@ -134,6 +156,9 @@ export class RegisterResponseDto {
 
   @ApiPropertyOptional({ example: 60 })
   retryAfterSeconds?: number;
+
+  @ApiProperty({ enum: ['phone', 'email'], isArray: true })
+  unverifiedChannels: Array<'phone' | 'email'>;
 }
 
 export class TokenRefreshResponseDto {
@@ -165,6 +190,40 @@ export class MessageResponseDto {
 
   @ApiPropertyOptional({ example: 60 })
   retryAfterSeconds?: number;
+
+  @ApiPropertyOptional({ enum: ['phone', 'email'], isArray: true })
+  unverifiedChannels?: Array<'phone' | 'email'>;
+}
+
+export class StartContactVerificationDto {
+  @ApiProperty({ enum: ['phone', 'email'], example: 'email' })
+  @IsNotEmpty()
+  @IsEnum(['phone', 'email'])
+  channel: 'phone' | 'email';
+
+  @ApiPropertyOptional({ example: 'new.address@example.com' })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((dto: StartContactVerificationDto) => dto.channel === 'email' && dto.newValue !== undefined)
+  @IsEmail()
+  @ValidateIf((dto: StartContactVerificationDto) => dto.channel === 'phone' && dto.newValue !== undefined)
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9}|923\d{9})$/)
+  newValue?: string;
+}
+
+export class ConfirmContactVerificationDto {
+  @ApiProperty({ enum: ['phone', 'email'], example: 'email' })
+  @IsNotEmpty()
+  @IsEnum(['phone', 'email'])
+  channel: 'phone' | 'email';
+
+  @ApiProperty({ example: '123456', minLength: 6, maxLength: 6 })
+  @IsNotEmpty()
+  @IsString()
+  @Length(6, 6)
+  @Matches(/^\d{6}$/)
+  code: string;
 }
 
 export class SwitchRoleResponseDto {
