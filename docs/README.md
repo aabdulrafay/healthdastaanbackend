@@ -28,7 +28,7 @@
 | Validation rules (DTOs, CNIC, phone, files) | [Validation Specification](05-quality/VALIDATION_SPEC.md) |
 | Test pyramid, isolated test DB/RLS setup, commands | [Test Strategy](05-quality/TEST_STRATEGY.md) |
 | Open/closed defects and team decisions | [Defects](05-quality/DEFECTS.md) · [RTM](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) |
-| Environment variables, deployment pipelines, runbook | [Deployment](06-operations/DEPLOYMENT.md) · [Environments](06-operations/ENVIRONMENTS.md) · [Runbook](06-operations/RUNBOOK.md) |
+| Environment variables, deployment pipelines, container security scans, runbook | [Deployment](06-operations/DEPLOYMENT.md) · [Environments](06-operations/ENVIRONMENTS.md) · [Runbook](06-operations/RUNBOOK.md) |
 | Architecture Decision Records (ADRs) | [Decisions Log](07-decisions/DECISIONS.md) |
 | Historical / superseded docs (do not develop against) | [Archive Folder](archive/) |
 
@@ -127,7 +127,7 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows (9 GitHub Actions files), GHCR Docker build, Neon deploy, pre-release gates | Current | 2026-12-09 |
+| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows, Docker builds and Trivy container scans, Neon deploy, pre-release gates | Current | 2026-12-09 |
 | [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-07 |
 | [06-operations/RUNBOOK.md](06-operations/RUNBOOK.md) | `create_app_role.sql` `NOBYPASSRLS` setup, Prisma migrate/seed, Super Admin MFA enrollment, production RLS startup gate | Current | 2026-12-06 |
 
