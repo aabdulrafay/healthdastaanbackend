@@ -22,6 +22,7 @@ import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import { GlobalExceptionFilter } from '../src/common/filters/global-exception.filter';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
+import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
 
 jest.setTimeout(240000);
 
@@ -68,6 +69,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureE2ERegistrationClientIps(app);
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({
