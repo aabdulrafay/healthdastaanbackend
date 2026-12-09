@@ -344,4 +344,4 @@ Four additive SQL migrations are present for dual-channel registration challenge
 
 | Gate | Evidence | Status | Finding / next verification |
 |---|---|---|---|
-| AI-service Trivy container scan | Main push run `48270051976`, commit `37ef4ec` | FAIL | Two HIGH package findings for `CVE-2026-136270` affect Debian `libc-bin` and `libc6` (`2.41-12+deb13u5`); fixed version is `2.41-12+deb13u6`. The Dockerfile package-upgrade list now includes both packages on `fix/container-scan-libc`; CI retest is pending. |
+| AI-service Trivy container scan | Main push run `48270051976`, commit `37ef4ec`; PR #41 run `48271152949` | Main: FAIL; PR: PASS | Two HIGH package findings for `CVE-2026-136270` affected Debian `libc-bin` and `libc6` (`2.41-12+deb13u5`); fixed version is `2.41-12+deb13u6`. The PR Dockerfile upgrade passed both AI-service and backend Trivy scans; merge is pending. |
