@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { AdminRole, ApprovalStatus, UserRole, UserStatus } from '@prisma/client';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
+import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
 
 jest.setTimeout(120000);
 
@@ -253,13 +254,17 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       // Force challenge expiry in DB
       await prisma.pendingRegistration.update({
         where: { id: firstId },
-        data: { expiresAt: new Date(Date.now() - 60000) },
+        data: {
+          expiresAt: new Date(Date.now() - 60000),
+          phoneExpiresAt: new Date(Date.now() - 60000),
+          emailExpiresAt: new Date(Date.now() - 60000),
+        },
       });
 
       // Expired OTP attempt fails
       await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
-        .send({ userId: firstId, code: '123456', purpose: 'verify_account' })
+        .send({ userId: firstId, channel: 'phone', code: '123456', purpose: 'verify_account' })
         .expect(400);
 
       // Re-registering with same email, phone, and CNIC succeeds cleanly (expired challenge cleaned up)
@@ -306,37 +311,44 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       const oldOtp = '111111';
       await prisma.pendingRegistration.update({
         where: { id: patient1UserId },
-        data: { codeHash: crypto.createHash('sha256').update(oldOtp).digest('hex') },
+        data: {
+          emailCodeHash: crypto.createHash('sha256').update(oldOtp).digest('hex'),
+          emailExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        },
       });
 
       // Anti-enumeration on resend-otp: unknown vs existing yield identical 200 response
       const resendUnknown = await request(app.getHttpServer())
         .post('/v1/auth/resend-otp')
-        .send({ identifier: `nonexistent_${runId}@test.com`, purpose: 'verify_account' })
+        .send({
+          identifier: `nonexistent_${runId}@test.com`,
+          channel: 'email',
+          purpose: 'verify_account',
+        })
         .expect(200);
 
       // Advance past 60s challenge cooldown for the happy-path resend (#2)
       await prisma.pendingRegistration.update({
         where: { id: patient1UserId },
-        data: { lastSentAt: new Date(Date.now() - 65 * 1000) },
+        data: { emailLastSentAt: new Date(Date.now() - 65 * 1000) },
       });
 
       const resendKnown = await request(app.getHttpServer())
         .post('/v1/auth/resend-otp')
-        .send({ identifier: emails.patient1, purpose: 'verify_account' })
+        .send({ identifier: emails.patient1, channel: 'email', purpose: 'verify_account' })
         .expect(200);
       expect(resendKnown.body.message).toBe(resendUnknown.body.message);
 
       // Old OTP stopped working!
       await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
-        .send({ userId: patient1UserId, code: oldOtp, purpose: 'verify_account' })
+        .send({ userId: patient1UserId, channel: 'email', code: oldOtp, purpose: 'verify_account' })
         .expect(400);
 
       // Immediate resend hits 60s cooldown -> 429 RATE_LIMITED with retryAfterSeconds (S2-14)
       const cooldownRes = await request(app.getHttpServer())
         .post('/v1/auth/resend-otp')
-        .send({ identifier: emails.patient1, purpose: 'verify_account' })
+        .send({ identifier: emails.patient1, channel: 'email', purpose: 'verify_account' })
         .expect(429);
       expect(cooldownRes.body.errorCode).toBe('RATE_LIMITED');
       expect(cooldownRes.body.retryAfterSeconds).toBeGreaterThan(0);
@@ -345,19 +357,45 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       const newOtp = '222222';
       await prisma.pendingRegistration.update({
         where: { id: patient1UserId },
-        data: { codeHash: crypto.createHash('sha256').update(newOtp).digest('hex'), attempts: 0 },
+        data: {
+          emailCodeHash: crypto.createHash('sha256').update(newOtp).digest('hex'),
+          emailExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          emailAttempts: 0,
+          phoneCodeHash: crypto.createHash('sha256').update(newOtp).digest('hex'),
+          phoneExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          phoneAttempts: 0,
+        },
       });
 
+      await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({
+          userId: patient1UserId,
+          channel: 'phone',
+          code: newOtp,
+          purpose: 'verify_account',
+        })
+        .expect(200);
       const verifyRes = await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
-        .send({ userId: patient1UserId, code: newOtp, purpose: 'verify_account' })
+        .send({
+          userId: patient1UserId,
+          channel: 'email',
+          code: newOtp,
+          purpose: 'verify_account',
+        })
         .expect(200);
       expect(verifyRes.body.userId).toBe(patient1UserId);
 
       // Replay same OTP MUST fail
       await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
-        .send({ userId: patient1UserId, code: newOtp, purpose: 'verify_account' })
+        .send({
+          userId: patient1UserId,
+          channel: 'email',
+          code: newOtp,
+          purpose: 'verify_account',
+        })
         .expect(400);
 
       // Permanent records created atomically
@@ -370,8 +408,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       expect(createdUser?.status).toBe('active');
       expect(createdUser?.patient?.identifiers.some((i) => i.idType === 'cnic')).toBe(true);
 
-      // Duplicate CNIC registration rejected with generic 409
-      const dupRes = await request(app.getHttpServer())
+      const duplicateNationalId = await request(app.getHttpServer())
         .post('/v1/auth/register/patient')
         .send({
           email: emails.patient2DupCnic,
@@ -384,7 +421,46 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
           password,
         })
         .expect(409);
-      expect(dupRes.body.message).not.toContain(emails.patient1);
+      expect(duplicateNationalId.body.errorCode).toBe('NATIONAL_ID_ALREADY_REGISTERED');
+      expect(duplicateNationalId.body.field).toBe('nationalId');
+      expect(JSON.stringify(duplicateNationalId.body)).not.toContain(patient1UserId);
+      expect(JSON.stringify(duplicateNationalId.body)).not.toContain(patient1Cnic);
+
+      const duplicateEmail = await request(app.getHttpServer())
+        .post('/v1/auth/register/patient')
+        .send({
+          email: emails.patient1,
+          phone: `+92312${runId.slice(-7).padStart(7, '0')}`,
+          dob: '1995-02-14',
+          gender: 'female',
+          cnic: `42103-${runId.slice(0, 7).padStart(7, '3')}-4`,
+          fullName: 'Duplicate Email Attempt',
+          nationality_code: 'PK',
+          password,
+        })
+        .expect(409);
+      expect(duplicateEmail.body.errorCode).toBe('EMAIL_ALREADY_REGISTERED');
+      expect(duplicateEmail.body.field).toBe('email');
+      expect(JSON.stringify(duplicateEmail.body)).not.toContain(patient1UserId);
+      expect(JSON.stringify(duplicateEmail.body)).not.toContain(emails.patient1);
+
+      const duplicatePhone = await request(app.getHttpServer())
+        .post('/v1/auth/register/patient')
+        .send({
+          email: `duplicate_phone_${runId}@test.com`,
+          phone: patient1Phone,
+          dob: '1995-02-14',
+          gender: 'female',
+          cnic: `42104-${runId.slice(0, 7).padStart(7, '4')}-5`,
+          fullName: 'Duplicate Phone Attempt',
+          nationality_code: 'PK',
+          password,
+        })
+        .expect(409);
+      expect(duplicatePhone.body.errorCode).toBe('PHONE_ALREADY_REGISTERED');
+      expect(duplicatePhone.body.field).toBe('phone');
+      expect(JSON.stringify(duplicatePhone.body)).not.toContain(patient1UserId);
+      expect(JSON.stringify(duplicatePhone.body)).not.toContain(patient1Phone);
     });
 
     it('keeps existing legacy pending_verification users working via verify-otp', async () => {
@@ -414,7 +490,12 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
 
       await request(app.getHttpServer())
         .post('/v1/auth/verify-otp')
-        .send({ userId: legacyUser.id, code: legacyCode, purpose: 'verify_account' })
+        .send({
+          userId: legacyUser.id,
+          channel: 'email',
+          code: legacyCode,
+          purpose: 'verify_account',
+        })
         .expect(200);
 
       const refreshed = await prisma.user.findUnique({ where: { id: legacyUser.id } });
@@ -455,16 +536,30 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       const hash = crypto.createHash('sha256').update(code).digest('hex');
       await prisma.pendingRegistration.updateMany({
         where: { id: { in: [id1, id2] } },
-        data: { codeHash: hash },
+        data: {
+          phoneCodeHash: hash,
+          emailCodeHash: hash,
+          phoneExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          emailExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        },
       });
+
+      await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ userId: id1, channel: 'phone', code, purpose: 'verify_account' })
+        .expect(200);
+      await request(app.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ userId: id2, channel: 'phone', code, purpose: 'verify_account' })
+        .expect(200);
 
       const [v1, v2] = await Promise.all([
         request(app.getHttpServer())
           .post('/v1/auth/verify-otp')
-          .send({ userId: id1, code, purpose: 'verify_account' }),
+          .send({ userId: id1, channel: 'email', code, purpose: 'verify_account' }),
         request(app.getHttpServer())
           .post('/v1/auth/verify-otp')
-          .send({ userId: id2, code, purpose: 'verify_account' }),
+          .send({ userId: id2, channel: 'email', code, purpose: 'verify_account' }),
       ]);
 
       const statuses = [v1.status, v2.status].sort();
@@ -604,6 +699,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .post('/v1/auth/register/practitioner')
         .send({
           email: emails.practitioner1,
+          phone: `+92308${runId.slice(-7).padStart(7, '0')}`,
           password,
           fullName: 'Dr. Bilal Qureshi',
           nationality_code: 'PK',
@@ -618,15 +714,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       expect(await prisma.practitioner.findFirst({ where: { userId: practitioner1UserId } })).toBeNull();
 
       const otp = '555555';
-      await prisma.pendingRegistration.update({
-        where: { id: practitioner1UserId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-      });
-
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: practitioner1UserId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, practitioner1UserId, otp);
 
       const docDb = await prisma.practitioner.findUnique({ where: { userId: practitioner1UserId } });
       expect(docDb?.verificationStatus).toBe('pending');
@@ -650,6 +738,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .post('/v1/auth/register/practitioner')
         .send({
           email: `dup_pmdc_${runId}@test.com`,
+          phone: `+92309${runId.slice(-7).padStart(7, '0')}`,
           password,
           fullName: 'Dr. Copycat',
           nationality_code: 'PK',
@@ -809,14 +898,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
       createdUserIds.push(dualId);
 
       const otp = '666666';
-      await prisma.pendingRegistration.update({
-        where: { id: dualId },
-        data: { codeHash: crypto.createHash('sha256').update(otp).digest('hex') },
-      });
-      await request(app.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ userId: dualId, code: otp, purpose: 'verify_account' })
-        .expect(200);
+      await verifyPendingRegistrationBothChannels(app, prisma, dualId, otp);
 
       const loginDual = await request(app.getHttpServer())
         .post('/v1/auth/login')

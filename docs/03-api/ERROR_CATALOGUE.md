@@ -1,6 +1,6 @@
 # API error catalogue
 
-> **Status:** Current standard · **Last updated:** 2026-12-07
+> **Status:** Current standard · **Last updated:** 2026-12-08
 
 Every standard HTTP error has this envelope.
 
@@ -17,7 +17,7 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 
 ## Registry
 
-38 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
+43 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
 
 | Code | HTTP | Availability | Meaning | When | English | Urdu | Client action |
 |---|---:|---|---|---|---|---|---|
@@ -59,6 +59,11 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 | `SLOT_ALREADY_BOOKED` | 409 | current | Availability slot is already booked | Patient attempts to reserve a slot already claimed by an active appointment, or doctor attempts to delete a booked slot | This time slot is no longer available. Choose another slot. | یہ وقت اب دستیاب نہیں ہے۔ براہِ کرم کوئی دوسرا وقت منتخب کریں۔ | Refresh available slots and prompt the user to select another time. |
 | `APPOINTMENT_NOT_CANCELLABLE` | 400 | current | Appointment cannot be cancelled | Patient or doctor attempts to cancel an appointment that is not active or whose start time has already passed | This appointment can no longer be cancelled. | یہ اپائنٹمنٹ اب منسوخ نہیں کی جا سکتی۔ | Refresh appointments and disable cancellation for past or closed appointments. |
 | `APPOINTMENT_NOT_COMPLETABLE` | 400 | current | Appointment cannot be completed | Assigned doctor attempts to complete an appointment before its scheduled start time or when its status is not booked/arrived | This appointment cannot be completed yet or is no longer active. | یہ اپائنٹمنٹ ابھی مکمل نہیں کی جا سکتی یا اب فعال نہیں ہے۔ | Refresh appointment details and allow completion only after the scheduled start time. |
+| `PHONE_ALREADY_REGISTERED` | 409 | current | Phone number already registered | Registration or contact change matches an existing account phone | This phone number is already registered. Sign in or reset your password. | یہ فون نمبر پہلے سے رجسٹرڈ ہے۔ سائن اِن کریں یا اپنا پاس ورڈ دوبارہ ترتیب دیں۔ | Show next to the phone field without identifying the other account. |
+| `EMAIL_ALREADY_REGISTERED` | 409 | current | Email already registered | Registration or contact change matches an existing account email | This email is already registered. Sign in or reset your password. | یہ ای میل پہلے سے رجسٹرڈ ہے۔ سائن اِن کریں یا اپنا پاس ورڈ دوبارہ ترتیب دیں۔ | Show next to the email field without identifying the other account. |
+| `NATIONAL_ID_ALREADY_REGISTERED` | 409 | current | National identity already registered | Registration matches a linked patient identity lookup hash | This CNIC or passport is already registered. Sign in or reset your password. | یہ شناختی کارڈ یا پاسپورٹ پہلے سے رجسٹرڈ ہے۔ سائن اِن کریں یا اپنا پاس ورڈ دوبارہ ترتیب دیں۔ | Show next to the national identity field without identifying the other account. |
+| `PROFILE_INCOMPLETE` | 403 | current | Required profile details are missing | A profile-gated action is requested before the active role profile is complete | Complete your profile before performing this action. | یہ کارروائی کرنے سے پہلے اپنا پروفائل مکمل کریں۔ | Use `missingFields` to guide the user to the profile editor. |
+| `CONTACT_ALREADY_VERIFIED` | 409 | current | Contact is already verified | A user starts verification for an already verified contact without proposing a new value | This contact value is already verified. | رابطے کی اس معلومات کی پہلے ہی تصدیق ہو چکی ہے۔ | Prompt the user to choose a new value if they intend to change the contact. |
 
 ## Runtime mapping and compatibility
 

@@ -17,18 +17,31 @@ import {
   DevicePlatform,
   MfaChallenge,
   ApplicationSession,
+  PendingContactChange,
+  RegistrationRateLimitBucket,
 } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 
-export type UserWithProfiles = User & {
-  patient: Patient | null;
-  practitioner: Practitioner | null;
-  adminProfile: AdminProfile | null;
-  organizationMembers?: Array<
-    OrganizationMember & {
-      organization: Organization;
-    }
-  >;
+export type UserWithProfiles = Prisma.UserGetPayload<{
+  include: {
+    patient: { include: { identifiers: true } };
+    practitioner: {
+      include: {
+        credentials: true;
+        roles: { include: { organization: true } };
+      };
+    };
+    adminProfile: true;
+    organizationMembers: { include: { organization: true } };
+  };
+}>;
+
+export type ContactChangeVerificationResult =
+  | { status: 'invalid' | 'expired' | 'limited' | 'duplicate' }
+  | { status: 'success'; oldValue: string | null; newValue: string };
+
+export type ExistingContactVerificationResult = {
+  status: 'invalid' | 'expired' | 'limited' | 'success';
 };
 
 @Injectable()
@@ -55,8 +68,13 @@ export class AuthRepository {
           },
         },
         include: {
-          patient: true,
-          practitioner: true,
+          patient: { include: { identifiers: true } },
+          practitioner: {
+            include: {
+              credentials: true,
+              roles: { include: { organization: true } },
+            },
+          },
           adminProfile: true,
           organizationMembers: {
             include: {
@@ -78,8 +96,13 @@ export class AuthRepository {
           phone: phone.trim(),
         },
         include: {
-          patient: true,
-          practitioner: true,
+          patient: { include: { identifiers: true } },
+          practitioner: {
+            include: {
+              credentials: true,
+              roles: { include: { organization: true } },
+            },
+          },
           adminProfile: true,
           organizationMembers: {
             include: {
@@ -99,8 +122,13 @@ export class AuthRepository {
       tx.user.findUnique({
         where: { id },
         include: {
-          patient: true,
-          practitioner: true,
+          patient: { include: { identifiers: true } },
+          practitioner: {
+            include: {
+              credentials: true,
+              roles: { include: { organization: true } },
+            },
+          },
           adminProfile: true,
           organizationMembers: {
             include: {
@@ -469,11 +497,13 @@ export class AuthRepository {
   async findActiveVerificationCode(
     userId: string,
     purpose: VerificationPurpose,
+    channel?: VerificationChannel,
   ): Promise<VerificationCode | null> {
     return this.prisma.verificationCode.findFirst({
       where: {
         userId,
         purpose,
+        ...(channel ? { channel } : {}),
         consumedAt: null,
         expiresAt: {
           gt: new Date(),
@@ -522,12 +552,14 @@ export class AuthRepository {
     userId: string,
     purpose: VerificationPurpose,
     tx?: Prisma.TransactionClient,
+    channel?: VerificationChannel,
   ): Promise<Prisma.BatchPayload> {
     const client = tx || this.prisma;
     return client.verificationCode.updateMany({
       where: {
         userId,
         purpose,
+        ...(channel ? { channel } : {}),
         consumedAt: null,
       },
       data: {
@@ -558,6 +590,12 @@ export class AuthRepository {
       registrationNumber?: string | null;
       channel: VerificationChannel;
       codeHash: string;
+      phoneCodeHash?: string | null;
+      emailCodeHash?: string | null;
+      phoneLastSentAt?: Date | null;
+      emailLastSentAt?: Date | null;
+      phoneExpiresAt?: Date | null;
+      emailExpiresAt?: Date | null;
       payloadJson: Prisma.InputJsonValue;
       expiresAt: Date;
     },
@@ -573,6 +611,12 @@ export class AuthRepository {
         registrationNumber: data.registrationNumber || null,
         channel: data.channel,
         codeHash: data.codeHash,
+        phoneCodeHash: data.phoneCodeHash || null,
+        emailCodeHash: data.emailCodeHash || null,
+        phoneLastSentAt: data.phoneLastSentAt || null,
+        emailLastSentAt: data.emailLastSentAt || null,
+        phoneExpiresAt: data.phoneExpiresAt || null,
+        emailExpiresAt: data.emailExpiresAt || null,
         payloadJson: data.payloadJson,
         expiresAt: data.expiresAt,
       },
@@ -666,18 +710,249 @@ export class AuthRepository {
 
   async rotatePendingRegistrationOtp(
     id: string,
+    channel: VerificationChannel,
     codeHash: string,
     expiresAt: Date,
   ): Promise<PendingRegistration> {
+    const pending = await this.prisma.pendingRegistration.findUnique({ where: { id } });
+    const otherChannelExpiry =
+      channel === VerificationChannel.phone
+        ? pending?.emailExpiresAt
+        : pending?.phoneExpiresAt;
+    const registrationExpiry =
+      otherChannelExpiry && otherChannelExpiry > expiresAt ? otherChannelExpiry : expiresAt;
     return this.prisma.pendingRegistration.update({
       where: { id },
       data: {
+        channel,
         codeHash,
-        expiresAt,
+        expiresAt: registrationExpiry,
         attempts: 0,
         resendCount: { increment: 1 },
         lastSentAt: new Date(),
+        ...(channel === VerificationChannel.phone
+          ? {
+              phoneCodeHash: codeHash,
+              phoneExpiresAt: expiresAt,
+              phoneAttempts: 0,
+              phoneResendCount: { increment: 1 },
+              phoneLastSentAt: new Date(),
+            }
+          : {
+              emailCodeHash: codeHash,
+              emailExpiresAt: expiresAt,
+              emailAttempts: 0,
+              emailResendCount: { increment: 1 },
+              emailLastSentAt: new Date(),
+            }),
       },
+    });
+  }
+
+  async incrementPendingRegistrationChannelAttempts(
+    id: string,
+    channel: VerificationChannel,
+  ): Promise<void> {
+    await this.prisma.pendingRegistration.update({
+      where: { id },
+      data:
+        channel === VerificationChannel.phone
+          ? { phoneAttempts: { increment: 1 }, attempts: { increment: 1 } }
+          : { emailAttempts: { increment: 1 }, attempts: { increment: 1 } },
+    });
+  }
+
+  async consumeRegistrationRateLimit(
+    scope: string,
+    keyHash: string,
+    windowFrom: Date,
+  ): Promise<RegistrationRateLimitBucket> {
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.registrationRateLimitBucket.upsert({
+        where: {
+          scope_keyHash_windowFrom: { scope, keyHash, windowFrom },
+        },
+        create: { scope, keyHash, windowFrom, attempts: 1 },
+        update: { attempts: { increment: 1 } },
+      }),
+    );
+  }
+
+  async cleanupRegistrationRateLimitBuckets(before: Date): Promise<number> {
+    const result = await this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.registrationRateLimitBucket.deleteMany({ where: { windowFrom: { lt: before } } }),
+    );
+    return result.count;
+  }
+
+  async findPendingContactChange(
+    userId: string,
+    channel: VerificationChannel,
+  ): Promise<PendingContactChange | null> {
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.pendingContactChange.findFirst({
+        where: { userId, channel, consumedAt: null },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
+  }
+
+  async replacePendingContactChange(data: {
+    userId: string;
+    channel: VerificationChannel;
+    newValue: string;
+    codeHash: string;
+    expiresAt: Date;
+  }): Promise<PendingContactChange> {
+    return this.prisma.withContext({ systemContext: true }, async (tx) => {
+      await tx.pendingContactChange.updateMany({
+        where: { userId: data.userId, channel: data.channel, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      return tx.pendingContactChange.create({ data });
+    });
+  }
+
+  async incrementPendingContactChangeAttempts(id: string): Promise<void> {
+    await this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.pendingContactChange.update({
+        where: { id },
+        data: { attempts: { increment: 1 } },
+      }),
+    );
+  }
+
+  async consumePendingContactChange(
+    id: string,
+    userId: string,
+    now: Date,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const updated = await tx.pendingContactChange.updateMany({
+      where: { id, userId, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
+      data: { consumedAt: now },
+    });
+    return updated.count === 1;
+  }
+
+  async confirmPendingContactChange(params: {
+    userId: string;
+    changeId: string;
+    channel: VerificationChannel;
+    codeHash: string;
+    now: Date;
+  }): Promise<ContactChangeVerificationResult> {
+    return this.prisma.withContext({ systemContext: true }, async (tx) => {
+      const lockKey = `pending-contact-change:${params.changeId}`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const change = await tx.pendingContactChange.findFirst({
+        where: {
+          id: params.changeId,
+          userId: params.userId,
+          channel: params.channel,
+          consumedAt: null,
+        },
+      });
+      if (!change) return { status: 'invalid' };
+      if (change.expiresAt <= params.now) return { status: 'expired' };
+      if (change.attempts >= 5) return { status: 'limited' };
+      if (change.codeHash !== params.codeHash) {
+        await tx.pendingContactChange.update({
+          where: { id: change.id },
+          data: { attempts: { increment: 1 } },
+        });
+        return { status: 'invalid' };
+      }
+
+      const duplicate = await tx.user.findFirst({
+        where: {
+          id: { not: params.userId },
+          ...(params.channel === VerificationChannel.email
+            ? { email: { equals: change.newValue, mode: 'insensitive' } }
+            : { phone: change.newValue }),
+        },
+        select: { id: true },
+      });
+      if (duplicate) return { status: 'duplicate' };
+
+      const claimed = await this.consumePendingContactChange(
+        change.id,
+        params.userId,
+        params.now,
+        tx,
+      );
+      if (!claimed) return { status: 'invalid' };
+
+      const user = await tx.user.findUnique({
+        where: { id: params.userId },
+        select: { email: true, phone: true },
+      });
+      if (!user) return { status: 'invalid' };
+
+      if (params.channel === VerificationChannel.email) {
+        await tx.user.update({
+          where: { id: params.userId },
+          data: { email: change.newValue, emailVerifiedAt: params.now },
+        });
+        return { status: 'success', oldValue: user.email, newValue: change.newValue };
+      }
+
+      await tx.user.update({
+        where: { id: params.userId },
+        data: { phone: change.newValue, phoneVerifiedAt: params.now },
+      });
+      return { status: 'success', oldValue: user.phone, newValue: change.newValue };
+    });
+  }
+
+  async confirmExistingContactVerification(params: {
+    userId: string;
+    codeId: string;
+    channel: VerificationChannel;
+    codeHash: string;
+    now: Date;
+  }): Promise<ExistingContactVerificationResult> {
+    return this.prisma.withContext({ systemContext: true }, async (tx) => {
+      const lockKey = `verification-code:${params.codeId}`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const code = await tx.verificationCode.findFirst({
+        where: {
+          id: params.codeId,
+          userId: params.userId,
+          purpose: VerificationPurpose.verify_account,
+          channel: params.channel,
+          consumedAt: null,
+        },
+      });
+      if (!code) return { status: 'invalid' };
+      if (code.expiresAt <= params.now) return { status: 'expired' };
+      if (code.attempts >= 5) return { status: 'limited' };
+      if (code.codeHash !== params.codeHash) {
+        await tx.verificationCode.update({
+          where: { id: code.id },
+          data: { attempts: { increment: 1 } },
+        });
+        return { status: 'invalid' };
+      }
+
+      const consumed = await tx.verificationCode.updateMany({
+        where: {
+          id: code.id,
+          consumedAt: null,
+          expiresAt: { gt: params.now },
+          attempts: { lt: 5 },
+        },
+        data: { consumedAt: params.now },
+      });
+      if (consumed.count !== 1) return { status: 'invalid' };
+      await tx.user.update({
+        where: { id: params.userId },
+        data:
+          params.channel === VerificationChannel.email
+            ? { emailVerifiedAt: params.now }
+            : { phoneVerifiedAt: params.now },
+      });
+      return { status: 'success' };
     });
   }
 

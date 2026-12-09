@@ -135,11 +135,11 @@ The original report’s Section 3.2 stakeholder format is retained. FR-001–108
 <tbody>
 <tr class="odd">
 <td>FR-001</td>
-<td>The system shall register a patient account after validating the required registration fields and verifying the phone number by OTP.</td>
+<td>The baseline requires phone OTP verification. Approved CR-02-01 amendment: require independent phone and email OTP verification before account activation; existing accounts may sign in and verify any missing channel.</td>
 <td>P1 | M1<br />
 S01<br />
 A; B PAT-01</td>
-<td>Valid registration creates one account; invalid or unverified submission creates none.</td>
+<td>Baseline: valid phone verification creates one account. Approved CR-02-01: no account is created until both channels verify; invalid, expired or abandoned challenges create no permanent account.</td>
 </tr>
 <tr class="even">
 <td>FR-002</td>

@@ -90,15 +90,16 @@ export class RegisterOrganizationDto {
   @MaxLength(255, { message: 'Admin email must not exceed 255 characters' })
   admin_email: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: '+923001234567',
     description: 'Direct mobile phone of the organization admin',
   })
-  @IsOptional()
+  @IsNotEmpty({ message: 'Admin phone is required' })
+  @IsString()
   @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
     message: 'Admin phone must be in valid E.164 format (e.g. +923001234567)',
   })
-  admin_phone?: string;
+  admin_phone: string;
 
   @ApiProperty({
     example: 'AdminSecret!2026',

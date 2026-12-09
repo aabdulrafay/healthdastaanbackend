@@ -1,8 +1,18 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..032 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..033 & ADR-BE-001..015), newest-first with superseded decisions marked
 
 ## Part 1: Core Architecture Decisions (ADR-032 to ADR-001, Newest First)
+
+### ADR-033: Registration Duplicate Feedback Without Account Enumeration
+- **Status**: Approved with CR-02 — 2026-12-09
+- **Context**: Registration must help a person recover access when a submitted phone, email, CNIC, or passport is already associated with an account, while login, password recovery, and OTP resend must not disclose whether an account exists.
+- **Decision**:
+  1. Registration may return a field-specific `409` duplicate code and a safe next step (“Sign in or reset your password”), but never echoes the identifier or returns the other account's name, identity, or other attributes.
+  2. Run duplicate checks before OTP delivery. Limit checks by source IP and HMACed identifier; audit repeated hits without raw values.
+  3. Preserve uniform responses for login, forgot-password, and resend, whether the account exists or not.
+  4. If a national identity resolves to an organization-created patient record with no user account, continue the existing MPI association/claim path rather than disclosing a duplicate-account result.
+- **Consequences**: Registration gets safe, useful recovery guidance while unauthenticated account lookup remains unavailable on authentication and recovery endpoints. Continue to verify organization-created MPI claims separately; do not create a new claim flow as part of this decision.
 
 ### ADR-032: Temporary Console OTP for Testing
 - **Status**: Accepted, temporary
@@ -211,7 +221,7 @@
 - **Decision**:
   1. **Documentation Hub Synchronization**: Any commit that alters database models, Prisma migrations, module architecture, system configuration, dependencies, or test coverage MUST immediately update the relevant documents in [`docs/README.md`](../README.md) (and `CHANGELOG.md`) reflecting the latest system state, schema count, migration registry, and metrics.
   2. **Architecture Specification Synchronization**:
-     - **Database Architecture Blueprint**: Any modification to database models, Prisma schemas, migrations, table constraints, vector indexes, triggers, or Row-Level Security policies MUST immediately update [`docs/02-architecture/DATABASE.md`](../02-architecture/DATABASE.md) and [`docs/04-data/DATA_DICTIONARY.md`](../04-data/DATA_DICTIONARY.md), maintaining complete synchronization with the live database schema (`48` models, `54` enums).
+     - **Database Architecture Blueprint**: Any modification to database models, Prisma schemas, migrations, table constraints, vector indexes, triggers, or Row-Level Security policies MUST immediately update [`docs/02-architecture/DATABASE.md`](../02-architecture/DATABASE.md) and [`docs/04-data/DATA_DICTIONARY.md`](../04-data/DATA_DICTIONARY.md), maintaining complete synchronization with the current Prisma schema (`53` models, `56` enums; four CR-02 migrations pending deployment).
      - **System Architecture Blueprint**: Any modification to system topology, module boundaries, network ingress/egress, security guards, interceptor pipelines, microservices, or authentication flows MUST immediately update [`docs/02-architecture/SYSTEM.md`](../02-architecture/SYSTEM.md) and [`docs/02-architecture/SECURITY.md`](../02-architecture/SECURITY.md).
      - Both architecture documents must always reflect the current, as-built reality of the platform.
   3. **API Catalog Synchronization**: Whenever an API endpoint is created, modified, deprecated, or removed, regenerate [`docs/03-api/openapi.json`](../03-api/openapi.json) (`npm run openapi:export`), update [`docs/03-api/API_CATALOGUE.md`](../03-api/API_CATALOGUE.md), and update the corresponding guide under [`docs/03-api/guides/`](../03-api/README.md) (`AUTH.md`, `ADMIN.md`, `ORGANIZATIONS.md`, etc.) synchronously.

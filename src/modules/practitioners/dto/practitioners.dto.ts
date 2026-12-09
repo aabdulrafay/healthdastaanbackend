@@ -9,8 +9,10 @@ import {
   IsString,
   Max,
   MaxLength,
+  MinLength,
   Min,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { PractitionerCategory, ServiceMode } from '@prisma/client';
 
 export class UpdatePractitionerProfileDto {
@@ -25,6 +27,14 @@ export class UpdatePractitionerProfileDto {
   @IsString()
   @MaxLength(255)
   qualification?: string;
+
+  @ApiPropertyOptional({ example: 'Street 12, F-7/3, Islamabad' })
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  practiceAddress?: string;
 
   @ApiPropertyOptional({ example: ['English', 'Urdu'], type: [String] })
   @IsOptional()
