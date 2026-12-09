@@ -1504,9 +1504,9 @@ export class AuthService {
     }
 
     const verification = await this.authRepository.transaction(async (tx) => {
-      await tx.$queryRaw`SELECT set_config('app.system_context', 'true', true)`;
+      await tx.$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
       const lockKey = `pending-registration:${challenge.id}`;
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
       const fresh = await tx.pendingRegistration.findUnique({ where: { id: challenge.id } });
       if (!fresh || fresh.consumedAt) return { state: 'invalid' as const };
 
@@ -1888,7 +1888,7 @@ export class AuthService {
 
     const result = await this.authRepository.transaction(async (tx) => {
       // Advisory transaction locks serialize parallel verification for the same identity
-      await tx.$queryRaw`SELECT set_config('app.system_context', 'true', true)`;
+      await tx.$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
       const lockKeys = [
         challenge.email ? `email:${challenge.email.toLowerCase()}` : null,
         challenge.phone ? `phone:${challenge.phone}` : null,
@@ -1898,7 +1898,7 @@ export class AuthService {
       ].filter((key): key is string => Boolean(key));
 
       for (const key of lockKeys) {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
       }
 
       // Re-check challenge inside serialized transaction for same-challenge replay vs expiry

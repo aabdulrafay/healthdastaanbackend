@@ -1,6 +1,6 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
+> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
@@ -25,6 +25,7 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 
 | ID | Severity | Repo | File | Use Case | Status | Summary |
 |---|---|---|---|---|---|---|
+| **`DEF-CR02-CI-01`** | **High** | `healthdastaanbackend` | `src/modules/auth/auth.service.ts`, `auth.repository.ts` | `UC-01`, CR-02-01 | **Open (fix in local branch; CI retest pending)** | Promotion E2E run 164 failed OTP finalization because Prisma attempted to deserialize PostgreSQL `void` from an advisory-lock query. The code now uses `$executeRaw`; rerun database-backed CI before closing. |
 | **`DEF-M5-ING`** | **Medium** | `healthdastaanbackend` | `src/modules/fhir/` | `UC-M5-01`..`09` | **Deferred (FYP-II)** | Inbound external FHIR Bundle ingestion (`POST /v1/fhir`) and `IdempotencyKey` middleware are not yet implemented. |
 | **`DEF-M7-00`** | **Medium** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `src/modules/appointments/appointments.controller.ts` | `UC-M7-01`..`16` | **Closed (`2026-12-08`)** | M7-1 lean appointments implementation is present; slot, booking, cancellation, completion, and Encounter/outbox unit + DB E2E coverage passed. Manual mobile/web walkthrough, real HAPI, and Android-device evidence remain Gate G4 blockers. |
 | **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 below | Cross-cutting | **Open (Cross-client / U4 pending)** | Single-repo UI passes (`S2-5`, `U2`, `U3`) resolved individual items; cross-client consistency, Admin English-only `app/layout.tsx` (`U-21`), and physical-device U4 verification remain Open. |
@@ -41,6 +42,7 @@ Backend and client implementation statuses are listed independently below. See t
 
 | Defect | Repo | File:line | Status | Summary |
 | --- | --- | --- | --- | --- |
+| DEF-CR02-CI-01 | Backend | `src/modules/auth/auth.service.ts`, `auth.repository.ts` | **Open (fix in local branch; CI retest pending)** | Changed void-returning PostgreSQL advisory-lock calls from `$queryRaw` to `$executeRaw` after promotion E2E run 164 failed during OTP finalization; focused auth unit tests pass, but the workflow has not yet retested this fix. |
 | S2-01 | Backend | `src/modules/auth/auth.service.ts`, `jwt.strategy.ts`, `mfa-verified.guard.ts`, `admin.controller.ts`, `identity.controller.ts` | **Closed (`526c87b`)** | Mandatory TOTP MFA (`/v1/auth/mfa/*`), AES-256-GCM secret encryption, 10 hashed single-use recovery codes, step replay guard, challenge rate-limiting, audit logs, admin MFA reset, and `MfaVerifiedGuard` enforced on `/v1/admin/*` and `/v1/identity/*`. |
 | S2-01 | Admin | `app/login/page.tsx`, `app/security/page.tsx`, `app/api/proxy/[...path]/route.ts`, `middleware.ts` | **Closed (`1f161b3`, `live-admin.spec.ts` PASS)** | MFA enrolment, challenge, one-time recovery display and fresh-code rotation verified across 21 synthetic Playwright tests plus live isolated backend `live-admin.spec.ts` (`TEST_ADMIN_LIVE=1`) in S2-6. |
 | S2-03 | Backend | `src/modules/auth/auth.service.ts`, `auth.repository.ts`, `test/uc01-uc05.e2e-spec.ts` | **Closed (`526c87b`)** | `deleteStalePendingRegistrationsForIdentity` leaves unexpired competing CNIC challenges intact; `verifyOtp` resolves concurrent CNIC claims via advisory lock and deterministically returns `409 CONFLICT` to the loser. |
