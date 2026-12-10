@@ -653,6 +653,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
   describe('2. Unauthenticated (401) & Current Account Eligibility', () => {
     const guardedSamples: RouteSpec[] = [
       { method: 'GET', path: '/v1/auth/me' },
+      { method: 'POST', path: '/v1/me/identity/reveal' },
       { method: 'POST', path: '/v1/auth/switch-role' },
       { method: 'POST', path: '/v1/auth/roles/practitioner' },
       { method: 'GET', path: '/v1/phr/me' },
@@ -669,6 +670,41 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
       { method: 'GET', path: '/v1/admin/practitioners' },
       { method: 'GET', path: '/v1/identity/review-tasks' },
       { method: 'GET', path: '/v1/organizations/me/api-clients' },
+      { method: 'GET', path: '/v1/reference/practitioner-categories' },
+      { method: 'GET', path: '/v1/reference/qualifications' },
+      { method: 'GET', path: '/v1/reference/specializations' },
+      {
+        method: 'PATCH',
+        path: '/v1/admin/reference/practitioner-categories/clinical_psychologist/capabilities',
+      },
+      {
+        method: 'POST',
+        path: '/v1/admin/practitioners/00000000-0000-4000-8000-000000000009/pmdc-register-check',
+      },
+      { method: 'GET', path: '/v1/phr/record-correction-requests' },
+      {
+        method: 'POST',
+        path: '/v1/phr/records/observation/00000000-0000-4000-8000-000000000009/correction-requests',
+      },
+      {
+        method: 'PATCH',
+        path: '/v1/phr/record-correction-requests/00000000-0000-4000-8000-000000000009',
+      },
+      { method: 'POST', path: '/v1/me/profile-change-requests' },
+      { method: 'GET', path: '/v1/me/profile-change-requests' },
+      {
+        method: 'PATCH',
+        path: '/v1/me/profile-change-requests/00000000-0000-4000-8000-000000000009/cancel',
+      },
+      { method: 'GET', path: '/v1/admin/profile-change-requests' },
+      {
+        method: 'PATCH',
+        path: '/v1/admin/profile-change-requests/00000000-0000-4000-8000-000000000009/approve',
+      },
+      {
+        method: 'PATCH',
+        path: '/v1/admin/profile-change-requests/00000000-0000-4000-8000-000000000009/reject',
+      },
     ];
 
     it.each(guardedSamples)('rejects unauthenticated $method $path with 401', async (route) => {

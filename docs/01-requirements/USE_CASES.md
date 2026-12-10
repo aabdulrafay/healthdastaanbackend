@@ -2,7 +2,7 @@
 
 # HealthDastaan – Priority Use Cases (stabilization & M7, 2026-12-07)
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization and M7 Appointments workflows (`UC-01`–`UC-18`)
+> **Status:** Partial update · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization, M7 Appointments, and CR-02 supplemental scenarios
 
 These 18 use cases are the priority workflows for stabilization, M7 Appointments, and the demo. They do NOT replace the complete functional specifications. The full scope is in `docs/01-requirements/UNIFIED_SRS_v6.md` and `docs/01-requirements/M1-M10_TEAM_REVIEW.md`.
 
@@ -195,6 +195,32 @@ Main flow:
 3. Inside one transaction, backend transitions `appointments.status` to `fulfilled` (`completedAt = now`), creates a linked `Encounter` (`appointmentId`, `status: finished`, `encounterClass: virtual` for `online` or `ambulatory` for `in_person`, `periodStart: startTime`, `periodEnd: now`), queues `Encounter` in `fhir_sync_outbox`, and writes `APPOINTMENT_COMPLETED` to `audit_log`.
 Must reject: completing before `startTime` or completing a `cancelled` / already `fulfilled` appointment (400 `APPOINTMENT_NOT_COMPLETABLE`); completing by another doctor or non-practitioner (403); pending practitioner or limited `applicationToken` (403).
 Endpoints: POST /v1/appointments/:id/complete.
+
+## CR-02-09..13 supplemental acceptance scenarios
+
+These scenarios supplement the approved requirements in [CR-02_REFINEMENT_RULES.md](CR-02_REFINEMENT_RULES.md). The backend paths are implemented; clinical reference mappings remain proposals and database-dependent E2E verification is blocked locally.
+
+### CR-02-09 Shared validation
+Main flow: normalize supported Pakistani phone inputs, trimmed lowercase email, names, national IDs, PMDC numbers, PKR fees, and recognized vital measurements on the backend; return field-specific error codes. Publish the machine-readable contract for client parity.
+Must reject: unsupported foreign phone input, malformed or oversized email, names with digits, invalid CNIC length, malformed PMDC number, non-ISO issuing country, fractional/out-of-range fees, impossible vital values, invalid measurement time, and invalid blood-pressure pairs. Do not invent a CNIC checksum or clinical warning bands.
+
+### CR-02-10 Practitioner capabilities
+Main flow: resolve the approved practitioner category from server-side reference data and authorize each clinical write by capability; audit super-admin capability changes with a reason.
+Must reject: client-supplied capability claims, unapproved practitioners, missing reference mapping, and categories without the required capability. Proposed category and qualification mappings remain unseeded until review.
+
+### CR-02-11 Own identity reveal
+Main flow: show masked identity (including passport and foreign national ID) by default; require current-password re-confirmation for a rate-limited, audited one-time reveal with `Cache-Control: no-store`. Password OR a fresh OTP satisfies the requirement; only the password path is implemented.
+Must reject: another user's identity, a non-patient/non-practitioner role, stale or missing re-confirmation, requests over the rate limit, and a reveal when auditing is unavailable.
+
+### CR-02-12 Record correction and history
+Main flow: permit owner edits to self-entered records during the configured window; afterward require a reason and preserve the previous version; soft-remove with `entered-in-error`; permit history reads only to the owner or a clinician with category consent.
+Main flow for provider records: the patient submits a correction request with a reason; it reaches the recorded author's inbox; the author amends with validated changes or declines with a note, both audited and consent-checked, with version history and a transactional FHIR upsert.
+Must reject: patient edits to practitioner/organization records (`403 RECORD_NOT_EDITABLE_BY_PATIENT`), hard deletion, history access without ownership or active consent, post-window amendments without a reason, review by anyone other than the author with active treatment write consent, and changes that include identity or ownership fields.
+
+### CR-02-13 Locked profile fields
+Main flow: lock patient identity after the first consent, appointment, verification, or record link; lock approved professional/organization registration fields; process permitted updates through an audited, reviewed change request.
+Main flow: the user creates a request with a reason and optional supporting document, lists or cancels their own pending requests, and a verification/super administrator approves or rejects with a note. Approval revalidates the new value, applies it atomically, reruns MPI duplicate checks and queues the FHIR Patient update. Professional changes set `pending_review` (suspending prescribing) without touching existing appointments.
+Must reject: direct updates to locked fields (`409 FIELD_LOCKED` with the field name), requests for fields not eligible for the role, documents not owned by the profile, review by a non-admin, review without a note, identity values appearing in list/search/log output, and approval of an identity already verified for another patient.
 
 ## Demo flow (all 12 use cases joined)
 1. Patient registers and verifies OTP (UC-01).

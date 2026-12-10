@@ -143,8 +143,8 @@ describe('CnicCryptoUtil', () => {
     });
 
     it('should mask CNIC correctly', () => {
-      expect(maskCnic('42101-1234567-1')).toBe('42101-*******-1');
-      expect(maskCnic('4210112345671')).toBe('42101-*******-1');
+      expect(maskCnic('42101-1234567-1')).toBe('*****-*******-1');
+      expect(maskCnic('4210112345671')).toBe('*****-*******-1');
     });
   });
 });

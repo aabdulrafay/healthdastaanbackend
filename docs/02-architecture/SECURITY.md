@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
+> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
 
@@ -70,7 +70,7 @@ Per `ADR-030` / `ADR-BE-013`, CNIC values are never stored in plaintext:
 - **Authenticated Encryption**: `encryptCnic()` uses **AES-256-GCM** with `CNIC_ENCRYPTION_KEY` (32 bytes / 64 hex chars) and a fresh 12-byte random nonce per encryption (`v1:<nonce_hex>:<authTag_hex>:<ciphertext_hex>`).
 - **Deterministic Lookup Fingerprint**: `hashCnicHmac()` uses **HMAC-SHA256** (`CNIC_HMAC_SECRET`) stored in `patient_identifiers.lookup_hash` for indexed uniqueness checks, login lookup, and MPI duplicate detection.
 - **Key Separation**: `env.validation.ts` rejects startup if `CNIC_ENCRYPTION_KEY === CNIC_HMAC_SECRET`.
-- **Masking**: `maskCnic()` formats authorized displays as `XXXXX-*******-X`; FHIR exports expose only HMAC fingerprints (`BR-M5-06`).
+- **Masking**: Own-profile responses show CNIC as `*****-*******-X`; passports show only their last four characters. Full identity is available only through password re-confirmation at `POST /v1/me/identity/reveal`, which is throttled, audited, and non-cacheable. FHIR exports expose only HMAC fingerprints (`BR-M5-06`).
 
 ### 4.2 Log & Error Sanitization
 

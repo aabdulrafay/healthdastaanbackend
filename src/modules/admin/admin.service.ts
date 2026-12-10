@@ -242,9 +242,15 @@ export class AdminService {
 
   private sanitizePractitionerRecord(practitioner: any) {
     if (!practitioner) return practitioner;
-    const { credentials, ...rest } = practitioner;
+    const {
+      credentials,
+      nationalIdEncrypted,
+      nationalIdLookupHash: _ignoredLookupHash,
+      ...rest
+    } = practitioner;
     return {
       ...rest,
+      hasNationalId: Boolean(nationalIdEncrypted),
       credentials: Array.isArray(credentials)
         ? credentials.map((c: any) => ({
             id: c.id,
@@ -325,6 +331,7 @@ export class AdminService {
     adminUserId: string,
     reason?: string,
     ipAddress?: string,
+    acceptOtherQualification?: boolean,
   ) {
     return this.decidePractitionerVerification(practitionerId, {
       status: ApprovalStatus.approved,
@@ -332,7 +339,46 @@ export class AdminService {
       reason,
       ipAddress,
       requirePending: true,
+      acceptOtherQualification,
     });
+  }
+
+  async recordPmdcRegisterCheck(
+    practitionerId: string,
+    adminUserId: string,
+    reason: string,
+    ipAddress?: string,
+  ) {
+    const practitioner = await this.adminRepository.findPractitionerById(practitionerId);
+    if (!practitioner) {
+      throw new NotFoundException(`Practitioner with ID '${practitionerId}' not found`);
+    }
+    if (practitioner.registrationAuthority?.trim().toUpperCase() !== 'PMDC') {
+      throw new BadRequestException({
+        errorCode: 'PMDC_CHECK_NOT_APPLICABLE',
+        message: 'This registration authority is not PMDC; do not use the PMDC checklist.',
+      });
+    }
+    if (!reason.trim()) {
+      throw new BadRequestException({
+        errorCode: 'REJECTION_REASON_REQUIRED',
+        message: 'A reason for the manual PMDC check is required.',
+      });
+    }
+    const result = await this.adminRepository.recordPmdcRegisterCheck(
+      practitionerId,
+      adminUserId,
+    );
+    await this.auditService.log({
+      actorUserId: adminUserId,
+      actionCode: 'PMDC_REGISTER_MANUALLY_CHECKED',
+      resourceType: 'Practitioner',
+      resourceId: practitionerId,
+      ipAddress,
+      metadata: { reason: reason.trim() },
+      critical: true,
+    });
+    return result;
   }
 
   async rejectPractitioner(
@@ -389,6 +435,7 @@ export class AdminService {
       requirePending: boolean;
       requireApproved?: boolean;
       actionCode?: string;
+      acceptOtherQualification?: boolean;
     },
   ) {
     const existing = await this.adminRepository.findPractitionerById(practitionerId);
@@ -427,6 +474,80 @@ export class AdminService {
       });
     }
 
+    if (params.status === ApprovalStatus.approved) {
+      const authority = existing.registrationAuthority?.trim().toUpperCase() || 'PMDC';
+      if (authority === 'PMDC' &&
+        (!existing.pmdcRegisterCheckedByUserId || !existing.pmdcRegisterCheckedAt)) {
+        throw new BadRequestException({
+          errorCode: 'PMDC_CHECK_REQUIRED',
+          field: 'registrationNumber',
+          message: 'Record a manual PMDC public-register check before approving this practitioner.',
+        });
+      }
+      const category = existing.categoryReference;
+      if (!category?.active) {
+        throw new BadRequestException({
+          errorCode: 'PRACTITIONER_REFERENCE_UNAVAILABLE',
+          field: 'category',
+          message: 'The practitioner category must be reviewed and active before approval.',
+        });
+      }
+      const acceptedQualifications = new Set(
+        category.qualifications.map((item) => item.qualificationCode),
+      );
+      const acceptedSpecializations = new Set(
+        category.specializations.map((item) => item.specializationCode),
+      );
+      const qualificationCodes = existing.qualifications.map(
+        (item) => item.qualificationCode,
+      );
+      const specializationCodes = existing.specializations.map(
+        (item) => item.specializationCode,
+      );
+      if (qualificationCodes.some((code) => code.toUpperCase() === 'OTHER') &&
+        (!existing.qualification?.trim() || params.acceptOtherQualification !== true)) {
+        throw new BadRequestException({
+          errorCode: 'PRACTITIONER_QUALIFICATION_MISMATCH',
+          field: 'acceptOtherQualification',
+          message: 'Review the submitted Other qualification and explicitly accept it before approval.',
+        });
+      }
+      if (
+        qualificationCodes.length === 0 ||
+        qualificationCodes.some((code) => !acceptedQualifications.has(code)) ||
+        specializationCodes.length === 0 ||
+        specializationCodes.some((code) => !acceptedSpecializations.has(code))
+      ) {
+        throw new BadRequestException({
+          errorCode: 'PRACTITIONER_QUALIFICATION_MISMATCH',
+          field: 'qualifications',
+          message: 'A matching category, qualification, and specialization are required for approval.',
+        });
+      }
+      if (
+        category.code === 'specialist_doctor' &&
+        !qualificationCodes.some((code) =>
+          ['FCPS', 'MCPS', 'MD', 'MS', 'MRCP', 'FRCS'].includes(code),
+        )
+      ) {
+        throw new BadRequestException({
+          errorCode: 'PRACTITIONER_QUALIFICATION_MISMATCH',
+          field: 'qualifications',
+          message: 'Specialist approval requires a reviewed postgraduate specialist qualification.',
+        });
+      }
+      if (
+        category.code === 'dental_surgeon' &&
+        !qualificationCodes.some((code) => code === 'BDS' || code.startsWith('FCPS_'))
+      ) {
+        throw new BadRequestException({
+          errorCode: 'PRACTITIONER_QUALIFICATION_MISMATCH',
+          field: 'qualifications',
+          message: 'Dental surgeon approval requires a reviewed dental qualification.',
+        });
+      }
+    }
+
     if (params.status === ApprovalStatus.rejected && !params.reason?.trim()) {
       throw new BadRequestException({
         errorCode: 'REJECTION_REASON_REQUIRED',
@@ -444,6 +565,7 @@ export class AdminService {
       requireApproved: params.requireApproved,
       previousStatus,
       actionCode: params.actionCode,
+      acceptOtherQualification: params.acceptOtherQualification,
     });
 
     if (txResult.conflict || !txResult.practitioner) {

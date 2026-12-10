@@ -13,6 +13,15 @@ export class CreateDocumentDto {
   docType: DocumentType;
 
   @ApiPropertyOptional({
+    example: 'Complete Blood Count (CBC) Report',
+    description: 'Clinical document title, independent of the original file name',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  title?: string;
+
+  @ApiPropertyOptional({
     example: 'Complete Blood Count (CBC) and Lipid Profile Report',
     description: 'Brief clinical document description',
   })

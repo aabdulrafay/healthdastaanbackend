@@ -104,6 +104,7 @@ export const envSchema = z.object({
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),
+  RECORD_EDIT_WINDOW_HOURS: z.coerce.number().int().min(0).default(24),
 }).refine((data) => data.CNIC_ENCRYPTION_KEY !== data.CNIC_HMAC_SECRET, {
   message: 'CNIC_ENCRYPTION_KEY and CNIC_HMAC_SECRET must not reuse the same key',
   path: ['CNIC_ENCRYPTION_KEY'],
