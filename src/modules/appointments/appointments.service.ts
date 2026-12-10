@@ -425,7 +425,7 @@ export class AppointmentsService {
     if (roleIds.length === 0) {
       return {
         items: [],
-        meta: { page, limit, total: 0, totalPages: 1 },
+        meta: { page, limit, total: 0, totalPages: 0 },
       };
     }
 
@@ -443,7 +443,7 @@ export class AppointmentsService {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit) || 1,
+        totalPages: Math.ceil(total / limit),
       },
     };
   }
@@ -580,7 +580,7 @@ export class AppointmentsService {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit) || 1,
+        totalPages: Math.ceil(total / limit),
       },
     };
   }
@@ -751,7 +751,7 @@ export class AppointmentsService {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit) || 1,
+        totalPages: Math.ceil(total / limit),
       },
     };
   }
@@ -791,7 +791,7 @@ export class AppointmentsService {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit) || 1,
+        totalPages: Math.ceil(total / limit),
       },
     };
   }

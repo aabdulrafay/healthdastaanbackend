@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { lockRefreshSessions } from 'src/database/refresh-session-lock';
 import {
   Prisma,
   User,
@@ -362,7 +363,9 @@ export class AuthRepository {
     userAgent?: string;
     ipAddress?: string;
     mfaVerified?: boolean;
+    sessionPortal?: string;
   }): Promise<RefreshToken> {
+    const now = new Date();
     return this.prisma.refreshToken.create({
       data: {
         userId: data.userId,
@@ -372,6 +375,9 @@ export class AuthRepository {
         userAgent: data.userAgent,
         ipAddress: data.ipAddress,
         mfaVerified: Boolean(data.mfaVerified),
+        sessionPortal: data.sessionPortal,
+        sessionCreatedAt: now,
+        lastActivityAt: now,
       },
     });
   }
@@ -379,22 +385,9 @@ export class AuthRepository {
   /**
    * Find refresh token by SHA-256 hash
    */
-  async findRefreshTokenByHash(tokenHash: string): Promise<RefreshToken | null> {
-    return this.prisma.refreshToken.findUnique({
+  async findRefreshTokenByHash(tokenHash: string, tx?: Prisma.TransactionClient): Promise<RefreshToken | null> {
+    return (tx ?? this.prisma).refreshToken.findUnique({
       where: { tokenHash },
-    });
-  }
-
-  /**
-   * Revoke a single refresh token, optionally setting replacedById
-   */
-  async revokeRefreshToken(id: string, replacedById?: string): Promise<RefreshToken> {
-    return this.prisma.refreshToken.update({
-      where: { id },
-      data: {
-        revokedAt: new Date(),
-        replacedById,
-      },
     });
   }
 
@@ -402,63 +395,59 @@ export class AuthRepository {
    * Atomically claim an unrevoked refresh token and issue its replacement inside one transaction
    */
   async rotateRefreshToken(params: {
-    oldTokenId: string;
-    userId: string;
+    oldToken: RefreshToken;
     newTokenHash: string;
-    familyId: string;
     expiresAt: Date;
     userAgent?: string;
     ipAddress?: string;
     mfaVerified?: boolean;
-  }): Promise<{ rotated: boolean; token?: RefreshToken }> {
-    return this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.refreshToken.updateMany({
-        where: {
-          id: params.oldTokenId,
-          revokedAt: null,
-        },
-        data: {
-          revokedAt: new Date(),
-        },
-      });
-
-      if (claimed.count === 0) {
-        return { rotated: false };
-      }
-
-      const token = await tx.refreshToken.create({
-        data: {
-          userId: params.userId,
-          tokenHash: params.newTokenHash,
-          familyId: params.familyId,
-          expiresAt: params.expiresAt,
-          userAgent: params.userAgent,
-          ipAddress: params.ipAddress,
-          mfaVerified: Boolean(params.mfaVerified),
-        },
-      });
-
-      await tx.refreshToken.update({
-        where: { id: params.oldTokenId },
-        data: { replacedById: token.id },
-      });
-
-      return { rotated: true, token };
-    }, { maxWait: 10000, timeout: 20000 });
-  }
-
-  /**
-   * Revoke all tokens belonging to a family (used when reuse/theft is detected)
-   */
-  async revokeTokenFamily(familyId: string): Promise<Prisma.BatchPayload> {
-    return this.prisma.refreshToken.updateMany({
+  }, tx: Prisma.TransactionClient): Promise<boolean> {
+    const oldToken = params.oldToken;
+    const claimed = await tx.refreshToken.updateMany({
       where: {
-        familyId,
+        id: oldToken.id,
         revokedAt: null,
       },
       data: {
         revokedAt: new Date(),
       },
+    });
+
+    if (claimed.count === 0) {
+      return false;
+    }
+
+    const token = await tx.refreshToken.create({
+      data: {
+        userId: oldToken.userId,
+        tokenHash: params.newTokenHash,
+        familyId: oldToken.familyId,
+        expiresAt: params.expiresAt,
+        userAgent: params.userAgent,
+        ipAddress: params.ipAddress,
+        mfaVerified: Boolean(params.mfaVerified),
+        sessionCreatedAt: oldToken.sessionCreatedAt ?? oldToken.createdAt,
+        lastActivityAt: oldToken.lastActivityAt ?? oldToken.createdAt,
+        sessionPortal: oldToken.sessionPortal,
+      },
+    });
+
+    await tx.refreshToken.update({
+      where: { id: oldToken.id },
+      data: { replacedById: token.id },
+    });
+
+    return true;
+  }
+
+  async withSessionLock<T>(
+    userId: string,
+    callback: (tx: Prisma.TransactionClient) => Promise<T>,
+    actorUserId = userId,
+  ): Promise<T> {
+    return this.prisma.withContext({ userId: actorUserId, isAdmin: actorUserId !== userId }, async (tx) => {
+      await lockRefreshSessions(tx, userId);
+      return callback(tx);
     });
   }
 
@@ -466,8 +455,11 @@ export class AuthRepository {
     userId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<Prisma.BatchPayload> {
-    const client = tx || this.prisma;
-    return client.refreshToken.updateMany({
+    if (!tx) {
+      return this.prisma.withContext({ userId }, (client) => this.revokeAllUserTokens(userId, client));
+    }
+    await lockRefreshSessions(tx, userId);
+    return tx.refreshToken.updateMany({
       where: {
         userId,
         revokedAt: null,
@@ -476,19 +468,6 @@ export class AuthRepository {
         revokedAt: new Date(),
       },
     });
-  }
-
-  async hasActiveSessionInFamily(userId: string, familyId: string): Promise<boolean> {
-    const token = await this.prisma.refreshToken.findFirst({
-      where: {
-        userId,
-        familyId,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      select: { id: true },
-    });
-    return Boolean(token);
   }
 
   async createVerificationCode(

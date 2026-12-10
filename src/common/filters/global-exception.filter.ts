@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import { errorEntry, isErrorCodeForStatus, safeRequestId } from '../utils/api-error.util';
 import { ErrorResponseDto, WRONG_PORTAL_DESTINATIONS } from '../dto/api-response.dto';
 
 const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
@@ -26,83 +28,9 @@ const STATUS_CODE_TO_ERROR_CODE: Record<number, string> = {
   [HttpStatus.SERVICE_UNAVAILABLE]: 'SERVICE_UNAVAILABLE',
 };
 
-const KNOWN_ERROR_CODES = new Set<string>([
-  ...Object.values(STATUS_CODE_TO_ERROR_CODE),
-  'DATABASE_ERROR',
-  'VALIDATION_FAILED',
-  'VITAL_VALUE_INVALID',
-  'VITAL_VALUE_OUT_OF_RANGE',
-  'VITAL_UNIT_INVALID',
-  'VITAL_MEASUREMENT_TIME_INVALID',
-  'BLOOD_PRESSURE_INVALID',
-  'VITAL_CODE_UNSUPPORTED',
-  'RECORD_NOT_EDITABLE_BY_PATIENT',
-  'RECORD_AMENDMENT_REASON_REQUIRED',
-  'RECORD_TYPE_INVALID',
-  'FIELD_LOCKED',
-  'RECORD_CORRECTION_ACCESS_DENIED',
-  'RECORD_CORRECTION_ALREADY_REVIEWED',
-  'RECORD_CORRECTION_AUTHOR_UNAVAILABLE',
-  'RECORD_CHANGED',
-  'PMDC_CHECK_NOT_APPLICABLE',
-  'PMDC_CHECK_REQUIRED',
-  'PRACTITIONER_QUALIFICATION_MISMATCH',
-  'QUALIFICATION_YEAR_INVALID',
-  'PROFILE_CHANGE_FIELD_INVALID',
-  'PROFILE_CHANGE_VALUE_INVALID',
-  'PROFILE_CHANGE_DOCUMENT_INVALID',
-  'PROFILE_CHANGE_NOT_CANCELLABLE',
-  'PROFILE_CHANGE_ALREADY_REVIEWED',
-  'PROFILE_CHANGE_REVIEW_NOTE_REQUIRED',
-  'PROFILE_CHANGE_TARGET_INVALID',
-  'PRACTITIONER_REFERENCE_UNAVAILABLE',
-  'PRACTITIONER_CAPABILITY_REQUIRED',
-  'CAPABILITY_CHANGE_REQUIRED',
-  'REFERENCE_NOT_FOUND',
-  'IDENTITY_RECONFIRMATION_REQUIRED',
-  'IDENTITY_NOT_FOUND',
-  'IDENTIFIER_ALREADY_REGISTERED',
-  'PHONE_NUMBER_INVALID',
-  'CONTACT_IDENTIFIER_INVALID',
-  'EMAIL_INVALID',
-  'NAME_INVALID',
-  'DATE_OF_BIRTH_INVALID',
-  'PMDC_NUMBER_INVALID',
-  'COUNTRY_CODE_INVALID',
-  'CNIC_INVALID',
-  'PASSPORT_NUMBER_INVALID',
-  'FEE_INVALID',
-  'FEE_CURRENCY_INVALID',
-  'PRACTITIONER_NOT_APPROVED',
-  'PRACTITIONER_REJECTED',
-  'REJECTION_REASON_REQUIRED',
-  'USER_NOT_VERIFIED',
-  'DECISION_ALREADY_RECORDED',
-  'INVALID_STATUS_TRANSITION',
-  'REGISTRATION_CONFLICT',
-  'DUPLICATE_REGISTRATION_NUMBER',
-  'ACCOUNT_EXISTS',
-  'PENDING_VERIFICATION',
-  'ORGANIZATION_PENDING',
-  'ACCOUNT_SUSPENDED',
-  'ACCOUNT_LOCKED',
-  'MFA_REQUIRED',
-  'MFA_INVALID',
-  'INVALID_CREDENTIALS',
-  'OTP_INVALID',
-  'OTP_EXPIRED',
-  'RATE_LIMITED',
-  'PHONE_ALREADY_REGISTERED',
-  'EMAIL_ALREADY_REGISTERED',
-  'NATIONAL_ID_ALREADY_REGISTERED',
-  'PROFILE_INCOMPLETE',
-  'CONTACT_ALREADY_VERIFIED',
-  'WRONG_PORTAL',
-  'SLOT_OVERLAP',
-  'SLOT_ALREADY_BOOKED',
-  'APPOINTMENT_NOT_CANCELLABLE',
-  'APPOINTMENT_NOT_COMPLETABLE',
-]);
+function mappedCode(status: number): string {
+  return STATUS_CODE_TO_ERROR_CODE[status] || `HTTP_${status}`;
+}
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -114,33 +42,29 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
 
     const requestId =
-      (request as any)?.requestId ||
-      (request as any)?.id ||
-      (request?.headers?.['x-request-id'] as string) ||
-      'unknown';
+      safeRequestId((request as Request & { requestId?: string })?.requestId) ?? randomUUID();
+    response.setHeader?.('X-Request-Id', requestId);
 
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
     let errorCode = 'INTERNAL_SERVER_ERROR';
-    let message = 'An unexpected internal error occurred';
+    let message = errorEntry('INTERNAL_SERVER_ERROR')!.messageEn;
     const extraFields: Record<string, any> = {};
 
     if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
       const exceptionResponse = exception.getResponse();
 
-      errorCode = STATUS_CODE_TO_ERROR_CODE[statusCode] || 'INTERNAL_SERVER_ERROR';
+      errorCode = mappedCode(statusCode);
 
       if (typeof exceptionResponse === 'string') {
         message = exceptionResponse;
       } else if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
         const resp = exceptionResponse as Record<string, any>;
         if (resp.errorCode && typeof resp.errorCode === 'string') {
-          errorCode = KNOWN_ERROR_CODES.has(resp.errorCode)
-            ? resp.errorCode
-            : STATUS_CODE_TO_ERROR_CODE[statusCode] || 'INTERNAL_SERVER_ERROR';
+          if (isErrorCodeForStatus(resp.errorCode, statusCode)) errorCode = resp.errorCode;
         } else if (resp.error && typeof resp.error === 'string') {
           const normalized = resp.error.toUpperCase().replace(/\s+/g, '_');
-          if (KNOWN_ERROR_CODES.has(normalized)) {
+          if (isErrorCodeForStatus(normalized, statusCode)) {
             errorCode = normalized;
           }
         }
@@ -151,6 +75,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           message = resp.message;
         }
 
+        if (
+          statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
+          ['FEATURE_DISABLED', 'SERVICE_TEMPORARILY_DISABLED'].includes(errorCode) &&
+          typeof resp.feature === 'string'
+        ) {
+          extraFields.feature = resp.feature;
+        }
         if (typeof resp.applicationToken === 'string') {
           extraFields.applicationToken = resp.applicationToken;
         }
@@ -176,7 +107,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
               typeof fieldError.message === 'string',
           )
         ) {
-          extraFields.errors = resp.errors;
+          extraFields.errors = resp.errors.map(({ field, errorCode, message }) => ({
+            field,
+            errorCode: isErrorCodeForStatus(errorCode, 400) ? errorCode : 'VALIDATION_FAILED',
+            message,
+          }));
         }
         if (Array.isArray(resp.missingFields) && resp.missingFields.every((field) => typeof field === 'string')) {
           extraFields.missingFields = resp.missingFields;
@@ -232,31 +167,22 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         default:
           statusCode = HttpStatus.BAD_REQUEST;
           errorCode = 'DATABASE_ERROR';
-          message =
-            process.env.NODE_ENV === 'production'
-              ? 'A database error occurred'
-              : exception.message || 'A database error occurred';
+          message = errorEntry('DATABASE_ERROR')!.messageEn;
           break;
-      }
-    } else if (exception instanceof Error) {
-      // In production, mask generic errors to prevent information disclosure
-      if (process.env.NODE_ENV === 'production') {
-        message = 'An unexpected internal error occurred';
-      } else {
-        message = exception.message || message;
       }
     }
 
-    // Structured logging: log error details with requestId, NO secrets or bodies logged
-    this.logger.error({
-      requestId,
-      statusCode,
-      errorCode,
-      message,
-      path: request?.url,
-      method: request?.method,
-      stack: exception instanceof Error ? exception.stack : undefined,
-    });
+    if (statusCode === HttpStatus.INTERNAL_SERVER_ERROR) {
+      // Diagnostic exceptions can contain SQL, personal data or credentials.
+      this.logger.error({ requestId, statusCode, errorCode: 'INTERNAL_SERVER_ERROR', method: request?.method });
+      response.status(statusCode).json({
+        statusCode,
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        message: errorEntry('INTERNAL_SERVER_ERROR')!.messageEn,
+        requestId,
+      });
+      return;
+    }
 
     if (
       typeof extraFields.retryAfterSeconds === 'number' &&

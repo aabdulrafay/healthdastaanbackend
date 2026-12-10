@@ -19,6 +19,11 @@ export default registerAs('app', () => ({
     refreshSecret: process.env.JWT_REFRESH_SECRET,
     refreshExpiration: process.env.JWT_REFRESH_EXPIRATION || '7d',
   },
+  sessions: {
+    adminIdleMinutes: Number(process.env.ADMIN_IDLE_TIMEOUT_MINUTES || 15),
+    adminMaxHours: Number(process.env.ADMIN_SESSION_MAX_HOURS || 8),
+    portalIdleMinutes: Number(process.env.PORTAL_IDLE_TIMEOUT_MINUTES || 30),
+  },
   security: {
     cnicHmacSecret: process.env.CNIC_HMAC_SECRET,
     cnicEncryptionKey: process.env.CNIC_ENCRYPTION_KEY,

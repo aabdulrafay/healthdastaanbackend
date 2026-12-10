@@ -2754,6 +2754,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3510,6 +3520,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3766,6 +3786,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4019,6 +4049,31 @@
         ]
       }
     },
+    "/v1/features": {
+      "get": {
+        "operationId": "FeatureFlagsController_getFeatures",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeatureFlagCatalogueEntry"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get public feature availability",
+        "tags": [
+          "Features"
+        ]
+      }
+    },
     "/v1/auth/register/patient": {
       "post": {
         "operationId": "AuthController_registerPatient",
@@ -4060,6 +4115,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -4112,6 +4177,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -4456,6 +4531,16 @@
                       ]
                     }
                   ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -4912,6 +4997,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "summary": "Request a password reset OTP code",
@@ -4999,6 +5094,216 @@
           }
         },
         "summary": "Exchange refresh token for a new token pair (Token Rotation)",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/session": {
+      "get": {
+        "operationId": "AuthController_getSession",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatusDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Get remaining session time without renewing activity",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/sessions": {
+      "get": {
+        "operationId": "AuthController_listSessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfoDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List own active sessions",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/sessions/{id}": {
+      "delete": {
+        "operationId": "AuthController_revokeSession",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRevocationDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Revoke an own session by its stable session ID",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/v1/auth/sessions/sign-out-others": {
+      "post": {
+        "operationId": "AuthController_signOutOtherSessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRevocationDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Revoke all other sessions for the signed-in user",
         "tags": [
           "Auth"
         ]
@@ -5344,6 +5649,92 @@
         "summary": "Reveal the authenticated user’s own identity number after password re-confirmation",
         "tags": [
           "Identity"
+        ]
+      }
+    },
+    "/v1/admin/admins/{id}/sessions/revoke": {
+      "post": {
+        "operationId": "AdminSessionsController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeAdminSessionsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRevocationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Revoke another administrator’s sessions with an audited reason",
+        "tags": [
+          "Admin"
         ]
       }
     },
@@ -5809,6 +6200,16 @@
           },
           "409": {
             "description": "Official email or admin email/phone already registered"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "summary": "Initiate healthcare organization registration (OTP-first)",
@@ -5978,6 +6379,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6065,6 +6476,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6132,6 +6553,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -6205,6 +6636,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6262,6 +6703,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -6332,6 +6783,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6389,6 +6850,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -6479,6 +6950,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6554,6 +7035,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -10454,6 +10945,55 @@
           }
         }
       },
+      "FeatureUnavailableResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "example": 400,
+            "description": "HTTP status code",
+            "enum": [
+              503
+            ]
+          },
+          "errorCode": {
+            "type": "string",
+            "example": "BAD_REQUEST",
+            "description": "Machine-readable error identifier",
+            "enum": [
+              "FEATURE_DISABLED",
+              "SERVICE_TEMPORARILY_DISABLED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "example": "Validation failed",
+            "description": "Human-readable error description"
+          },
+          "requestId": {
+            "type": "string",
+            "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
+            "description": "Unique request tracing UUID"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldValidationErrorDto"
+            }
+          },
+          "feature": {
+            "type": "string",
+            "example": "appointments"
+          }
+        },
+        "required": [
+          "statusCode",
+          "errorCode",
+          "message",
+          "requestId",
+          "feature"
+        ]
+      },
       "UpdateDocumentDto": {
         "type": "object",
         "properties": {
@@ -10858,6 +11398,26 @@
           "resourceType",
           "outcome",
           "timestamp"
+        ]
+      },
+      "FeatureFlagCatalogueEntry": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "key",
+          "enabled",
+          "message"
         ]
       },
       "RegisterPatientDto": {
@@ -12019,6 +12579,74 @@
           "refreshToken"
         ]
       },
+      "SessionStatusDto": {
+        "type": "object",
+        "properties": {
+          "remainingSeconds": {
+            "type": "number",
+            "example": 899
+          },
+          "idleRemainingSeconds": {
+            "type": "number",
+            "nullable": true,
+            "example": 899
+          },
+          "maxAgeRemainingSeconds": {
+            "type": "number",
+            "nullable": true,
+            "example": 28799
+          }
+        },
+        "required": [
+          "remainingSeconds",
+          "idleRemainingSeconds",
+          "maxAgeRemainingSeconds"
+        ]
+      },
+      "SessionInfoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "device": {
+            "type": "string",
+            "nullable": true,
+            "description": "Browser or device user-agent label"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastActiveAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "device",
+          "createdAt",
+          "lastActiveAt",
+          "current"
+        ]
+      },
+      "SessionRevocationDto": {
+        "type": "object",
+        "properties": {
+          "revokedCount": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "revokedCount"
+        ]
+      },
       "SwitchRoleDto": {
         "type": "object",
         "properties": {
@@ -12164,6 +12792,19 @@
         },
         "required": [
           "currentPassword"
+        ]
+      },
+      "RevokeAdminSessionsDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "ResolveReviewTaskDto": {

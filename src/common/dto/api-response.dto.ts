@@ -51,3 +51,14 @@ export class RateLimitedResponseDto extends ErrorResponseDto {
   })
   retryAfterSeconds?: number;
 }
+
+export class FeatureUnavailableResponseDto extends ErrorResponseDto {
+  @ApiProperty({ enum: [503] })
+  declare statusCode: number;
+
+  @ApiProperty({ enum: ['FEATURE_DISABLED', 'SERVICE_TEMPORARILY_DISABLED'] })
+  declare errorCode: string;
+
+  @ApiProperty({ example: 'appointments' })
+  feature: string;
+}

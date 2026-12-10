@@ -49,6 +49,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { AuthRepository, UserWithProfiles } from './auth.repository';
+import { SessionPolicy, SessionPortal, sessionException } from './session-policy';
+import { SessionService } from './session.service';
 import {
   LoginDto,
   RegisterPatientDto,
@@ -100,6 +102,8 @@ export class AuthService {
     private readonly authRepository: AuthRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly sessions: SessionService,
+    private readonly sessionPolicy: SessionPolicy,
     @Optional() private readonly mailService?: MailService,
     @Optional() private readonly auditService?: AuditService,
     @Optional() private readonly identityService?: IdentityService,
@@ -867,7 +871,9 @@ export class AuthService {
 
     const tokens = await this.issueTokenPair(user, ipAddress, userAgent, {
       activeRole: selectedActiveRole,
-      mfaVerified: false,
+      portal: dto.portal ?? (dto.platform === 'android' || dto.platform === 'ios'
+        ? 'mobile'
+        : effectiveRoles[0] === 'practitioner' ? 'doctor' : effectiveRoles[0] === 'org_staff' ? 'org' : 'mobile'),
     });
 
     void this.auditService?.log({
@@ -1018,7 +1024,9 @@ export class AuthService {
     const updatedUser = (await this.authRepository.findUserById(user.id)) || user;
     const tokens = await this.issueTokenPair(updatedUser, ipAddress, userAgent, {
       mfaVerified: true,
+      portal: 'admin',
     });
+    this.notifyAdminSignIn(user);
 
     void this.auditService?.log({
       actorUserId: user.id,
@@ -1151,7 +1159,9 @@ export class AuthService {
     await this.authRepository.resetFailedLogin(user.id);
     const tokens = await this.issueTokenPair(user, ipAddress, userAgent, {
       mfaVerified: true,
+      portal: 'admin',
     });
+    this.notifyAdminSignIn(user);
 
     void this.auditService?.log({
       actorUserId: user.id,
@@ -2792,116 +2802,101 @@ export class AuthService {
     userAgent?: string,
   ): Promise<TokenRefreshResponseDto> {
     const tokenHash = this.sha256(dto.refreshToken);
-    const existingToken = await this.authRepository.findRefreshTokenByHash(tokenHash);
+    const lookup = await this.authRepository.findRefreshTokenByHash(tokenHash);
+    if (!lookup) throw new UnauthorizedException('Invalid refresh token');
 
-    if (!existingToken) {
-      throw new UnauthorizedException({
-        errorCode: 'UNAUTHORIZED',
-        message: 'Invalid refresh token',
-      });
+    // Verify live eligibility before rotating, then re-read the credential under the session lock.
+    const user = await this.authRepository.findUserById(lookup.userId);
+    if (!user || user.status !== 'active' || (user.lockedUntil && user.lockedUntil > new Date())) {
+      throw new UnauthorizedException('Account is unavailable. Sign in again.');
     }
+    const roles = this.getUserRoles(user);
+    if (roles.length === 0) throw new UnauthorizedException('Account has no approved active role.');
 
-    if (existingToken.revokedAt) {
-      this.logger.error(
-        `[SECURITY] Replay attack detected for family ${existingToken.familyId}! Revoking entire token lineage.`,
-      );
-      await this.authRepository.revokeTokenFamily(existingToken.familyId);
-      throw new UnauthorizedException({
-        errorCode: 'UNAUTHORIZED',
-        message:
-          'Refresh token reuse detected. All sessions in this family have been terminated for security.',
-      });
-    }
-
-    if (existingToken.expiresAt < new Date()) {
-      throw new UnauthorizedException({
-        errorCode: 'UNAUTHORIZED',
-        message: 'Refresh token has expired. Please log in again.',
-      });
-    }
-
-    const user = await this.authRepository.findUserById(existingToken.userId);
-    if (!user || user.status !== 'active') {
-      throw new UnauthorizedException({
-        errorCode: 'UNAUTHORIZED',
-        message: 'User account is no longer active',
-      });
-    }
-
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      throw new UnauthorizedException({
-        errorCode: 'UNAUTHORIZED',
-        message: 'User account is temporarily locked',
-      });
-    }
-
-    if (this.getUserRoles(user).length === 0) {
-      throw new UnauthorizedException({
-        errorCode: 'UNAUTHORIZED',
-        message: 'Account does not have an approved active role',
-      });
-    }
-
-    // Preserve MFA verification state ONLY if session was MFA-verified AND enrollment remains active
-    const preserveMfa = Boolean(
-      (existingToken as any).mfaVerified && user.adminProfile && user.mfaEnabled,
-    );
-
-    if (user.adminProfile && !preserveMfa) {
-      throw new ForbiddenException({
-        errorCode: 'MFA_REQUIRED',
-        message: 'Multi-factor authentication verification is required for administrative sessions.',
-      });
-    }
-
+    const isAdmin = Boolean(user.adminProfile);
     const newRawRefreshToken = uuidv4();
-    const newTokenHash = this.sha256(newRawRefreshToken);
-    const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const result = await this.authRepository.withSessionLock(user.id, async (tx) => {
+      const token = await this.authRepository.findRefreshTokenByHash(tokenHash, tx);
+      if (!token) return { error: new UnauthorizedException('Invalid refresh token') };
 
-    if (typeof this.authRepository.rotateRefreshToken === 'function') {
-      const rotation = await this.authRepository.rotateRefreshToken({
-        oldTokenId: existingToken.id,
-        userId: user.id,
-        newTokenHash,
-        familyId: existingToken.familyId,
-        expiresAt: newExpiresAt,
-        userAgent: userAgent || existingToken.userAgent || undefined,
-        ipAddress: ipAddress || existingToken.ipAddress || undefined,
-        mfaVerified: preserveMfa,
-      });
-
-      if (!rotation.rotated) {
-        await this.authRepository.revokeTokenFamily(existingToken.familyId);
-        throw new UnauthorizedException({
-          errorCode: 'UNAUTHORIZED',
-          message:
-            'Refresh token reuse detected. All sessions in this family have been terminated for security.',
+      if (token.revokedAt) {
+        const terminal = await tx.refreshToken.findFirst({
+          where: { userId: user.id, familyId: token.familyId, sessionExpiryCode: { not: null } },
+          select: { sessionExpiryCode: true },
         });
+        if (terminal) {
+          return { error: sessionException(terminal.sessionExpiryCode === 'SESSION_IDLE_TIMEOUT'
+            ? 'SESSION_IDLE_TIMEOUT' : 'SESSION_EXPIRED') };
+        }
+        if (token.replacedById) {
+          await this.sessions.expire(tx, token, 'SESSION_EXPIRED', isAdmin, new Date());
+        }
+        return { error: new UnauthorizedException('Session has ended. Sign in again.') };
       }
-    } else {
-      const newRecord = await this.authRepository.createRefreshToken({
-        userId: user.id,
-        tokenHash: newTokenHash,
-        familyId: existingToken.familyId,
-        expiresAt: newExpiresAt,
-        userAgent: userAgent || existingToken.userAgent || undefined,
-        ipAddress: ipAddress || existingToken.ipAddress || undefined,
-        mfaVerified: preserveMfa,
-      });
-      await this.authRepository.revokeRefreshToken(existingToken.id, newRecord.id);
-    }
 
-    const accessToken = this.generateAccessToken(
-      user,
-      undefined,
-      existingToken.familyId,
-      preserveMfa,
-    );
+      const now = new Date();
+      const code = this.sessionPolicy.expiryCode(token, isAdmin, now);
+      if (code) {
+        if (this.sessionPolicy.isManaged(token, isAdmin)) {
+          await this.sessions.expire(tx, token, code, isAdmin, now);
+          return { error: sessionException(code) };
+        }
+        return { error: new UnauthorizedException('Refresh token has expired. Sign in again.') };
+      }
+
+      const preserveMfa = Boolean(token.mfaVerified && isAdmin && user.mfaEnabled);
+      if (isAdmin && !preserveMfa) {
+        return { error: new ForbiddenException({
+          errorCode: 'MFA_REQUIRED',
+          message: 'Multi-factor authentication verification is required for administrative sessions.',
+        }) };
+      }
+
+      const activeRole = token.sessionPortal === 'doctor' ? 'practitioner'
+        : token.sessionPortal === 'org' ? 'org_staff' : undefined;
+      if (activeRole && !roles.includes(activeRole)) {
+        return { error: new UnauthorizedException('The portal role is no longer active.') };
+      }
+
+      const rotated = await this.authRepository.rotateRefreshToken({
+        oldToken: token,
+        newTokenHash: this.sha256(newRawRefreshToken),
+        expiresAt: new Date(+now + 7 * 24 * 60 * 60 * 1000),
+        userAgent: token.userAgent || userAgent,
+        ipAddress: ipAddress || token.ipAddress || undefined,
+        mfaVerified: preserveMfa,
+      }, tx);
+      if (!rotated) return { error: sessionException('SESSION_EXPIRED') };
+      return { activeRole, preserveMfa };
+    });
+    if (result.error) throw result.error;
 
     return {
-      accessToken,
+      accessToken: this.generateAccessToken(user, result.activeRole, lookup.familyId, result.preserveMfa),
       refreshToken: newRawRefreshToken,
     };
+  }
+
+  listSessions(userId: string, familyId: string, isAdmin: boolean) {
+    return this.sessions.list(userId, familyId, isAdmin);
+  }
+
+  revokeSession(userId: string, familyId: string) {
+    return this.sessions.revokeOwn(userId, familyId);
+  }
+
+  signOutOtherSessions(userId: string, familyId: string) {
+    return this.sessions.revokeOthers(userId, familyId);
+  }
+
+  private notifyAdminSignIn(user: UserWithProfiles) {
+    if (!user.email || !this.mailService) return;
+    void this.mailService.sendSecurityAlertEmail(
+      user.email,
+      user.adminProfile?.fullName || 'Administrator',
+      'Administrator sign-in',
+      'Your HealthDastaan administrator account was signed in after MFA. If this was not you, contact support immediately.',
+    ).catch(() => this.logger.warn('Administrator sign-in notification could not be delivered.'));
   }
 
   // ============================================================================
@@ -2998,11 +2993,7 @@ export class AuthService {
       const existingToken = await this.authRepository.findRefreshTokenByHash(tokenHash);
 
       if (existingToken) {
-        if (existingToken.familyId && typeof this.authRepository.revokeTokenFamily === 'function') {
-          await this.authRepository.revokeTokenFamily(existingToken.familyId);
-        } else if (!existingToken.revokedAt) {
-          await this.authRepository.revokeRefreshToken(existingToken.id);
-        }
+        await this.sessions.revokeLogout(existingToken.userId, existingToken.familyId);
         revokedSomething = true;
         void this.auditService?.log({
           actorUserId: existingToken.userId,
@@ -3035,7 +3026,7 @@ export class AuthService {
               resourceId: decoded.jti,
             });
           } else if (decoded?.fid && !revokedSomething) {
-            await this.authRepository.revokeTokenFamily(decoded.fid);
+            await this.sessions.revokeLogout(decoded.sub, decoded.fid);
             revokedSomething = true;
             void this.auditService?.log({
               actorUserId: decoded.sub,
@@ -3638,15 +3629,15 @@ export class AuthService {
 
   private async issueTokenPair(
     user: UserWithProfiles,
-    ipAddress?: string,
-    userAgent?: string,
-    options?: { activeRole?: string; mfaVerified?: boolean },
+    ipAddress: string | undefined,
+    userAgent: string | undefined,
+    options: { activeRole?: string; mfaVerified?: boolean; portal: SessionPortal },
   ): Promise<{ accessToken: string; refreshToken: string }> {
     const familyId = uuidv4();
-    const mfaVerified = Boolean(options?.mfaVerified);
+    const mfaVerified = Boolean(options.mfaVerified);
     const accessToken = this.generateAccessToken(
       user,
-      options?.activeRole,
+      options.activeRole,
       familyId,
       mfaVerified,
     );
@@ -3663,6 +3654,7 @@ export class AuthService {
       userAgent,
       ipAddress,
       mfaVerified,
+      sessionPortal: options.portal,
     });
 
     return { accessToken, refreshToken: rawRefreshToken };

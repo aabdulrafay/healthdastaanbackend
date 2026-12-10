@@ -216,6 +216,10 @@ export class AdminService {
       throw new NotFoundException(`User with ID '${userId}' not found`);
     }
 
+    if (user.adminProfile || user.role === 'admin') {
+      throw new ForbiddenException('Use administrator session revocation with a reason for this account.');
+    }
+
     const revokedCount = await this.adminRepository.revokeUserTokens(userId);
 
     await this.auditService.log({
