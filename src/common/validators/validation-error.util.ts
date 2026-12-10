@@ -21,6 +21,7 @@ const FIELD_ERROR_CODES: Record<string, string> = {
   feeAmount: 'FEE_INVALID',
   feeNightAmount: 'FEE_INVALID',
   feeCurrency: 'FEE_CURRENCY_INVALID',
+  qualificationYear: 'QUALIFICATION_YEAR_INVALID',
 };
 
 function errorCodeFor(field: string, explicitCode?: string): string {

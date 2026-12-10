@@ -29,6 +29,8 @@ export class AllergyIntoleranceMapper {
   static toFhir(allergy: InternalAllergyInput): FhirResourceBase & Record<string, any> {
     const resolvedCode = allergy.code || allergy.substanceCode || null;
     const resolvedRecordedDate = allergy.recordedDate || allergy.onsetDate || null;
+    const verificationStatus = (allergy.verificationStatus || 'unconfirmed')
+      .toLowerCase().replace(/_/g, '-');
 
     const resource: FhirResourceBase & Record<string, any> = {
       resourceType: 'AllergyIntolerance',
@@ -36,7 +38,7 @@ export class AllergyIntoleranceMapper {
       meta: {
         lastUpdated: allergy.createdAt.toISOString(),
       },
-      clinicalStatus: {
+      clinicalStatus: verificationStatus === 'entered-in-error' ? undefined : {
         coding: [
           {
             system: AllergyIntoleranceMapper.CLINICAL_STATUS_SYSTEM,
@@ -48,7 +50,7 @@ export class AllergyIntoleranceMapper {
         coding: [
           {
             system: AllergyIntoleranceMapper.VERIFICATION_STATUS_SYSTEM,
-            code: (allergy.verificationStatus || 'unconfirmed').toLowerCase().replace(/_/g, '-'),
+            code: verificationStatus,
           },
         ],
       },

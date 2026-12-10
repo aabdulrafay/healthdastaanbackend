@@ -5,14 +5,20 @@ import {
   IsEnum,
   IsBoolean,
   Length,
+  MaxLength,
   Matches,
   Equals,
   IsIn,
+  IsInt,
+  IsArray,
+  ArrayNotEmpty,
+  ArrayUnique,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateOfBirth,
+  IsQualificationYearAfterDob,
   IsCnicForRegistration,
   IsIssuingCountryForRegistration,
   IsIsoCountryCode,
@@ -178,6 +184,48 @@ export class RegisterPractitionerDto {
   @IsOptional()
   @IsString()
   qualification?: string;
+
+  @ApiPropertyOptional({
+    example: 'medical_doctor',
+    description: 'Reviewed practitioner category reference code',
+  })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  categoryReferenceCode?: string;
+
+  @ApiPropertyOptional({
+    example: 'BSc (Hons) Human Nutrition and Dietetics',
+    description: 'Free-text qualification details required when selecting the Other qualification option',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  otherQualificationText?: string;
+
+  @ApiPropertyOptional({ example: 2012, description: 'Award year; requires dateOfBirth and must be at least 16 years later.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsQualificationYearAfterDob()
+  qualificationYear?: number;
+
+  @ApiPropertyOptional({ type: [String], description: 'Qualification reference codes; active reviewed references only.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  qualificationCodes?: string[];
+
+  @ApiPropertyOptional({ type: [String], description: 'Specialization reference codes; active reviewed references only.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  specializationCodes?: string[];
 
   @ApiPropertyOptional({ example: 'Consultant psychiatrist with 10+ years experience.' })
   @IsOptional()

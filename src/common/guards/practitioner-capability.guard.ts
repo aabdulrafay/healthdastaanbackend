@@ -21,7 +21,7 @@ export class PractitionerCapabilityGuard implements CanActivate {
     if (!capability) return true;
 
     const user = context.switchToHttp().getRequest().user as
-      | { id?: string; isApplicationSession?: boolean }
+      | { id?: string; roles?: string[]; activeRole?: string; isApplicationSession?: boolean }
       | undefined;
     if (!user?.id || user.isApplicationSession) {
       throw new ForbiddenException({
@@ -47,6 +47,16 @@ export class PractitionerCapabilityGuard implements CanActivate {
         },
       }),
     );
+    // Pure organization staff (without a practitioner profile) writing non-prescribing
+    // records remain governed by verified-organization write consent.
+    if (
+      !practitioner &&
+      capability !== 'prescribe' &&
+      (user.activeRole === 'org_staff' ||
+        (user.roles?.includes('org_staff') && !user.roles?.includes('practitioner')))
+    ) {
+      return true;
+    }
     const category = practitioner?.categoryReference;
     const hasCapability =
       capability === 'prescribe'

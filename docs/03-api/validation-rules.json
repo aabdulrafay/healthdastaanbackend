@@ -1,6 +1,6 @@
 {
   "lastUpdated": "2026-12-10",
-  "status": "partial",
+  "status": "current",
   "normalization": {
     "phone": {
       "acceptedInputs": ["03XX-XXXXXXX", "03XXXXXXXXX", "+923XXXXXXXXX"],
@@ -52,6 +52,24 @@
       "maximum": 50000,
       "integerOnly": true,
       "errorCode": "FEE_INVALID"
+    },
+    "dayNightFeePair": {
+      "sameRangeAndCurrency": true,
+      "missingNightFeeUsesAppointmentFallback": true,
+      "errorCode": "FEE_INVALID"
+    },
+    "qualificationYear": {
+      "type": "integer",
+      "futureAllowed": false,
+      "requiresPractitionerDateOfBirth": true,
+      "minimumYearsAfterBirth": 16,
+      "errorCode": "QUALIFICATION_YEAR_INVALID"
+    },
+    "practitionerCategory": {
+      "requireActiveReference": true,
+      "requireAtLeastOneCompatibleSpecialization": true,
+      "otherQualificationRequiresFreeTextAndAdminAcceptance": true,
+      "errorCodes": ["PRACTITIONER_REFERENCE_UNAVAILABLE", "PRACTITIONER_QUALIFICATION_MISMATCH"]
     }
   },
   "vitals": [
@@ -75,9 +93,7 @@
     "container": "errors"
   },
   "notYetComplete": [
-    "Apply all applicable rules consistently across every DTO",
-    "Validate day and night fee values together",
-    "Add safe database CHECK constraints",
-    "Add exhaustive validation tests and reviewed bilingual error catalogue entries"
+    "Review and seed the proposed category, qualification, and specialization references",
+    "Apply the drafted CHECK constraints and RLS policies in an approved Neon development migration"
   ]
 }

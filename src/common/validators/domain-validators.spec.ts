@@ -3,6 +3,7 @@ import { validate } from 'class-validator';
 import {
   IsCnicNumber,
   IsDateOfBirth,
+  IsQualificationYearAfterDob,
   IsEmailOrPakistaniPhone,
   IsEmailPhoneOrCnic,
   IsIsoCountryCode,
@@ -76,6 +77,28 @@ function validSample(overrides: Partial<ValidationSample> = {}) {
 }
 
 describe('shared domain validators', () => {
+  it('rejects future qualification years and awards before age 16', async () => {
+    class QualificationYearSample {
+      dateOfBirth: string;
+
+      @IsQualificationYearAfterDob()
+      qualificationYear: number;
+    }
+
+    for (const [dateOfBirth, qualificationYear, expectedErrors] of [
+      ['2000-12-01', 2016, 0],
+      ['2000-12-01', 2015, 1],
+      ['2000-12-01', new Date().getUTCFullYear() + 1, 1],
+      [undefined, 2020, 1],
+    ] as Array<[string | undefined, number, number]>) {
+      const sample = plainToInstance(QualificationYearSample, {
+        dateOfBirth,
+        qualificationYear,
+      });
+      expect((await validate(sample)).length).toBe(expectedErrors);
+    }
+  });
+
   it('normalizes and validates only supported email, Pakistani mobile, and CNIC login identifiers', async () => {
     class IdentifierSample {
       @Transform(({ value }) => normalizeLoginIdentifier(value))

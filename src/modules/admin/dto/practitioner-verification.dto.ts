@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -80,6 +81,14 @@ export class ApprovePractitionerDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @MaxLength(500)
   reason?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Explicit verification-admin acceptance required when practitioner includes an Other qualification',
+  })
+  @IsOptional()
+  @IsBoolean()
+  acceptOtherQualification?: boolean;
 }
 
 export class RejectPractitionerDto {

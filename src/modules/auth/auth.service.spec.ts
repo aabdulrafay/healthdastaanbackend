@@ -292,6 +292,28 @@ describe('AuthService', () => {
       expect(profile.identityNumberMasked).toBe('****');
       expect(JSON.stringify(profile)).not.toContain('AB12');
     });
+
+    it('masks a verified foreign national ID without exposing its plain value', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.foreign_national_id,
+              verifiedStatus: 'verified',
+              value: encryptSecret('AB12CD34', '12345678901234567890123456789012'),
+              issuingCountry: 'GB',
+            },
+          ],
+        },
+      } as any);
+
+      const profile = await service.getProfile(mockUser.id, 'patient');
+
+      expect(profile.identityNumberMasked).toBe('****CD34');
+      expect(JSON.stringify(profile)).not.toContain('AB12CD34');
+    });
   });
 
   describe('revealOwnIdentity', () => {
@@ -353,6 +375,69 @@ describe('AuthService', () => {
           resourceType: 'identity',
         }),
       );
+      expect(JSON.stringify(auditService.log.mock.calls)).not.toContain(identity);
+    });
+
+    it('reveals a passport with its issuing country and never stores the number in the audit', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.passport,
+              verifiedStatus: 'verified',
+              value: encryptSecret('AB12CD34', '12345678901234567890123456789012'),
+              issuingCountry: 'GB',
+            },
+          ],
+        },
+      } as any);
+
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'patient', {
+          currentPassword: 'CorrectPassword123!',
+        }),
+      ).resolves.toEqual({
+        identityType: IdentifierType.passport,
+        issuingCountry: 'GB',
+        value: 'AB12CD34',
+      });
+      expect(JSON.stringify(auditService.log.mock.calls)).not.toContain('AB12CD34');
+    });
+
+    it('denies reveal for a non-identity role', async () => {
+      repository.findUserById.mockResolvedValueOnce({ ...mockUser } as any);
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'org_staff', {
+          currentPassword: 'CorrectPassword123!',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(auditService.log).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when identity reveal auditing is unavailable', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.cnic,
+              verifiedStatus: 'verified',
+              value: encryptCnic('3520212345671', '12345678901234567890123456789012'),
+              issuingCountry: 'PK',
+            },
+          ],
+        },
+      } as any);
+      (auditService.log as jest.Mock).mockRejectedValueOnce(new Error('audit unavailable'));
+
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'patient', {
+          currentPassword: 'CorrectPassword123!',
+        }),
+      ).rejects.toThrow();
     });
   });
 

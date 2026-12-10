@@ -77,6 +77,7 @@ enum IdentifierType {
   cnic_hash
   cnic
   passport
+  foreign_national_id
   phone
   hospital_mrn
   fhir_id
@@ -461,6 +462,7 @@ model User {
   patientMergeHistories   PatientMergeHistory[]    @relation("MergeDoneByUser")
   identityReviewsResolved IdentityReviewTask[]     @relation("IdentityReviewResolver")
   practitionersVerified   Practitioner[]           @relation("PractitionerVerifier")
+  practitionersPmdcChecked Practitioner[]           @relation("PractitionerPmdcChecker")
   credentialsReviewed     PractitionerCredential[] @relation("CredentialReviewer")
   observationsRecorded    Observation[]            @relation("ObservationRecorder")
   conditionsRecorded      Condition[]              @relation("ConditionRecorder")
@@ -477,6 +479,8 @@ model User {
   applicationSessions     ApplicationSession[]
   cancelledAppointments   Appointment[]            @relation("AppointmentCancelledBy")
   recordVersionsChanged   RecordVersion[]           @relation("RecordVersionAuthor")
+  allergyRecordsEntered AllergyIntolerance[] @relation("AllergyRecorder")
+  medicationStatementsEntered MedicationStatement[] @relation("MedicationStatementRecorder")
   correctionRequestsMade  RecordCorrectionRequest[] @relation("CorrectionRequester")
   correctionRequestsAuthored RecordCorrectionRequest[] @relation("CorrectionAuthor")
   correctionRequestsReviewed RecordCorrectionRequest[] @relation("CorrectionReviewer")
@@ -932,6 +936,7 @@ model Practitioner {
   userId                String               @unique @map("user_id") @db.Uuid
   givenName             String               @map("given_name")
   familyName            String               @map("family_name")
+  dateOfBirth           DateTime?             @map("date_of_birth") @db.Date
   gender                Gender               @default(unknown) @map("gender")
   registrationNumber    String               @map("registration_number")
   registrationAuthority String?              @map("registration_authority")
@@ -947,6 +952,8 @@ model Practitioner {
   verificationStatus    ApprovalStatus       @default(pending) @map("verification_status")
   verifiedByUserId      String?              @map("verified_by_user_id") @db.Uuid
   verifiedAt            DateTime?            @map("verified_at") @db.Timestamptz(6)
+  pmdcRegisterCheckedByUserId String?          @map("pmdc_register_checked_by_user_id") @db.Uuid
+  pmdcRegisterCheckedAt DateTime?              @map("pmdc_register_checked_at") @db.Timestamptz(6)
   rejectionReason       String?              @map("rejection_reason")
   resubmittedAt         DateTime?            @map("resubmitted_at") @db.Timestamptz(6)
   createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -955,6 +962,7 @@ model Practitioner {
   // Relations
   user           User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
   verifiedByUser User?                    @relation("PractitionerVerifier", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+  pmdcRegisterCheckedBy User?              @relation("PractitionerPmdcChecker", fields: [pmdcRegisterCheckedByUserId], references: [id], onDelete: Restrict)
   credentials    PractitionerCredential[]
   roles          PractitionerRole[]
   categoryReference PractitionerCategoryReference? @relation(fields: [categoryReferenceCode], references: [code], onDelete: SetNull)
@@ -967,6 +975,7 @@ model Practitioner {
   @@index([categoryReferenceCode])
   @@index([registrationNumber])
   @@index([verifiedByUserId])
+  @@index([pmdcRegisterCheckedByUserId])
   @@map("practitioners")
 }
 
@@ -1077,6 +1086,7 @@ model PractitionerCredential {
   // Relations
   practitioner   Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Restrict)
   reviewedByUser User?        @relation("CredentialReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  profileChangeRequests ProfileChangeRequest[] @relation("ProfileChangeSupportingCredential")
 
   @@index([practitionerId])
   @@index([reviewedByUserId])
@@ -1271,6 +1281,7 @@ model MedicationStatement {
   dosageText        String?                   @map("dosage_text")
   status            MedicationStatementStatus @map("status")
   informationSource InformationSource         @default(patient) @map("information_source")
+  recordedByUserId  String?                   @map("recorded_by_user_id") @db.Uuid
   effectiveStart    DateTime?                 @map("effective_start") @db.Timestamptz(6)
   effectiveEnd      DateTime?                 @map("effective_end") @db.Timestamptz(6)
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1279,6 +1290,7 @@ model MedicationStatement {
   // Relations
   organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   patient      Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  recordedByUser User?              @relation("MedicationStatementRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
   doseLogs     MedicationDoseLog[]
 
   @@index([patientId, effectiveStart(sort: Desc)])
@@ -1323,12 +1335,15 @@ model AllergyIntolerance {
   clinicalStatus     AllergyClinicalStatus      @default(active) @map("clinical_status")
   verificationStatus AllergyVerificationStatus? @map("verification_status")
   recordedDate     DateTime              @map("recorded_date") @db.Timestamptz(6)
+  recordedByUserId String?               @map("recorded_by_user_id") @db.Uuid
   createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  recordedByUser User? @relation("AllergyRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict)
 
   @@index([patientId, recordedDate(sort: Desc)])
   @@index([organizationId])
@@ -1351,6 +1366,7 @@ model DocumentReference {
   sizeBytes        Int            @map("size_bytes")
   checksumSha256   String?        @map("checksum_sha256")
   description      String?        @map("description")
+  title            String?        @map("title")
   uploadedByUserId String         @map("uploaded_by_user_id") @db.Uuid
   uploadedAt       DateTime       @default(now()) @map("uploaded_at") @db.Timestamptz(6)
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1362,6 +1378,7 @@ model DocumentReference {
   encounter        Encounter?        @relation(fields: [encounterId], references: [id], onDelete: Restrict)
   uploadedByUser   User              @relation("DocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
   extractionQueues ExtractionQueue[]
+  profileChangeRequests ProfileChangeRequest[] @relation("ProfileChangeSupportingDocument")
 
   @@index([patientId, uploadedAt(sort: Desc)])
   @@index([organizationId])
@@ -2007,10 +2024,13 @@ model ProfileChangeRequest {
   patientId         String?                   @map("patient_id") @db.Uuid
   practitionerId    String?                   @map("practitioner_id") @db.Uuid
   organizationId    String?                   @map("organization_id") @db.Uuid
+  supportingDocumentId String?                @map("supporting_document_id") @db.Uuid
+  supportingCredentialId String?               @map("supporting_credential_id") @db.Uuid
   role              String                    @map("role")
   field             String                    @map("field")
   newValue          String?                   @map("new_value")
   newValueEncrypted String?                   @map("new_value_encrypted")
+  previousValueEncrypted String?             @map("previous_value_encrypted")
   reason            String                    @map("reason")
   status            ProfileChangeRequestStatus @default(pending) @map("status")
   reviewedByUserId  String?                   @map("reviewed_by_user_id") @db.Uuid
@@ -2023,6 +2043,8 @@ model ProfileChangeRequest {
   patient        Patient?      @relation(fields: [patientId], references: [id], onDelete: Restrict)
   practitioner   Practitioner? @relation(fields: [practitionerId], references: [id], onDelete: Restrict)
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supportingDocument DocumentReference? @relation("ProfileChangeSupportingDocument", fields: [supportingDocumentId], references: [id], onDelete: Restrict)
+  supportingCredential PractitionerCredential? @relation("ProfileChangeSupportingCredential", fields: [supportingCredentialId], references: [id], onDelete: Restrict)
   reviewedByUser User?         @relation("ProfileChangeReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
 
   @@index([userId, createdAt(sort: Desc)])

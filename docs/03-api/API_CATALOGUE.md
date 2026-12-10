@@ -190,3 +190,17 @@ The historical audit rows above are retained. The following backend changes are 
 | `GET` | `/v1/reference/practitioner-categories` | Public, cached | Reads active database reference rows and capability flags. | **BLOCKED** — proposals are intentionally unseeded pending review and approved schema migration. |
 | `GET` | `/v1/reference/qualifications` | Public, cached | Reads active qualification reference rows. | **BLOCKED** — proposals are intentionally unseeded pending review and approved schema migration. |
 | `GET` | `/v1/reference/specializations` | Public, cached | Reads active specialization reference rows. | **BLOCKED** — proposals are intentionally unseeded pending review and approved schema migration. |
+
+
+## CR-02 record corrections and locked-field requests
+
+- `GET /v1/phr/record-correction-requests` lists the patient's own requests or the author's authorized inbox. Authors may see clinical requests only with current treatment consent for the record category.
+- `POST /v1/phr/records/{recordType}/{id}/correction-requests` lets a patient request a correction to a record with a confirmed practitioner or organization author. Send `reason`. The request appears in that author's inbox.
+- `PATCH /v1/phr/record-correction-requests/{id}` is limited to the recorded author with current treatment write consent. Send `decision` (`amend` or `decline`), `note`, and `changes` for an amendment. Changes use the matching record update DTO. Amendments write version history and schedule a FHIR upsert in the same transaction.
+- `POST /v1/me/profile-change-requests` creates the authenticated profile's request. `GET /v1/me/profile-change-requests` lists that account's requests. `PATCH /v1/me/profile-change-requests/{id}/cancel` cancels a pending request.
+- `GET /v1/admin/profile-change-requests` lists pending requests for verification administrators and super administrators. `PATCH /v1/admin/profile-change-requests/{id}/approve` and `PATCH /v1/admin/profile-change-requests/{id}/reject` require a review note. Identity values are excluded from the queues.
+
+## CR-02 practitioner reference and PMDC review
+
+- `PATCH /v1/admin/reference/practitioner-categories/{code}/capabilities` is limited to `super_admin`. It needs a reason and at least one capability flag, and records the before/after values in `audit_log`. Capability flags are proposals until a category is reviewed, activated and seeded; unapproved flags stay inactive.
+- `POST /v1/admin/practitioners/{id}/pmdc-register-check` is limited to `super_admin` and `verification_admin`. It records a **manual** PMDC public-register check (`checked_by`, `checked_at`, reason in audit) and rejects non-PMDC authorities with `PMDC_CHECK_NOT_APPLICABLE`. No PMDC website call or scrape is made. Approval refuses a PMDC registration without this evidence (`PMDC_CHECK_REQUIRED`). Other authorities follow their own documented review checklist.

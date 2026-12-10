@@ -3,9 +3,22 @@
 - **Date:** 2026-12-10
 - **Repository:** `healthdastaanbackend`
 - **Branch:** `hassanzahid`
-- **Commit:** `c8ee8c79cc1c8a953e42605b86dff268911913db`
-- **Scope:** Local Ready-for-build checks for the current uncommitted CR-02 worktree, including the latest identity-profile change.
-- **Remote ancestry:** Local `hassanzahid`, `origin/hassanzahid`, and `origin/development` are at `c8ee8c79cc1c8a953e42605b86dff268911913db`; `origin/main` is at `2149078bb68911adcfc008961d8947b85decd1b2`. The branch contains both `origin/main` and `origin/development`.
+- **Commit:** `b2b8880` (HEAD; worktree intentionally uncommitted)
+- **Scope:** Consolidated local Ready-for-build checks for the completed uncommitted CR-02-09..13 worktree.
+- **Remote ancestry:** Local `hassanzahid` and `origin/hassanzahid` are at `b2b8880`; `origin/development` is at `c8ee8c7` and is contained in the branch (0 behind, 3 ahead). No merge was needed.
+
+## Requirement-wise checklist (resume point)
+
+| Requirement | Status | Evidence | Next gate |
+|---|---|---|---|
+| CR-02-09 Shared validation | Backend COMPLETE | `domain-validators.spec.ts`, `validation-rules.json`, CHECK SQL | Apply reviewed constraints in approved Neon migration |
+| CR-02-10 Categories/capabilities | Backend COMPLETE; proposals unseeded | `practitioner-capability.guard.spec.ts`, `reference.service.spec.ts`, `admin.service.spec.ts` | Clinical approval + seeding; DB E2E |
+| CR-02-11 Identity privacy | Backend COMPLETE | `auth.service.spec.ts`, `identity-reveal.controller.spec.ts`, zero-trust route samples | CI throttling under real request pipeline |
+| CR-02-12 Record corrections | Backend COMPLETE | `phr.service.spec.ts`, `mappers.spec.ts` | RLS migration + DB lifecycle E2E |
+| CR-02-13 Locked fields | Backend COMPLETE | `profile-changes.service.spec.ts`, `phr.service.spec.ts` | RLS migration + change-request DB E2E |
+| Migrations / RLS | Draft COMPLETE, NOT executed | `CR-02_SCHEMA_DIFF_REVIEW.sql`, `CR-02_MIGRATION_REVIEW.md` | Neon development confirmation + explicit approval |
+| Docs | Updated | OpenAPI, catalogue, validation, errors, dictionary, database, use cases, FHIR, ADRs, RTM, changelog | Client localization handoff (separate repos) |
+| PR / final V Quick Check | NOT STARTED | — | Approval to commit/push, PR into development, then V Quick Check |
 
 ## Local checks
 
@@ -14,7 +27,7 @@
 | Prisma Client generation | PASS | `npx.cmd prisma generate` exited 0. Prisma loaded `.env`; the command generated the client and did not connect to a database. |
 | ESLint without autofix | PASS | `npx.cmd eslint "{src,apps,libs,test}/**/*.ts"` exited 0. |
 | TypeScript | PASS | `npx.cmd tsc --noEmit` exited 0. |
-| Unit tests | PASS | `npm.cmd test -- --runInBand --silent`: 42 suites, 372 tests passed, including CNIC/passport masking and identity reveal tests. |
+| Unit tests | PASS | `npm.cmd test -- --runInBand --silent`: 46 suites, 407 tests passed, including CR-02-09..13 requirement-specific tests, CNIC/passport/foreign-ID masking, identity reveal/audit/throttle metadata, capability denial/success, correction workflows and FHIR entered-in-error mapping. |
 | Zero-trust E2E | FAIL / environment-blocked | `npm.cmd run test:e2e -- --runTestsByPath test/zero-trust.e2e-spec.ts` attempted; all 29 then-existing tests failed after Prisma reported P1001 for `127.0.0.1:55484`. PostgreSQL was not listening; this does not establish an application regression. The identity-reveal unauthenticated route sample was added after this run and remains unexecuted. |
 | Build | PASS | `npm.cmd run build` exited 0. |
 | Prisma schema validation | PASS | `npx.cmd prisma validate` exited 0. |
@@ -35,7 +48,7 @@
 
 | Workflow | Ran locally | Result | GitHub result for this worktree | Fix made |
 |---|---|---|---|---|
-| `backend-ci.yml` | Partial | Generate, lint, 42 suites / 372 unit tests, Prisma validate, build, and OpenAPI export passed. Zero-trust E2E failed with P1001 because PostgreSQL was unavailable; migration, seed, restricted-role, and remaining database E2E steps are blocked/not run. | Not checked; hosted retries stopped under the Actions quota blocker. | Added own-profile identity masking, tests, and an unauthenticated route sample; no workflow changes. |
+| `backend-ci.yml` | Partial | Generate, lint, 46 suites / 407 unit tests, Prisma validate, build, and OpenAPI export passed. Zero-trust E2E blocked because PostgreSQL was unavailable (port 5432 closed, `psql` missing); migration, seed, restricted-role, and remaining database E2E steps are blocked/not run. | Not checked; no hosted retry. | Completed CR-02-09..13 backend behavior, tests and docs; added requirement-specific unit and zero-trust route coverage; no workflow changes. |
 | `ai-service-ci.yml` | No | Python 3.12, Ruff, and pytest unavailable. | Not checked; no hosted retry. | None. |
 | `docs-links.yml` | No | Lychee v0.24.2 unavailable. | Not checked; no hosted retry. | Updated relevant API/security docs; link workflow remains unverified. |
 | `dependency-audit.yml` | Partial | npm audit passed its high/critical threshold in the prior local run; pip-audit blocked by missing Python tooling. | Not checked; no hosted retry. | None. |
@@ -47,15 +60,15 @@
 
 ## Remaining requirements and gates
 
-- CR-02-09 remains **PARTIAL**: shared contact, fee, name, identity, PMDC, and vital validation exists; day/night fees are combined during practitioner updates, and JSON/Markdown error-code parity passed. Universal DTO coverage, qualification-year rules, safe database constraints, and rule-by-rule samples remain incomplete.
-- CR-02-10 remains **PARTIAL**: reference schema/endpoints, an audited super-admin capability update, and capability guards for medication requests and shared diagnoses exist. Proposal lists are unseeded; registration/qualification integration, manual PMDC approval checklist, admin authorization tests, and remaining write-capability coverage are incomplete.
-- CR-02-11 remains **PARTIAL**: own profile summaries now mask CNIC/passport; reveal requires current-password confirmation, is throttled, non-cacheable, and audited. Focused unit tests passed; controller/e2e throttling, passport, and exhaustive privacy tests remain outstanding.
-- CR-02-12 remains **PARTIAL**: record version/history groundwork and patient-authored document lifecycle coverage exist. Provider correction-request workflows, author notification, full-resource lifecycle tests, migration/RLS, and zero-trust E2E tests remain outstanding.
-- CR-02-13 remains **PARTIAL**: schema groundwork exists, but field locks and profile-change request create/list/cancel/review/apply workflows are not implemented.
-- Reference categories, qualification/specialization mappings, and clinical warning bands remain proposals only. No proposal data was seeded or used to enforce practitioner category decisions.
+- CR-02-09 is **COMPLETE on the backend**: shared rules, practitioner DOB/qualification-year validation, day/night fee pairing, bilingual field errors, DTO integration and drafted CHECK SQL. Rule-by-rule unit samples pass.
+- CR-02-10 is **COMPLETE on the backend**: registration/role-add/approval category integration, manual PMDC evidence with approval refusal when missing, public cached reference APIs, super-admin-only audited capability changes, and guards on prescribing, labs, diagnoses and clinical notes.
+- CR-02-11 is **COMPLETE on the backend**: masked CNIC/passport/foreign ID, own-only password-confirmed reveal, throttling, no-store headers, role restriction and `IDENTITY_REVEALED` audit without the value.
+- CR-02-12 is **COMPLETE on the backend**: 24-hour window, reason/amendment/history, `entered-in-error` soft removal, provider correction requests with author inbox and amend/decline, consent and RLS context, and transactional FHIR upserts.
+- CR-02-13 is **COMPLETE on the backend**: `FIELD_LOCKED` direct-update rejection, encrypted change requests with supporting evidence and previous-value snapshot, own create/list/cancel, admin review, MPI recheck, FHIR queue and professional `pending_review` with prescribing suspended.
+- Reference categories and qualification/specialization mappings remain proposals only. No proposal data was seeded or used to grant clinical capability; unapproved flags remain inactive.
 - Review proposals in [`src/config/domain-proposals.ts`](../../../src/config/domain-proposals.ts): categories are Medical doctor, Specialist doctor, Dental surgeon, Clinical psychologist, Physiotherapist, Nutritionist, Nurse, and Pharmacist; proposed qualifications are MBBS, BDS, FCPS, MCPS, MD, MS, MRCP, FRCS, DPT, Pharm-D, BS Nursing, MS Clinical Psychology, and Other; proposed specializations are General Medicine, Cardiology, Paediatrics, Gynaecology and Obstetrics, Dermatology, Psychiatry, Dentistry, Physiotherapy, Clinical Psychology, Nutrition, Nursing, and Pharmacy. The proposal marks prescribing only for Medical doctor, Specialist doctor, and Dental surgeon, pending qualified clinical review; all other capabilities are proposed false and database defaults remain false. `Other` qualification requires free text and verification-admin acceptance, but registration integration is incomplete. These are review proposals, not active or seeded permissions. The requested hard vital rejection bounds remain active as confirmed; additional warning bands are not defined.
 - Proposed vital bounds in the same config: systolic 50–260 mmHg; diastolic 30–160 mmHg; pulse 25–250/min; temperature 30–45 °C; oxygen saturation 50–100%; glucose 20–600 mg/dL; weight 0.5–400 kg; height 30–250 cm.
-- Open questions: the SRS does not settle whether minors may register; no guardian flow was added. Qualification-year validation needs an authoritative practitioner date-of-birth source (`Practitioner` currently has no DOB field). PMDC register checking remains a manual admin step; no website call or scrape was made.
-- A schema-only Prisma diff was generated from the committed schema to the current draft and saved as [`CR-02_SCHEMA_DIFF_REVIEW.sql`](CR-02_SCHEMA_DIFF_REVIEW.sql). Read-only PMDC/fee preflight SQL and recovery notes are in [`CR-02_MIGRATION_REVIEW.md`](CR-02_MIGRATION_REVIEW.md). The draft lacks required RLS and CHECK SQL and is explicitly not executable or approval-ready. No database connection, preflight query, migration, or seed was run.
-- No workflow was modified, and no commit or push was made. The working tree remains intentionally uncommitted; `.env` was not edited. Local `hassanzahid` and `origin/hassanzahid` remain at `c8ee8c79cc1c8a953e42605b86dff268911913db`; the report files and changes are uncommitted.
+- Open questions: the SRS does not settle whether minors may register; no guardian flow was added. Qualification-year validation now uses the practitioner's own stored DOB and never infers one. PMDC register checking is a manual admin step; no website call or scrape was made. Other authorities follow their own documented checklist.
+- The additive review SQL in [`CR-02_SCHEMA_DIFF_REVIEW.sql`](CR-02_SCHEMA_DIFF_REVIEW.sql) now includes CHECK constraints, qualification-age triggers, indexes and fail-closed RLS policies. Preflight SQL and recovery notes are in [`CR-02_MIGRATION_REVIEW.md`](CR-02_MIGRATION_REVIEW.md). It is explicitly not executable until approved. No database connection, preflight query, migration, or seed was run.
+- No workflow was modified, and no commit or push was made. The working tree remains intentionally uncommitted; `.env` was not edited. Local `hassanzahid` and `origin/hassanzahid` remain at `b2b8880`.
 - GitHub Actions results for the changed worktree require a later approved push. Do not treat prior runs on another commit as evidence for these changes.

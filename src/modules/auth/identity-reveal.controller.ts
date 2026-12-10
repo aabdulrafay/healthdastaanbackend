@@ -14,12 +14,15 @@ import { Request } from 'express';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
 import { AuthService } from './auth.service';
 import { RevealIdentityDto } from './dto';
 
 @ApiTags('Identity')
 @Controller('me/identity')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('patient', 'practitioner')
 export class IdentityRevealController {
   constructor(private readonly authService: AuthService) {}
 

@@ -16,6 +16,7 @@ import {
   HttpStatus,
   HttpCode,
   ParseUUIDPipe,
+  ParseEnumPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -42,6 +43,11 @@ import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { ClinicalFileUploadInterceptor } from './upload.interceptor';
 import { envelope } from 'src/common/utils/envelope.util';
 import { pipeSecureDocumentResponse } from 'src/common/utils/document-stream.util';
+import {
+  CorrectableRecordType,
+  CreateRecordCorrectionDto,
+  ReviewRecordCorrectionDto,
+} from './dto/record-correction.dto';
 
 class PhrEnvelopeResponseDto {
   @ApiProperty({ example: true })
@@ -152,6 +158,7 @@ export class PhrController {
   @ApiOperation({ summary: 'Update patient demographic profile (name, dob, gender, bloodType)' })
   @ApiResponse({ status: HttpStatus.OK, description: 'Demographic profile updated successfully' })
   @ApiResponse({ status: HttpStatus.BAD_REQUEST, description: 'Validation error', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.CONFLICT, description: 'Identity fields are locked; submit a change request', type: ErrorResponseDto })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
   async updateProfile(
@@ -196,6 +203,8 @@ export class PhrController {
   // ============================================================================
 
   @Post('encounters')
+  @RequireCapability('clinical_notes')
+  @UseGuards(PractitionerCapabilityGuard)
   @Roles('practitioner', 'org_staff')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -255,6 +264,8 @@ export class PhrController {
   }
 
   @Patch('encounters/:id')
+  @RequireCapability('clinical_notes')
+  @UseGuards(PractitionerCapabilityGuard)
   @Roles('practitioner', 'org_staff')
   @ApiOperation({
     summary: 'Update clinical encounter status, period, or reason (clinician/organization only; patients receive 403)',
@@ -350,6 +361,42 @@ export class PhrController {
   ) {
     const data = await this.phrService.updateObservation(user, id, dto);
     return this.envelope(data, req);
+  }
+
+  @Post('records/:recordType/:id/correction-requests')
+  @Roles('patient')
+  @ApiOperation({ summary: 'Request a correction from the provider who authored a record' })
+  @ApiParam({ name: 'recordType', enum: CorrectableRecordType })
+  @ApiResponse({ status: 201, type: PhrEnvelopeResponseDto })
+  async requestRecordCorrection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('recordType', new ParseEnumPipe(CorrectableRecordType)) recordType: CorrectableRecordType,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateRecordCorrectionDto,
+    @Req() req: Request,
+  ) {
+    return this.envelope(await this.phrService.requestRecordCorrection(user, recordType, id, dto), req);
+  }
+
+  @Get('record-correction-requests')
+  @Roles('patient', 'practitioner', 'org_staff')
+  @ApiOperation({ summary: 'List own correction requests or view the provider correction inbox' })
+  @ApiResponse({ status: 200, type: PhrEnvelopeResponseDto })
+  async listRecordCorrections(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    return this.envelope(await this.phrService.listRecordCorrections(user), req);
+  }
+
+  @Patch('record-correction-requests/:id')
+  @Roles('practitioner', 'org_staff')
+  @ApiOperation({ summary: 'Amend a record or decline its correction request as the author' })
+  @ApiResponse({ status: 200, type: PhrEnvelopeResponseDto })
+  async reviewRecordCorrection(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewRecordCorrectionDto,
+    @Req() req: Request,
+  ) {
+    return this.envelope(await this.phrService.reviewRecordCorrection(user, id, dto), req);
   }
 
   @Get('records/:recordType/:id/history')

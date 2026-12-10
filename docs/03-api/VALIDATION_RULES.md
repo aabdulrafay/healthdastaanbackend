@@ -1,6 +1,6 @@
 # Backend Validation Rules
 
-> **Status:** Current for implemented backend rules; incomplete CR-02-09 coverage · **Last updated:** 2026-12-10
+> **Status:** Current for implemented backend rules · **Last updated:** 2026-12-10
 
 This document describes shared validation currently implemented by the backend. The machine-readable rules are in [validation-rules.json](validation-rules.json). Client applications should mirror these rules for feedback, but the backend remains authoritative. Proposed practitioner reference mappings are not enabled until reviewed.
 
@@ -15,9 +15,10 @@ This document describes shared validation currently implemented by the backend. 
 | CNIC | Remove accepted `12345-1234567-1` separators | Exactly 13 digits; no checksum is applied | `CNIC_INVALID` |
 | Passport / foreign ID | Trim and uppercase | 6–9 ASCII letters or digits and an ISO 3166 alpha-2 issuing country | `PASSPORT_NUMBER_INVALID`, `COUNTRY_CODE_INVALID` |
 | PMDC number | Trim and uppercase | 1–7 digits, hyphen, 1–2 letters; applied only when authority is PMDC | `PMDC_NUMBER_INVALID` |
-| Consultation fee | No rounding | Whole PKR amount from 0 through 50,000 | `FEE_INVALID` |
+| Consultation fee | No rounding | Whole PKR amount from 0 through 50,000; PKR only | `FEE_INVALID`, `FEE_CURRENCY_INVALID` |
+| Qualification year | Four-digit integer | Current year or earlier and at least 16 years after the practitioner date of birth; a date of birth is required whenever a year is supplied | `QUALIFICATION_YEAR_INVALID` |
 
-Contact-channel DTOs validate the selected channel and its value together. Day and night fee fields use the same whole-PKR range; a missing night fee continues to use the existing appointment fee fallback.
+Contact-channel DTOs validate the selected channel and its value together. Day and night fee values and currency are validated as one pair by `getPkrFeePairErrors`; a missing night fee continues to use the existing appointment fee fallback. Practitioner registration and role-addition DTOs normalize the registration number with the selected authority and require at least one active, compatible specialization. `Other` qualifications require free text plus explicit verification-admin acceptance before approval.
 
 ## Vital observations
 
@@ -45,4 +46,4 @@ Validation failures include an `errors` array whose entries contain `field`, `er
 
 This task is backend-only; client repositories were not changed. Web, admin, and mobile owners should map each new `errorCode` to their English/Urdu localized field message and render `errors[].field` without displaying raw server `message`. Client validation should mirror the accepted formats and ranges, but must not replace backend validation.
 
-CR-02-09 is not yet complete: DTO-wide coverage, paired day/night fee rules, database CHECK constraints, migration/RLS SQL, and exhaustive rule-by-rule tests remain pending. No migration has been run. Reference lists and practitioner mappings remain proposals in code and are not seeded.
+Rule-by-rule unit tests cover accepted and rejected boundaries for phone, email, names, DOB, CNIC, passport/foreign ID, PMDC, fees, day/night fee pairs, qualification year, and vital observations. Safe additive database `CHECK` constraints and fail-closed RLS SQL are drafted in [CR-02_SCHEMA_DIFF_REVIEW.sql](../05-quality/reports/CR-02_SCHEMA_DIFF_REVIEW.sql); no migration has been run. Reference lists and practitioner mappings remain proposals in code and are not seeded.
