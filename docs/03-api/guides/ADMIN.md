@@ -1,6 +1,6 @@
 # Admin & Control Plane API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
+> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/admin/*` endpoints from `AdminController`
 
 Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `RolesGuard`, `MfaVerifiedGuard` (`mfaVerified = true` required on every admin endpoint) · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -56,3 +56,7 @@ Controller: `src/modules/admin/admin.controller.ts` · Guards: `JwtAuthGuard`, `
 ### Feature flag safeguards
 
 `auth.login` and `consents.withdraw` stay available. A valid attempt to disable them returns `403 FORBIDDEN` and records a denied audit event. Unknown or unapproved keys return `404 NOT_FOUND` on updates and fail closed at runtime. The list and update responses include the recorded disablement actor and time when available. Admin shows protected controls as read-only.
+
+## Revoke another administrator’s sessions
+
+`POST /v1/admin/admins/:id/sessions/revoke` requires a super administrator with session-bound MFA. Send `{ "reason": "Support case reference" }` and read `{ revokedCount }`. The reason, actor, target and affected count are audited as `SESSION_REVOKED`. Use the self-service endpoints for your own sessions. The general user-token revocation route serves non-admin accounts.

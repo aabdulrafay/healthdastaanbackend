@@ -337,7 +337,7 @@ export class PractitionersService {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit) || 1,
+        totalPages: Math.ceil(total / limit),
       },
     };
   }

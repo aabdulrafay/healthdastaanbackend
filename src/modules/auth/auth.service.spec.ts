@@ -12,6 +12,8 @@ import { generateSync } from 'otplib';
 import { encryptCnic, encryptSecret } from 'src/common/utils/cnic-crypto.util';
 import * as crypto from 'crypto';
 import { IdentifierType, UserRole } from '@prisma/client';
+import { SessionPolicy } from './session-policy';
+import { SessionService } from './session.service';
 import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
 import { OtpPurpose, PractitionerCategoryDto } from './dto';
@@ -113,10 +115,8 @@ describe('AuthService', () => {
       resetFailedLogin: jest.fn(),
       createRefreshToken: jest.fn(),
       findRefreshTokenByHash: jest.fn(),
-      revokeRefreshToken: jest.fn(),
-      revokeTokenFamily: jest.fn(),
       revokeAllUserTokens: jest.fn(),
-      hasActiveSessionInFamily: jest.fn().mockResolvedValue(true),
+      withSessionLock: jest.fn(),
       createVerificationCode: jest.fn(),
       findActiveVerificationCode: jest.fn(),
       incrementVerificationCodeAttempts: jest.fn(),
@@ -187,6 +187,8 @@ describe('AuthService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
+        SessionPolicy,
+        SessionService,
         { provide: AuthRepository, useValue: mockRepo },
         { provide: JwtService, useValue: mockJwt },
         { provide: ConfigService, useValue: mockConfig },
@@ -1133,32 +1135,37 @@ describe('AuthService', () => {
   });
 
   describe('refreshTokens & logout', () => {
-    it('should detect token replay and revoke whole token family', async () => {
-      repository.findRefreshTokenByHash.mockResolvedValueOnce({
-        id: 'token-1',
-        tokenHash: 'some_hash',
-        familyId: 'family-123',
-        revokedAt: new Date(),
-        expiresAt: new Date(Date.now() + 100000),
-      } as any);
+    it('revokes the session family when a rotated refresh credential is replayed', async () => {
+      const rotated = { userId: 'user-123', familyId: 'family-123', revokedAt: new Date(), replacedById: 'replacement' };
+      const tx = { refreshToken: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn() } };
+      repository.findRefreshTokenByHash.mockResolvedValue(rotated as any);
+      repository.findUserById.mockResolvedValue({ id: 'user-123', role: 'patient', status: 'active', patient: {} } as any);
+      repository.withSessionLock.mockImplementation(async (_id, callback) => callback(tx as any));
 
-      await expect(
-        service.refreshTokens({ refreshToken: 'any-token' }),
-      ).rejects.toThrow(UnauthorizedException);
-
-      expect(repository.revokeTokenFamily).toHaveBeenCalledWith('family-123');
+      await expect(service.refreshTokens({ refreshToken: 'any-token' })).rejects.toThrow(UnauthorizedException);
+      expect(tx.refreshToken.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId: 'user-123', familyId: 'family-123', revokedAt: null },
+      }));
     });
 
     it('should revoke session token family on logout', async () => {
       repository.findRefreshTokenByHash.mockResolvedValueOnce({
-        id: 'token-1',
-        userId: mockUser.id,
-        familyId: 'family-xyz',
+        id: 'token-1', familyId: 'family-xyz', userId: 'user-123', revokedAt: null,
       } as any);
+      const tx = { refreshToken: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'token-1', familyId: 'family-xyz' }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      } };
+      repository.withSessionLock.mockImplementation(async (_id, callback) => callback(tx as any));
 
       const res = await service.logout('raw-refresh');
       expect(res.message).toBe('Logged out successfully');
-      expect(repository.revokeTokenFamily).toHaveBeenCalledWith('family-xyz');
+      expect(tx.refreshToken.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId: 'user-123', familyId: 'family-xyz', revokedAt: null },
+      }));
+      expect(auditService.logInTransaction).toHaveBeenCalledWith(tx, expect.objectContaining({
+        actionCode: 'SESSION_REVOKED', resourceId: 'family-xyz',
+      }));
     });
   });
 
@@ -1228,6 +1235,7 @@ describe('AuthService', () => {
       await expect(
         service.verifyMfaChallenge({ mfaToken: 'mfa-jwt', code: validTotp }),
       ).rejects.toThrow(UnauthorizedException);
+      expect(mailService.sendSecurityAlertEmail).not.toHaveBeenCalled();
       expect(repository.consumeMfaTotpStep).toHaveBeenCalledWith(
         'admin-user-1', encrypted, expect.any(Number), expect.anything(),
       );
@@ -1242,6 +1250,12 @@ describe('AuthService', () => {
         recoveryCode: 'ABCD-EF12',
       });
 
+      expect(mailService.sendSecurityAlertEmail).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(String),
+        'Administrator sign-in',
+        expect.stringContaining('after MFA'),
+      );
       expect(res.accessToken).toBeDefined();
       expect(res.refreshToken).toBeDefined();
       expect(repository.consumeMfaRecoveryCode).toHaveBeenCalledTimes(1);

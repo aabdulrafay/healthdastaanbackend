@@ -1,5 +1,5 @@
 import { GlobalExceptionFilter } from './global-exception.filter';
-import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ArgumentsHost, HttpStatus, NotFoundException, BadRequestException, ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 describe('GlobalExceptionFilter', () => {
@@ -94,8 +94,24 @@ describe('GlobalExceptionFilter', () => {
     expect(mockJson).toHaveBeenCalledWith({
       statusCode: 500,
       errorCode: 'INTERNAL_SERVER_ERROR',
-      message: 'Database connection failed',
+      message: 'Something went wrong. Try again in a moment.',
       requestId: 'test-request-id-123',
+    });
+  });
+
+  it('should discard all fields from an explicit HTTP 500 and generate a request ID when missing', () => {
+    delete mockRequest.requestId;
+    filter.catch(new InternalServerErrorException({
+      message: 'SQL error for private account',
+      field: 'internal field',
+      applicationToken: 'private token',
+      stack: 'private stack',
+    }), mockArgumentsHost);
+    expect(mockJson).toHaveBeenCalledWith({
+      statusCode: 500,
+      errorCode: 'INTERNAL_SERVER_ERROR',
+      message: 'Something went wrong. Try again in a moment.',
+      requestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
     });
   });
 
@@ -162,7 +178,7 @@ describe('GlobalExceptionFilter', () => {
       expect(mockJson).toHaveBeenCalledWith({
         statusCode: 500,
         errorCode: 'INTERNAL_SERVER_ERROR',
-        message: 'An unexpected internal error occurred',
+        message: 'Something went wrong. Try again in a moment.',
         requestId: 'test-request-id-123',
       });
     } finally {
@@ -177,7 +193,7 @@ describe('GlobalExceptionFilter', () => {
     expect(mockJson).toHaveBeenCalledWith({
       statusCode: 500,
       errorCode: 'INTERNAL_SERVER_ERROR',
-      message: 'An unexpected internal error occurred',
+      message: 'Something went wrong. Try again in a moment.',
       requestId: 'test-request-id-123',
     });
   });

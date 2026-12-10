@@ -9,6 +9,11 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Added
+
+- Added server-enforced administrator and portal session limits, audited session controls, an administrator sign-in email after MFA and a public feature availability endpoint.
+- Added the CR-02-04 additive session SQL with a legacy-family backfill and recovery note. The migration awaits approval.
+- Updated the bilingual error catalogue, standardized empty pagination for U-25, preserved existing v1 response shapes and masked all HTTP 500 details behind a request ID.
+
 - Completed the backend CR-02-09..13 work: practitioner DOB and qualification-year validation, registration/approval category and PMDC evidence checks, manual PMDC register-check endpoint, capability enforcement on clinical writes, identity-type masking and audited reveal, provider correction requests with author review and version history, and locked-field change requests with reviewer workflow.
 - Added additive migration review SQL with CHECK constraints, qualification-age triggers, fail-closed RLS policies and preflight queries; no database was changed.
 - Added requirement-specific tests for capability denial/success, super-admin-only capability updates, identity masking/reveal/audit/throttling, entered-in-error FHIR mapping, document-title correction, correction requests, locked fields and zero-trust route samples.

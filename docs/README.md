@@ -66,7 +66,7 @@
 | [01-requirements/CR-02_REFINEMENT_RULES.md](01-requirements/CR-02_REFINEMENT_RULES.md) | Approved CR-02-01..13 requirements, reasons, affected modules and acceptance criteria | Approved | 2026-12-09 |
 | [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-05 |
 | [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization & M7 workflows `UC-01..UC-18`, including CR-02 validation, capability, identity, correction and locked-field scenarios | Current | 2026-12-10 |
-| [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, dual-channel signup, profile completion, practitioner application sessions and admin MFA | Current standard | 2026-12-08 |
+| [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, dual-channel signup, profile completion, practitioner application sessions, admin MFA and server session expiry | Current standard | 2026-12-08 |
 | [01-requirements/UX_STANDARDS.md](01-requirements/UX_STANDARDS.md) | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | Current | 2026-12-05 |
 | [01-requirements/CR-02_REFINEMENT_RULES.md](01-requirements/CR-02_REFINEMENT_RULES.md) | Proposed refinement requirements CR-02-01 through CR-02-13, awaiting supervisor approval | Proposed | 2026-12-08 |
 
@@ -75,7 +75,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
-| [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Existing RLS baseline plus current CR-02 schema draft (`63` models, `58` enums, `24` migrations) | Partial | 2026-12-10 |
+| [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Existing RLS baseline plus current CR-02 schema draft (`63` models, `58` enums, `25` migrations) | Partial | 2026-12-10 |
 | [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-10 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-05 |
@@ -87,7 +87,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, validation errors, envelopes, pagination, UTC dates, versioning | Partial | 2026-12-10 |
-| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence, updated for CR-02 API contracts | Current with historical audit notes | 2026-12-10 |
+| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence, CR-02 session and feature contracts | Current with historical audit notes | 2026-12-10 |
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-10 |
 | [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-10 |
 | [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-10 |

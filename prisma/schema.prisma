@@ -537,6 +537,10 @@ model RefreshToken {
   mfaVerified  Boolean   @default(false) @map("mfa_verified")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastActivityAt DateTime? @map("last_activity_at") @db.Timestamptz(6)
+  sessionCreatedAt DateTime? @map("session_created_at") @db.Timestamptz(6)
+  sessionPortal String? @map("session_portal")
+  sessionExpiryCode String? @map("session_expiry_code")
 
   // Relations
   user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -101,6 +101,11 @@ export const envSchema = z.object({
       .optional(),
   ),
 
+  // Idle Session & Portal Timeout (B2 / CR-02-04)
+  ADMIN_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).default(15),
+  ADMIN_SESSION_MAX_HOURS: z.coerce.number().int().min(1).default(8),
+  PORTAL_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).default(30),
+
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),
