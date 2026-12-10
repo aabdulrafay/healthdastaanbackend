@@ -1,8 +1,14 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..036 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..037 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-036 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-037 to ADR-001, Newest First)
+
+### ADR-037: Enforce session expiry at the server
+
+**Status:** Implemented in the backend. The additive database migration awaits approval.
+
+Track original creation and latest qualifying activity on each refresh-family member. Persist portal intent at sign-in. Check deadlines on access and refresh, including background traffic. Background polling, status polling and rotating refresh tokens preserve the activity timestamp. Revoke an expired family in the same transaction as its audit entry. Use existing access-token and mobile patient refresh lifetimes. Legacy refresh rows use the oldest stored family timestamp because the previous schema recorded no foreground activity.
 
 ### ADR-036: Capability-Based Practitioner Writes
 - **Status**: Approved requirement; backend enforcement implemented, clinical mapping approval pending

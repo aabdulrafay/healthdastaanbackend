@@ -204,3 +204,16 @@ The historical audit rows above are retained. The following backend changes are 
 
 - `PATCH /v1/admin/reference/practitioner-categories/{code}/capabilities` is limited to `super_admin`. It needs a reason and at least one capability flag, and records the before/after values in `audit_log`. Capability flags are proposals until a category is reviewed, activated and seeded; unapproved flags stay inactive.
 - `POST /v1/admin/practitioners/{id}/pmdc-register-check` is limited to `super_admin` and `verification_admin`. It records a **manual** PMDC public-register check (`checked_by`, `checked_at`, reason in audit) and rejects non-PMDC authorities with `PMDC_CHECK_NOT_APPLICABLE`. No PMDC website call or scrape is made. Approval refuses a PMDC registration without this evidence (`PMDC_CHECK_REQUIRED`). Other authorities follow their own documented review checklist.
+
+## B2 authentication and feature contracts
+
+| Method | Path | Access | Contract |
+|---|---|---|---|
+| `GET` | `/v1/auth/session` | Human JWT and MFA for admins | Returns `remainingSeconds`, `idleRemainingSeconds` and `maxAgeRemainingSeconds`. Polling leaves activity unchanged. |
+| `GET` | `/v1/auth/sessions` | Human JWT and MFA for admins | Lists own active sessions by stable ID, with browser/device label, creation, latest activity and current flag. |
+| `DELETE` | `/v1/auth/sessions/:id` | Own session and MFA for admins | Revokes the selected session. Unknown or another user's session returns `404`. |
+| `POST` | `/v1/auth/sessions/sign-out-others` | Human JWT and MFA for admins | Revokes all other own sessions and returns `{ revokedCount }`. |
+| `POST` | `/v1/admin/admins/:id/sessions/revoke` | MFA-verified `super_admin` | Revokes another administrator's sessions. Requires a trimmed reason of 1–500 characters and records it in the audit. |
+| `GET` | `/v1/features` | Public | Returns an array of `{ key, enabled, message }`. Cache for 60 seconds. |
+
+Session mutations return `{ revokedCount }`. Existing auth success DTOs and the existing error envelope retain their v1 shapes. See the [response conventions and affected client calls](README.md#u-25-client-call-inventory) for pagination and recovery details.

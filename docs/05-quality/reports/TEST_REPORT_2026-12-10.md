@@ -72,3 +72,36 @@
 - The additive review SQL in [`CR-02_SCHEMA_DIFF_REVIEW.sql`](CR-02_SCHEMA_DIFF_REVIEW.sql) now includes CHECK constraints, qualification-age triggers, indexes and fail-closed RLS policies. Preflight SQL and recovery notes are in [`CR-02_MIGRATION_REVIEW.md`](CR-02_MIGRATION_REVIEW.md). It is explicitly not executable until approved. No database connection, preflight query, migration, or seed was run.
 - No workflow was modified, and no commit or push was made. The working tree remains intentionally uncommitted; `.env` was not edited. Local `hassanzahid` and `origin/hassanzahid` remain at `b2b8880`.
 - GitHub Actions results for the changed worktree require a later approved push. Do not treat prior runs on another commit as evidence for these changes.
+
+## B2 continuation (CR-02-04 and CR-02-06)
+
+| Requirement | Implemented behavior or evidence |
+|---|---|
+| CR-02-04 configuration | Zod, application configuration and `.env.example` set admin idle to 15 minutes, admin maximum age to eight hours and portal idle to 30 minutes. Mobile patient sessions keep their prior lifetime. |
+| CR-02-04 enforcement | Secure session-family lookup on access and refresh. Foreground activity applies to one family. Background and status requests and refresh preserve inactivity boundaries. Rotation preserves creation and last activity. Expired and revoked family credentials are denied. |
+| CR-02-04 controls | Status, own session list, own revocation and sign-out-others routes plus an MFA-verified super-admin route for another administrator. Expiry and revocation events are audited. MFA enrollment and challenge sign-in dispatch the admin sign-in notice. |
+| CR-02-06 error codes | Backend exception review, bilingual catalogue, field-error list, safe HTTP 500 and request ID. Feature, service group and API client denials have separate codes. Client transport codes have both translations. |
+| CR-02-06 public features | Public `GET /v1/features` with 60-second caching and explicit availability fields. Protected controls, reserved aliases and arbitrary database keys stay out of the public response. |
+| U-25 | Empty lists consistently report zero total pages. Existing v1 response DTOs and envelopes retain their shapes. The [client call inventory](../../03-api/README.md#u-25-client-call-inventory) records affected endpoints. |
+| Migration | [Additive session SQL](../../../prisma/migrations/20261210120000_session_activity_limits/migration.sql) and [recovery note](../../02-architecture/DATABASE.md#b2-migration-review-and-recovery) ready. Execution and backfill count await confirmed Neon development configuration and approval. |
+| Docs | Auth standards, API guides/catalogue/OpenAPI, error catalogue, security/database documentation, ADR-037, environment and deployment guides, traceability, and changelog updated. |
+
+### B2 local verification results
+
+Local `hassanzahid` was fast-forwarded with approval from `9288478` to `2c53d3d` after fetch and pull confirmed the remote refs. The two commits had identical file contents. The B2 changes remained in the working tree.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Prisma client generation and schema validation | PASS | `npm.cmd run db:generate` and `npx.cmd prisma validate` exited 0. |
+| TypeScript, ESLint, Nest build | PASS | `npx.cmd tsc --noEmit --incremental false`, ESLint without autofix, and `npm.cmd run build` exited 0. The build contains the bilingual error catalogue. |
+| Unit tests | PASS | 46 suites, 409 tests. Included B1 and B6 regression suites, MFA sign-in notification, error catalogue consistency for all 95 codes, and HTTP 500 sanitization. |
+| Isolated HTTP E2E | PASS | 2 suites, 12 tests in `b2-sessions.e2e-spec.ts` and `app.e2e-spec.ts`. Fake clocks checked idle limits, the absolute admin limit, rotation and mobile behavior. Isolated fixtures checked revocation, audit, disabled responses and public feature caching. |
+| U-25 direct pagination probe | PASS | 13 empty-list cases through PHR repository, practitioner directory and appointment service functions with synthetic storage. |
+| Zero-trust DB E2E | BLOCKED | The suite exited 1 after 44 failures during database setup. Prisma reported `P1001` and the configured loopback port `55484` had no listener. Live database authorization and concurrency remain unverified. |
+| OpenAPI export | PASS | Generated from isolated environment configuration. All 121 existing paths remain and the six new paths have HTTP 200 schemas. |
+| Git whitespace check | PASS | `git diff --check` exited 0. |
+| Neon development verification and migration | BLOCKED | Prisma’s offline schema diff confirmed the four additive columns. The configured database URLs point to loopback. The reviewed SQL awaits a verified Neon development target and execution approval. Backfill count is pending. |
+
+The isolated tests verify sign-in email dispatch to the mail service. Delivery through a real mail provider requires live verification. Existing v1 response shapes are retained pending any separate client rollout.
+
+Final B2 closure reran only `test/b2-sessions.e2e-spec.ts` after strengthening its fixtures. All 10 tests passed. The rotation case now calls `AuthRepository.rotateRefreshToken` against in-memory storage and verifies replacement linkage, family ID, portal, MFA state and both timestamps on a background refresh. The public catalogue case verifies that an unknown database flag is excluded. The PostgreSQL-backed zero-trust suite remains blocked.

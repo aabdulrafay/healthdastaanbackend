@@ -795,7 +795,10 @@
       "when": "Profile is no longer eligible for this change",
       "messageEn": "This profile is unavailable for the proposed change.",
       "messageUr": "اس پروفائل میں مجوزہ تبدیلی دستیاب نہیں ہے۔",
-      "clientAction": "Reload the profile or return to the review queue."
+      "clientAction": "Reload the profile or return to the review queue.",
+      "additionalHttpStatuses": [
+        400
+      ]
     },
     {
       "code": "PRACTITIONER_REFERENCE_UNAVAILABLE",
@@ -805,7 +808,10 @@
       "when": "Active category reference unavailable",
       "messageEn": "Select an active practitioner category.",
       "messageUr": "معالج کا فعال زمرہ منتخب کریں۔",
-      "clientAction": "Reload the category reference list."
+      "clientAction": "Reload the category reference list.",
+      "additionalHttpStatuses": [
+        409
+      ]
     },
     {
       "code": "PRACTITIONER_QUALIFICATION_MISMATCH",
@@ -876,6 +882,86 @@
       "messageEn": "You cannot review this correction request.",
       "messageUr": "آپ اس تصحیح کی درخواست کا جائزہ نہیں لے سکتے۔",
       "clientAction": "Return to the correction inbox."
+    },
+    {
+      "code": "SESSION_IDLE_TIMEOUT",
+      "httpStatus": 401,
+      "availability": "current",
+      "meaning": "Session expired due to inactivity",
+      "when": "An administrator or portal session reached its configured idle limit",
+      "messageEn": "Your session ended due to inactivity. Sign in again to continue.",
+      "messageUr": "آپ کا سیشن غیر فعالیت کی وجہ سے ختم ہو گیا۔ جاری رکھنے کے لیے دوبارہ سائن اِن کریں۔",
+      "clientAction": "Sign in again with valid credentials."
+    },
+    {
+      "code": "SESSION_EXPIRED",
+      "httpStatus": 401,
+      "availability": "current",
+      "meaning": "Session ended",
+      "when": "A session was revoked or reached its credential lifetime or administrator maximum age",
+      "messageEn": "Your session has ended. Sign in again to continue.",
+      "messageUr": "آپ کا سیشن ختم ہو گیا ہے۔ جاری رکھنے کے لیے دوبارہ سائن اِن کریں۔",
+      "clientAction": "Sign in again with valid credentials."
+    },
+    {
+      "code": "FEATURE_DISABLED",
+      "httpStatus": 503,
+      "availability": "current",
+      "meaning": "Feature temporarily disabled",
+      "when": "An administrator disables an individual feature or endpoint",
+      "messageEn": "This feature is temporarily disabled. Try again later.",
+      "messageUr": "یہ سہولت عارضی طور پر بند ہے۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
+      "clientAction": "Try again later or contact support."
+    },
+    {
+      "code": "API_CLIENT_DISABLED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "API client disabled",
+      "when": "Valid client credentials or an existing API access token belong to a disabled API client or an unverified organization",
+      "messageEn": "Your API client is disabled. Contact support for assistance.",
+      "messageUr": "آپ کا اے پی آئی کلائنٹ غیر فعال ہے۔ مدد کے لیے سپورٹ سے رابطہ کریں۔",
+      "clientAction": "Contact support for assistance."
+    },
+    {
+      "code": "SERVICE_TEMPORARILY_DISABLED",
+      "httpStatus": 503,
+      "availability": "current",
+      "meaning": "Service temporarily disabled",
+      "when": "An administrator disables a group of endpoints such as appointments",
+      "messageEn": "This service is temporarily disabled. Try again later.",
+      "messageUr": "یہ سروس عارضی طور پر بند ہے۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
+      "clientAction": "Try again later or contact support."
+    },
+    {
+      "code": "NETWORK_UNAVAILABLE",
+      "httpStatus": 0,
+      "availability": "client-only",
+      "meaning": "Network connection unavailable",
+      "when": "The client has no network connection",
+      "messageEn": "Network is unavailable. Check your connection and try again.",
+      "messageUr": "نیٹ ورک دستیاب نہیں ہے۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Check your network connection and retry."
+    },
+    {
+      "code": "REQUEST_TIMEOUT",
+      "httpStatus": 0,
+      "availability": "client-only",
+      "meaning": "Request timed out",
+      "when": "The client exceeded its request deadline",
+      "messageEn": "The request timed out. Try again.",
+      "messageUr": "درخواست کا مقررہ وقت ختم ہو گیا۔ دوبارہ کوشش کریں۔",
+      "clientAction": "Retry the request."
+    },
+    {
+      "code": "SERVER_UNREACHABLE",
+      "httpStatus": 0,
+      "availability": "client-only",
+      "meaning": "Server unreachable",
+      "when": "The network is available but the backend could not be reached",
+      "messageEn": "The server is unreachable. Try again later.",
+      "messageUr": "سرور سے رابطہ نہیں ہو سکا۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
+      "clientAction": "Retry later or contact support."
     }
   ]
 }

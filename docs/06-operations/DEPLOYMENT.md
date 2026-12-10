@@ -97,3 +97,7 @@ The `Documentation` workflow runs `Markdown internal links` (`markdown-links`) o
 ## CI isolation
 
 Backend CI and the deployment verification job use a loopback HAPI FHIR address, a disposable PostgreSQL service, an explicit `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) application role provisioned after migrations and seeding, and `RUN_DB_TESTS=true` so all 14 RLS integration tests execute on every CI run. This configuration applies to verification. The deployment webhook and real-patient release gates are governed by the release policy above.
+
+### B2 session rollout
+
+Confirm the Neon development branch and review the [additive session SQL](../../prisma/migrations/20261210120000_session_activity_limits/migration.sql) before running the migration. The [database recovery note](../02-architecture/DATABASE.md#b2-migration-review-and-recovery) describes rollback and records the backfill count. Configure the optional [session timing settings](ENVIRONMENTS.md#b2-session-defaults) or keep their defaults. Validate administrator MFA sign-in and session expiry with synthetic accounts.

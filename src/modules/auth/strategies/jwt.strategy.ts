@@ -1,4 +1,6 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Request } from 'express';
+import { SessionService } from '../session.service';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -29,6 +31,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
     private readonly configService: ConfigService,
     private readonly authRepository: AuthRepository,
+    private readonly sessions: SessionService,
   ) {
     const secret =
       configService.get<string>('app.jwt.accessSecret') ||
@@ -40,12 +43,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      ignoreExpiration: false,
+      ignoreExpiration: true,
+      passReqToCallback: true,
       secretOrKey: secret,
     });
   }
 
-  async validate(payload: JwtPayload) {
+  async validate(request: Request, payload: JwtPayload) {
+    const accessExpired = typeof payload?.exp !== 'number' || payload.exp * 1000 <= Date.now();
     if (!payload?.sub) {
       throw new UnauthorizedException({
         errorCode: 'UNAUTHORIZED',
@@ -60,18 +65,22 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
 
+    if (accessExpired && (payload.type || !payload.fid)) {
+      throw new UnauthorizedException('Access credential has expired.');
+    }
+
     if (payload.type === 'client_credentials') {
       const apiClient = await this.authRepository.findApiClientById(payload.sub);
-      if (!apiClient || apiClient.status !== 'active') {
+      if (!apiClient) {
         throw new UnauthorizedException({
           errorCode: 'UNAUTHORIZED',
-          message: 'API client is missing or revoked',
+          message: 'API client could not be authenticated.',
         });
       }
-      if (!apiClient.organization || apiClient.organization.status !== 'verified') {
-        throw new UnauthorizedException({
-          errorCode: 'UNAUTHORIZED',
-          message: 'API client organization is not verified',
+      if (apiClient.status !== 'active' || apiClient.organization?.status !== 'verified') {
+        throw new ForbiddenException({
+          errorCode: 'API_CLIENT_DISABLED',
+          message: 'Your API client is disabled. Contact support for assistance.',
         });
       }
       return {
@@ -188,23 +197,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (user.status !== 'active') {
       throw new UnauthorizedException({
         errorCode: 'UNAUTHORIZED',
-        message: user.blockedReason
-          ? `Account is ${user.status}: ${user.blockedReason}`
-          : `Account is ${user.status}`,
+        message: 'Account is unavailable. Contact support if you need help.'
       });
-    }
-
-    if (typeof this.authRepository.hasActiveSessionInFamily === 'function') {
-      const hasActiveSession = await this.authRepository.hasActiveSessionInFamily(
-        payload.sub,
-        payload.fid,
-      );
-      if (!hasActiveSession) {
-        throw new UnauthorizedException({
-          errorCode: 'UNAUTHORIZED',
-          message: 'Session has been revoked',
-        });
-      }
     }
 
     // Recompute active, administrator-approved roles dynamically from live database state
@@ -268,8 +262,18 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         ? `${user.practitioner.givenName} ${user.practitioner.familyName}`.trim()
         : null;
 
+    const foreground =
+      !accessExpired &&
+      (!user.adminProfile || (payload.mfaVerified === true && user.mfaEnabled)) &&
+      request.headers['x-background-request'] !== '1' &&
+      request.route?.path !== '/v1/auth/session';
+    const session = await this.sessions.authenticate(
+      user.id, payload.fid, Boolean(user.adminProfile), foreground, payload.activeRole,
+    );
+    if (accessExpired) throw new UnauthorizedException('Access credential has expired.');
+
     const mfaVerified = Boolean(
-      payload.mfaVerified === true && user.adminProfile && user.mfaEnabled,
+      payload.mfaVerified === true && session.mfaVerified && user.adminProfile && user.mfaEnabled,
     );
 
     return {
@@ -288,6 +292,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       organizationIds: verifiedMemberships.map((m: any) => m.organizationId),
       fid: payload.fid,
       mfaVerified,
+      sessionStatus: session.status,
     };
   }
 }

@@ -76,6 +76,7 @@ async function bootstrap() {
     allowedHeaders: [
       'Origin',
       'X-Requested-With',
+      'X-Background-Request',
       'Content-Type',
       'Accept',
       'Authorization',

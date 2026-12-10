@@ -12,7 +12,7 @@ HealthDastaan runs on **PostgreSQL 16** (Neon managed PostgreSQL in deployed env
 - **`pgcrypto`**: UUID generation (`gen_random_uuid()`) and cryptographic helpers.
 - **`pgvector`**: 384-dimensional vector columns for planned semantic search and RAG (`knowledge_chunks`, `patient_embeddings`).
 - **Fail-Closed Row-Level Security (RLS)**: Enforced via transaction-local PostgreSQL session variables (`set_config(..., true)`) inside `PrismaService.withContext()`.
-- **Current Prisma schema draft**: **63 models** and **58 enums**; **24 SQL migrations** are present. The additional schema models/enums are not yet represented by an applied migration. The RLS tables/policies described below reflect only the migrated baseline. Review and approve the exact additive SQL, recovery note, grants, and fail-closed RLS policies before applying anything to Neon development.
+- **Current Prisma schema draft**: **63 models** and **58 enums**; **25 SQL migrations** are present. The additional schema models/enums are not yet represented by an applied migration. The RLS tables/policies described below reflect only the migrated baseline. Review and approve the exact additive SQL, recovery note, grants, and fail-closed RLS policies before applying anything to Neon development.
 
 ### CR-02 additive migration design (draft, not executed)
 
@@ -163,3 +163,9 @@ Use a PascalCase Prisma model and map it to the existing plural snake_case table
 ### Pending CR-02 schema review
 
 The current worktree adds practitioner reference tables, record-version and correction-request tables, profile-change requests, and identity-country fields to `schema.prisma`. These are schema drafts only: there is no generated migration SQL or recovery note, no migration has run, and the new record/request tables do not yet have reviewed fail-closed RLS policies. Obtain approval of the exact additive SQL and recovery note before applying anything to the Neon development branch. Do not deploy the corresponding routes before schema, privileges, and RLS are verified.
+
+### B2 migration review and recovery
+
+Review [20261210120000_session_activity_limits](../../prisma/migrations/20261210120000_session_activity_limits/migration.sql) before applying it to the confirmed Neon development branch. The migration adds four nullable columns to `refresh_tokens` in one transaction and uses the earliest stored creation timestamp in each live token family. Because qualifying historical activity was never recorded, that timestamp is the conservative baseline for inactivity. Existing legacy administrative and professional-only accounts use the portal suggested by their stored account role. A legacy patient-role row keeps an unspecified portal to preserve mobile use.
+
+A failed transaction rolls back its DDL and backfill together. If application rollout fails after the migration commits, restore the prior application build and keep the additive columns and values. Verify the applied migration and count rows with `session_created_at IS NOT NULL` immediately after migration and before starting the new application. Save the count with the deployment record. Pending, unrelated schema drafts require their own review.

@@ -148,6 +148,16 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
 | `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | — |
 
+
+B2 adds four nullable columns to the existing session table. The application scopes protected session queries to the authenticated owner within a transaction.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `session_created_at` | `TIMESTAMPTZ(6)` | Original creation across refresh-token rotation. |
+| `last_activity_at` | `TIMESTAMPTZ(6)` | Latest qualifying authenticated request, carried forward unchanged during refresh. |
+| `session_portal` | `TEXT` | `admin`, `doctor`, `org` or `mobile`. Legacy patient-role sessions may be null. |
+| `session_expiry_code` | `TEXT` | Terminal `SESSION_IDLE_TIMEOUT` or `SESSION_EXPIRED` on the revoked session row. |
+
 ### Table 5: `verification_codes` — RLS: **NO**
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
 |---|---|---|---|---|---|---|
