@@ -113,3 +113,9 @@ All `S2-01` through `S2-08` controls are implemented and verified in [DEFECTS.md
 
 
 Feature flag changes require an MFA-verified administrator with the API control or super-admin role. Login and consent withdrawal remain available, and rejected disablement attempts are audited. Unknown operational flags fail closed.
+
+### Session inactivity and absolute expiry
+
+The Passport JWT strategy checks the server-side session family on every authenticated user request. It inspects the family even when the signed access token has expired so the server can distinguish inactivity from ordinary access-token expiry. An expired access token never authorizes an operation or advances activity. Administrator guards require both live MFA enrollment and MFA verification on the token and session record.
+
+Session mutations serialize per user in a PostgreSQL transaction. A device-level revocation is scoped to the authenticated owner and stable family ID. Another administrator’s sessions require verified super-admin access and a reason. The public feature catalogue exposes availability and generic messages only. Operational reasons remain in the admin audit and feature management views.

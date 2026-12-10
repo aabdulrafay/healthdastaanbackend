@@ -70,3 +70,18 @@ Handle `403 WRONG_PORTAL` using the optional top-level `destination` field. Use 
 Branch on login's HTTP status and `errorCode`. Ordinary `403` denials use the standard error envelope. Ordinary OTP success returns `message`, `userId`, and, where applicable, `roles` and `organizationId`. Both application outcomes issue only the scoped application credential. Keep it separate from access and refresh tokens and out of logs and telemetry. The browser BFF exposes only application state to JavaScript, and mobile keeps the credential in secure storage.
 
 See the [validation specification](../../05-quality/VALIDATION_SPEC.md) for field constraints and the [priority use cases](../../01-requirements/USE_CASES.md) for required rejections.
+
+## Session controls and public features
+
+| Method | Path | Access | Contract |
+|---|---|---|---|
+| `GET` | `/v1/auth/session` | Human JWT and MFA for admins | Returns `remainingSeconds`, `idleRemainingSeconds` and `maxAgeRemainingSeconds`. Polling leaves activity unchanged. |
+| `GET` | `/v1/auth/sessions` | Human JWT and MFA for admins | Lists own active sessions by stable ID, with browser/device label, creation, latest activity and current flag. |
+| `DELETE` | `/v1/auth/sessions/:id` | Own session and MFA for admins | Revokes the selected session. Unknown or another user's session returns `404`. |
+| `POST` | `/v1/auth/sessions/sign-out-others` | Human JWT and MFA for admins | Revokes all other own sessions and returns `{ revokedCount }`. |
+| `POST` | `/v1/admin/admins/:id/sessions/revoke` | MFA-verified `super_admin` | Revokes another administrator's sessions. Requires a trimmed reason of 1–500 characters and records it in the audit. |
+| `GET` | `/v1/features` | Public | Returns an array of `{ key, enabled, message }`. Cache for 60 seconds. |
+
+Send `X-Background-Request: 1` on BFF polling and other unattended requests. Refresh checks expiry without advancing foreground activity. The session status route uses `Cache-Control: no-store`. Treat `SESSION_IDLE_TIMEOUT` and `SESSION_EXPIRED` as terminal authentication states and clear local/BFF session state. For ordinary access-token expiry, refresh once and retry the original foreground request.
+
+The API-client exchange returns `403 API_CLIENT_DISABLED` after valid credentials identify a revoked client or an unverified organization. Requests using an existing API client token are checked against live status. An individual feature denial returns `503 FEATURE_DISABLED` with a top-level `feature`. A disabled route group returns `503 SERVICE_TEMPORARILY_DISABLED`.

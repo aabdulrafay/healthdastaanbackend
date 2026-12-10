@@ -401,7 +401,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 1,
+          totalPages: Math.ceil(total / limit),
         },
       };
     });
@@ -523,7 +523,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 1,
+          totalPages: Math.ceil(total / limit),
         },
       };
     });
@@ -635,7 +635,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 1,
+          totalPages: Math.ceil(total / limit),
         },
       };
     });
@@ -751,7 +751,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 1,
+          totalPages: Math.ceil(total / limit),
         },
       };
     });
@@ -852,7 +852,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 1,
+          totalPages: Math.ceil(total / limit),
         },
       };
     });
@@ -960,7 +960,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 1,
+          totalPages: Math.ceil(total / limit),
         },
       };
     });
@@ -1082,7 +1082,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit) || 1,
+          totalPages: Math.ceil(total / limit),
         },
       };
     });

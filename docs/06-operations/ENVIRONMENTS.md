@@ -93,3 +93,13 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | **Email (`EMAIL_API_KEY`)** | Empty (simulation mode) | Empty or sandbox domain | Verified Resend API key |
 | **Console OTP (`OTP_CONSOLE_ENABLED` / `OTP_CONSOLE_UNTIL`)** | Optional (`false` by default) | Temporary `true` until Gate G3 with `OTP_CONSOLE_UNTIL` set | **Must be `false` (OFF)** before real users |
 | **Swagger (`/v1/docs`)** | Enabled | Optional (`ENABLE_SWAGGER=false` recommended) | Disabled (`NODE_ENV=production`) |
+
+### B2 session defaults
+
+| Variable | Default | Effect |
+|---|---:|---|
+| `ADMIN_IDLE_TIMEOUT_MINUTES` | 15 | Administrator inactivity limit |
+| `ADMIN_SESSION_MAX_HOURS` | 8 | Administrator session lifetime from its original sign-in |
+| `PORTAL_IDLE_TIMEOUT_MINUTES` | 30 | Doctor and organization portal inactivity limit |
+
+Each setting takes a positive integer. Apply reviewed session SQL to the confirmed Neon development branch before restarting the backend with session enforcement.

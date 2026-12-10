@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ApprovalStatus, OrganizationStatus, Prisma, User, UserStatus } from '@prisma/client';
+import { lockRefreshSessions } from 'src/database/refresh-session-lock';
 import { PrismaService } from 'src/database/prisma.service';
 import { ListPractitionersQueryDto, ListUsersQueryDto } from './dto';
 
@@ -147,8 +148,9 @@ export class AdminRepository {
   }
 
   async revokeUserTokens(userId: string, tx?: Prisma.TransactionClient): Promise<number> {
-    const client = tx || this.prisma;
-    const result = await client.refreshToken.updateMany({
+    if (!tx) return this.transaction((client) => this.revokeUserTokens(userId, client));
+    await lockRefreshSessions(tx, userId);
+    const result = await tx.refreshToken.updateMany({
       where: {
         userId,
         revokedAt: null,
@@ -500,6 +502,7 @@ export class AdminRepository {
 
       let revokedTokensCount = 0;
       if (!isApproved) {
+        await lockRefreshSessions(tx, updated.userId);
         const revoked = await tx.refreshToken.updateMany({
           where: { userId: updated.userId, revokedAt: null },
           data: { revokedAt: now },
@@ -553,6 +556,7 @@ export class AdminRepository {
         where: { userId, consumedAt: null },
         data: { consumedAt: new Date() },
       });
+      await lockRefreshSessions(tx, userId);
       const revoked = await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
