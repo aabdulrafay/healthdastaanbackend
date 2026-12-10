@@ -1,6 +1,6 @@
 # Environment Configuration Reference
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
+> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
 
 Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.validation.ts`). Missing required keys or key reuse (`CNIC_ENCRYPTION_KEY === CNIC_HMAC_SECRET`) prevents the application from booting.
 
@@ -19,6 +19,7 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | `ENABLE_SWAGGER` | No | `true` in non-prod; `false` in prod | Explicitly enable/disable `/v1/docs` Swagger UI |
 | `DEFAULT_LOCALE` | No | `en-PK` | Regional default locale |
 | `DEFAULT_TIMEZONE` | No | `Asia/Karachi` | Default timezone |
+| `RECORD_EDIT_WINDOW_HOURS` | No | `24` | Maximum age in hours for directly editing a patient-entered record; older changes require a reason and are recorded as amendments. |
 
 ---
 

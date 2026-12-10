@@ -26,6 +26,7 @@ describe('AdminService', () => {
       deleteAdminUser: jest.fn(),
       findPractitioners: jest.fn(),
       findPractitionerById: jest.fn(),
+      recordPmdcRegisterCheck: jest.fn(),
       updatePractitionerVerification: jest.fn(),
     } as any;
 
@@ -339,8 +340,18 @@ describe('AdminService', () => {
         givenName: 'Tariq',
         familyName: 'Mahmood',
         verificationStatus: 'pending',
+        pmdcRegisterCheckedByUserId: 'admin-1',
+        pmdcRegisterCheckedAt: new Date(),
         user: { id: 'doc-user-1', email: 'tariq@clinic.pk', status: 'active' },
         credentials: [{ id: 'cred-1', docType: 'pmdc_license', status: 'pending' }],
+        categoryReference: {
+          code: 'medical_doctor',
+          active: true,
+          qualifications: [{ qualificationCode: 'MBBS' }],
+          specializations: [{ specializationCode: 'general_medicine' }],
+        },
+        qualifications: [{ qualificationCode: 'MBBS' }],
+        specializations: [{ specializationCode: 'general_medicine' }],
       } as any);
       adminRepository.updatePractitionerVerification.mockResolvedValue({
         conflict: false,
@@ -359,6 +370,20 @@ describe('AdminService', () => {
       expect((res as any).verified).toBeUndefined();
       expect(res.verificationStatus).toBe('approved');
       expect(res.verifiedByUserId).toBe('admin-1');
+    });
+
+    it('refuses approval until the manual PMDC register check is recorded', async () => {
+      adminRepository.findPractitionerById.mockResolvedValue({
+        id: 'prac-1',
+        userId: 'doc-user-1',
+        verificationStatus: 'pending',
+        user: { id: 'doc-user-1', status: 'active' },
+        credentials: [{ id: 'cred-1' }],
+      } as any);
+
+      await expect(service.approvePractitioner('prac-1', 'admin-1')).rejects.toMatchObject({
+        response: expect.objectContaining({ errorCode: 'PMDC_CHECK_REQUIRED' }),
+      });
     });
 
     it('should reject approval when practitioner has no uploaded credentials (S2-05)', async () => {

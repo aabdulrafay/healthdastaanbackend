@@ -1,25 +1,41 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
-  Length,
-  Matches,
-  MinLength,
+  MaxLength,
 } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsDateOfBirth,
+  IsPersonName,
+  IsIsoCountryCode,
+  IsPmdcNumberForAuthority,
+  IsQualificationYearAfterDob,
+  normalizeCountryCode,
+  normalizePersonName,
+  normalizeRegistrationAuthority,
+  normalizeRegistrationNumber,
+} from 'src/common/validators';
 import { PractitionerCategoryDto } from './register-practitioner.dto';
 
 export class AddPractitionerRoleDto {
   @ApiProperty({ example: '12345-P', description: 'Medical council registration / license number' })
   @IsNotEmpty({ message: 'registrationNumber is required' })
   @IsString()
-  @Length(3, 50, { message: 'registrationNumber must be between 3 and 50 characters' })
+  @Transform(({ value, obj }) => normalizeRegistrationNumber(value, obj))
+  @IsPmdcNumberForAuthority()
   registrationNumber: string;
 
   @ApiPropertyOptional({ example: 'PMDC', default: 'PMDC' })
   @IsOptional()
   @IsString()
+  @Transform(({ value }) => normalizeRegistrationAuthority(value))
   registrationAuthority?: string;
 
   @ApiPropertyOptional({
@@ -29,15 +45,15 @@ export class AddPractitionerRoleDto {
   })
   @IsOptional()
   @IsString()
-  @Length(2, 2, { message: 'registrationCountry must be a 2-letter ISO country code' })
-  @Matches(/^[A-Za-z]{2}$/, { message: 'registrationCountry must be a valid 2-letter code' })
+  @Transform(({ value }) => normalizeCountryCode(value))
+  @IsIsoCountryCode()
   registrationCountry?: string;
 
   @ApiPropertyOptional({ example: 'PK', description: 'Snake case alias for registrationCountry' })
   @IsOptional()
   @IsString()
-  @Length(2, 2, { message: 'registration_country must be a 2-letter ISO country code' })
-  @Matches(/^[A-Za-z]{2}$/, { message: 'registration_country must be a valid 2-letter code' })
+  @Transform(({ value }) => normalizeCountryCode(value))
+  @IsIsoCountryCode()
   registration_country?: string;
 
   @ApiProperty({
@@ -56,6 +72,63 @@ export class AddPractitionerRoleDto {
   @IsString()
   qualification?: string;
 
+  @ApiPropertyOptional({
+    example: 'medical_doctor',
+    description: 'Reviewed practitioner category reference code',
+  })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  categoryReferenceCode?: string;
+
+  @ApiPropertyOptional({
+    example: 'BSc (Hons) Human Nutrition and Dietetics',
+    description: 'Free-text qualification details required when selecting the Other qualification option',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  otherQualificationText?: string;
+
+  @ApiPropertyOptional({ example: '1985-06-20' })
+  @IsOptional()
+  @IsString()
+  @IsDateOfBirth()
+  dateOfBirth?: string;
+
+  @ApiPropertyOptional({ example: '1985-06-20' })
+  @IsOptional()
+  @IsString()
+  @IsDateOfBirth()
+  dob?: string;
+
+  @ApiPropertyOptional({
+    example: 2012,
+    description: 'Award year; requires dateOfBirth/dob and must be at least 16 years later.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsQualificationYearAfterDob()
+  qualificationYear?: number;
+
+  @ApiPropertyOptional({ type: [String], description: 'Qualification reference codes; active reviewed references only.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  qualificationCodes?: string[];
+
+  @ApiPropertyOptional({ type: [String], description: 'Specialization reference codes; active reviewed references only.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  specializationCodes?: string[];
+
   @ApiPropertyOptional({ example: 'Experienced primary care physician.' })
   @IsOptional()
   @IsString()
@@ -64,18 +137,22 @@ export class AddPractitionerRoleDto {
   @ApiPropertyOptional({ example: 'Dr. Ayesha Siddiqui' })
   @IsOptional()
   @IsString()
-  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   fullName?: string;
 
   @ApiPropertyOptional({ example: 'Ayesha' })
   @IsOptional()
   @IsString()
-  @MinLength(1, { message: 'givenName cannot be empty' })
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   givenName?: string;
 
   @ApiPropertyOptional({ example: 'Siddiqui' })
   @IsOptional()
   @IsString()
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   familyName?: string;
 
   @ApiPropertyOptional({

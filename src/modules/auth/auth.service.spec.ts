@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { generateSync } from 'otplib';
-import { encryptSecret } from 'src/common/utils/cnic-crypto.util';
+import { encryptCnic, encryptSecret } from 'src/common/utils/cnic-crypto.util';
 import * as crypto from 'crypto';
 import { IdentifierType, UserRole } from '@prisma/client';
 import { AuthService } from './auth.service';
@@ -207,6 +207,240 @@ describe('AuthService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('getProfile identity masking', () => {
+    it('returns a masked CNIC for the patient profile, never the full value', async () => {
+      const identity = '3520212345671';
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.cnic,
+              verifiedStatus: 'verified',
+              value: identity,
+            },
+          ],
+        },
+      } as any);
+
+      const profile = await service.getProfile(mockUser.id, 'patient');
+
+      expect(profile.identityNumberMasked).toBe('*****-*******-1');
+      expect(JSON.stringify(profile)).not.toContain(identity);
+    });
+
+    it('returns a masked CNIC for the practitioner profile', async () => {
+      const identity = '3520212345671';
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockPractitionerUser,
+        practitioner: {
+          ...mockPractitionerUser.practitioner,
+          nationalIdEncrypted: encryptCnic(
+            identity,
+            '12345678901234567890123456789012',
+          ),
+          nationalIdType: IdentifierType.cnic,
+        },
+      } as any);
+
+      const profile = await service.getProfile(mockPractitionerUser.id, 'practitioner');
+
+      expect(profile.identityNumberMasked).toBe('*****-*******-1');
+      expect(JSON.stringify(profile)).not.toContain(identity);
+    });
+
+    it('shows only the last four passport characters in the patient profile', async () => {
+      const identity = 'AB1234567';
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.passport,
+              verifiedStatus: 'verified',
+              value: identity,
+            },
+          ],
+        },
+      } as any);
+
+      const profile = await service.getProfile(mockUser.id, 'patient');
+
+      expect(profile.identityNumberMasked).toBe('*****4567');
+      expect(JSON.stringify(profile)).not.toContain(identity);
+    });
+
+    it('does not expose malformed short passport identifiers', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.passport,
+              verifiedStatus: 'verified',
+              value: 'AB12',
+            },
+          ],
+        },
+      } as any);
+
+      const profile = await service.getProfile(mockUser.id, 'patient');
+
+      expect(profile.identityNumberMasked).toBe('****');
+      expect(JSON.stringify(profile)).not.toContain('AB12');
+    });
+
+    it('masks a verified foreign national ID without exposing its plain value', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.foreign_national_id,
+              verifiedStatus: 'verified',
+              value: encryptSecret('AB12CD34', '12345678901234567890123456789012'),
+              issuingCountry: 'GB',
+            },
+          ],
+        },
+      } as any);
+
+      const profile = await service.getProfile(mockUser.id, 'patient');
+
+      expect(profile.identityNumberMasked).toBe('****CD34');
+      expect(JSON.stringify(profile)).not.toContain('AB12CD34');
+    });
+  });
+
+  describe('revealOwnIdentity', () => {
+    it('requires the current password and audits a successful one-time reveal', async () => {
+      const identity = '3520212345671';
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.cnic,
+              verifiedStatus: 'verified',
+              value: encryptCnic(identity, '12345678901234567890123456789012'),
+              issuingCountry: 'PK',
+            },
+          ],
+        },
+      } as any);
+
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'patient', {
+          currentPassword: 'WrongPassword123!',
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          errorCode: 'IDENTITY_RECONFIRMATION_REQUIRED',
+        }),
+      });
+
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.cnic,
+              verifiedStatus: 'verified',
+              value: encryptCnic(identity, '12345678901234567890123456789012'),
+              issuingCountry: 'PK',
+            },
+          ],
+        },
+      } as any);
+
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'patient', {
+          currentPassword: 'CorrectPassword123!',
+        }),
+      ).resolves.toEqual({
+        identityType: IdentifierType.cnic,
+        issuingCountry: 'PK',
+        value: '35202-1234567-1',
+      });
+      expect(auditService.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorUserId: mockUser.id,
+          actionCode: 'IDENTITY_REVEALED',
+          resourceType: 'identity',
+        }),
+      );
+      expect(JSON.stringify(auditService.log.mock.calls)).not.toContain(identity);
+    });
+
+    it('reveals a passport with its issuing country and never stores the number in the audit', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.passport,
+              verifiedStatus: 'verified',
+              value: encryptSecret('AB12CD34', '12345678901234567890123456789012'),
+              issuingCountry: 'GB',
+            },
+          ],
+        },
+      } as any);
+
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'patient', {
+          currentPassword: 'CorrectPassword123!',
+        }),
+      ).resolves.toEqual({
+        identityType: IdentifierType.passport,
+        issuingCountry: 'GB',
+        value: 'AB12CD34',
+      });
+      expect(JSON.stringify(auditService.log.mock.calls)).not.toContain('AB12CD34');
+    });
+
+    it('denies reveal for a non-identity role', async () => {
+      repository.findUserById.mockResolvedValueOnce({ ...mockUser } as any);
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'org_staff', {
+          currentPassword: 'CorrectPassword123!',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(auditService.log).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when identity reveal auditing is unavailable', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockUser,
+        patient: {
+          ...mockUser.patient,
+          identifiers: [
+            {
+              idType: IdentifierType.cnic,
+              verifiedStatus: 'verified',
+              value: encryptCnic('3520212345671', '12345678901234567890123456789012'),
+              issuingCountry: 'PK',
+            },
+          ],
+        },
+      } as any);
+      (auditService.log as jest.Mock).mockRejectedValueOnce(new Error('audit unavailable'));
+
+      await expect(
+        service.revealOwnIdentity(mockUser.id, 'patient', {
+          currentPassword: 'CorrectPassword123!',
+        }),
+      ).rejects.toThrow();
+    });
+  });
+
   describe('registerPatient (OTP-first)', () => {
     it('should return a field-specific email conflict without exposing the existing account', async () => {
       repository.findUserByEmail.mockResolvedValueOnce(mockUser);
@@ -357,6 +591,7 @@ describe('AuthService', () => {
           nationality_code: 'US',
           fullName: 'Passport User',
           nationalId: 'AB1234567',
+          nationalIdIssuingCountry: 'US',
         }),
       ).rejects.toMatchObject({
         response: expect.objectContaining({

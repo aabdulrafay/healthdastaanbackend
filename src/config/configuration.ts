@@ -76,4 +76,5 @@ export default registerAs('app', () => ({
     locale: process.env.DEFAULT_LOCALE || 'en-PK',
     timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Karachi',
   },
+  recordEditWindowHours: parseInt(process.env.RECORD_EDIT_WINDOW_HOURS || '24', 10),
 }));

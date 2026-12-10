@@ -327,6 +327,18 @@ export class AdminRepository {
     return this.prisma.practitioner.findUnique({
       where: { id },
       include: {
+        categoryReference: {
+          include: {
+            qualifications: true,
+            specializations: true,
+          },
+        },
+        qualifications: {
+          include: { qualification: true },
+        },
+        specializations: {
+          include: { specialization: true },
+        },
         user: {
           select: {
             id: true,
@@ -353,6 +365,24 @@ export class AdminRepository {
     });
   }
 
+  async recordPmdcRegisterCheck(practitionerId: string, adminUserId: string) {
+    return this.prisma.withContext({ userId: adminUserId, isAdmin: true }, (tx) =>
+      tx.practitioner.update({
+        where: { id: practitionerId },
+        data: {
+          pmdcRegisterCheckedByUserId: adminUserId,
+          pmdcRegisterCheckedAt: new Date(),
+        },
+        select: {
+          id: true,
+          registrationAuthority: true,
+          pmdcRegisterCheckedByUserId: true,
+          pmdcRegisterCheckedAt: true,
+        },
+      }),
+    );
+  }
+
   async findPractitionerCredentialById(practitionerId: string, credentialId: string) {
     return this.prisma.practitionerCredential.findFirst({
       where: {
@@ -373,6 +403,7 @@ export class AdminRepository {
       requireApproved?: boolean;
       previousStatus?: ApprovalStatus;
       actionCode?: string;
+      acceptOtherQualification?: boolean;
     },
   ) {
     const isApproved = params.status === ApprovalStatus.approved;
@@ -496,6 +527,7 @@ export class AdminRepository {
             previousStatus: params.previousStatus ?? null,
             newStatus: params.status,
             reason: params.reason || null,
+            acceptedOtherQualification: params.acceptOtherQualification === true,
             revokedTokensCount,
           },
         },

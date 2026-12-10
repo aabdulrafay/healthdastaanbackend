@@ -1,6 +1,6 @@
 # API Overview & Standards
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** OpenAPI/Swagger usage, standard success and error envelopes, pagination, date/enum/ID conventions, rate limits, and API guides
+> **Status:** Partial update · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** OpenAPI/Swagger usage, standard success and error envelopes, pagination, date/enum/ID conventions, rate limits, and API guides
 
 ---
 
@@ -8,7 +8,7 @@
 
 - **Base URL (Local)**: `http://localhost:3000/v1` (global URI prefix `/v1`, configured in `src/main.ts`).
 - **Interactive Swagger UI**: `http://localhost:3000/v1/docs` — enabled when `NODE_ENV !== 'production'` or `ENABLE_SWAGGER=true`.
-- **Machine-Readable Contract**: [openapi.json](openapi.json) (`OpenAPI 3.0.0`, **82 paths**, **106 operations**, **65 schemas**).
+- **Machine-Readable Contract**: [openapi.json](openapi.json) (`OpenAPI 3.0.0`, **112 paths**, **137 operations**, **96 schemas**).
   - Regenerate after any controller/DTO change: `npm run openapi:export` (runs `scripts/export-openapi.ts`).
   - Zero-drift check: `test/zero-trust.e2e-spec.ts` asserts 1:1 parity between live NestJS routes, `docs/03-api/openapi.json`, and [API_CATALOGUE.md](API_CATALOGUE.md).
 
@@ -65,7 +65,7 @@
 ```
 
 - Prisma errors map uniformly: `P2002` → `409 CONFLICT`, `P2025` → `404 NOT_FOUND`, `P2003` → `400 BAD_REQUEST`, other known Prisma errors → `400 DATABASE_ERROR` (details masked in production).
-- Resolve user-facing copy by `errorCode` from the [error catalogue](ERROR_CATALOGUE.md) or [JSON registry](error-codes.json). Keep raw `message` out of UI and use `requestId` as the support reference.
+- Resolve user-facing copy by `errorCode` from the [error catalogue](ERROR_CATALOGUE.md) or [JSON registry](error-codes.json). Validation failures additionally return field-level `{ field, errorCode, message }` entries in `errors`; see [validation rules](VALIDATION_RULES.md) and [validation-rules.json](validation-rules.json). Keep raw `message` out of UI and use `requestId` as the support reference.
 
 ---
 

@@ -2155,6 +2155,8 @@ Source A contains 108 numbered FRs and two NFRs, without per-row phase tags desp
 
 ## 6.1 Major requirement changes
 
+Approved refinement requirements CR-02-09 through CR-02-13 supplement this baseline and are specified in [CR-02_REFINEMENT_RULES.md](CR-02_REFINEMENT_RULES.md). Their validation, capability, identity-reveal, record-correction, and locked-field acceptance scenarios are summarized in [USE_CASES.md](USE_CASES.md#cr-02-0913-supplemental-acceptance-scenarios). Implementation and test status is recorded separately in the RTM; this SRS reference does not imply completion.
+
 | **Old reference**            | **Revised reference**                           | **Change / rationale**                                                                                        |
 | ---------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | FR-004–007, 017–024          | FR-004–007, 109, 166, 178                       | Separate data entry from view; correct BMI formula; source and units explicit.                                |

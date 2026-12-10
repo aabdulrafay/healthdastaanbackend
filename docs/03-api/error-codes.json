@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-08",
+  "lastUpdated": "2026-12-10",
   "fallback": {
     "codePattern": "HTTP_<statusCode>",
     "messageEn": "We could not complete this request.",
@@ -436,6 +436,446 @@
       "messageEn": "This contact value is already verified.",
       "messageUr": "رابطے کی اس معلومات کی پہلے ہی تصدیق ہو چکی ہے۔",
       "clientAction": "Prompt the user to choose a new value if they intend to change the contact."
+    },
+    {
+      "code": "PHONE_NUMBER_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Pakistani mobile format invalid",
+      "when": "A contact phone is not one of the supported Pakistani mobile forms",
+      "messageEn": "Enter a valid Pakistani mobile number.",
+      "messageUr": "درست پاکستانی موبائل نمبر درج کریں۔",
+      "clientAction": "Show inline beside the phone field."
+    },
+    {
+      "code": "CONTACT_IDENTIFIER_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Contact identifier invalid",
+      "when": "Login, OTP, or password-recovery identifier is not a valid email, supported Pakistani mobile, or permitted CNIC value",
+      "messageEn": "Enter a valid email address, Pakistani mobile number, or permitted CNIC.",
+      "messageUr": "درست ای میل، پاکستانی موبائل نمبر یا مجاز شناختی کارڈ نمبر درج کریں۔",
+      "clientAction": "Show inline beside the identifier field; international phone numbers are not supported."
+    },
+    {
+      "code": "EMAIL_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Email format invalid",
+      "when": "Email is malformed or exceeds 254 characters",
+      "messageEn": "Enter a valid email address.",
+      "messageUr": "درست ای میل ایڈریس درج کریں۔",
+      "clientAction": "Show inline beside the email field."
+    },
+    {
+      "code": "NAME_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Person name invalid",
+      "when": "Name is outside the 2–100 character English/Urdu letter allowlist",
+      "messageEn": "Enter a name using 2 to 100 letters.",
+      "messageUr": "2 سے 100 حروف پر مشتمل نام درج کریں۔",
+      "clientAction": "Show inline beside the name field."
+    },
+    {
+      "code": "DATE_OF_BIRTH_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Date of birth invalid",
+      "when": "Date is malformed, in the future, or over 120 years old",
+      "messageEn": "Enter a valid date of birth.",
+      "messageUr": "تاریخِ پیدائش درست درج کریں۔",
+      "clientAction": "Show inline beside the date field."
+    },
+    {
+      "code": "CNIC_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "CNIC format invalid",
+      "when": "CNIC is not exactly 13 digits, with or without the accepted dashes",
+      "messageEn": "Enter 13 CNIC digits.",
+      "messageUr": "شناختی کارڈ کے 13 ہندسے درج کریں۔",
+      "clientAction": "Show inline beside the CNIC field. No checksum is used."
+    },
+    {
+      "code": "PASSPORT_NUMBER_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Passport or foreign ID invalid",
+      "when": "Value is not 6–9 letters or digits",
+      "messageEn": "Enter 6 to 9 letters or digits.",
+      "messageUr": "6 سے 9 حروف یا ہندسے درج کریں۔",
+      "clientAction": "Show inline beside the identity field."
+    },
+    {
+      "code": "COUNTRY_CODE_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Issuing country invalid",
+      "when": "Issuing country is not an uppercase ISO 3166 alpha-2 code",
+      "messageEn": "Select a valid issuing country.",
+      "messageUr": "درست جاری کنندہ ملک منتخب کریں۔",
+      "clientAction": "Show inline beside the issuing-country field."
+    },
+    {
+      "code": "PMDC_NUMBER_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "PMDC registration format invalid",
+      "when": "PMDC number does not match 1–7 digits, hyphen, 1–2 letters",
+      "messageEn": "Enter the PMDC number in the expected format, such as 12345-P.",
+      "messageUr": "PMDC نمبر مطلوبہ فارمیٹ میں درج کریں، مثلاً 12345-P۔",
+      "clientAction": "Show inline beside the registration-number field."
+    },
+    {
+      "code": "FEE_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Consultation fee invalid",
+      "when": "Fee is fractional or outside PKR 0–50,000",
+      "messageEn": "Enter a whole amount from PKR 0 to PKR 50,000.",
+      "messageUr": "0 سے 50,000 پاکستانی روپے تک مکمل رقم درج کریں۔",
+      "clientAction": "Show inline beside the fee field."
+    },
+    {
+      "code": "FEE_CURRENCY_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Consultation fee currency invalid",
+      "when": "Consultation fee currency is not PKR",
+      "messageEn": "Consultation fees must be denominated in PKR.",
+      "messageUr": "مشاورتی فیس پاکستانی روپے میں ہونی چاہیے۔",
+      "clientAction": "Show inline beside the fee currency."
+    },
+    {
+      "code": "VITAL_VALUE_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Vital measurement invalid",
+      "when": "Vital value or required component is missing or malformed",
+      "messageEn": "Enter a valid measurement.",
+      "messageUr": "درست پیمائش درج کریں۔",
+      "clientAction": "Show inline beside the measurement field."
+    },
+    {
+      "code": "VITAL_VALUE_OUT_OF_RANGE",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Vital measurement outside supported bounds",
+      "when": "Measurement is outside its configured physical validation range",
+      "messageEn": "Check the measurement and its unit.",
+      "messageUr": "پیمائش اور اس کی اکائی دیکھیں۔",
+      "clientAction": "Do not present this as a clinical diagnosis."
+    },
+    {
+      "code": "VITAL_UNIT_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Vital unit invalid",
+      "when": "Unit is unsupported or conflicts with the measurement",
+      "messageEn": "Select a supported measurement unit.",
+      "messageUr": "معاون پیمائشی اکائی منتخب کریں۔",
+      "clientAction": "Show inline beside the unit field."
+    },
+    {
+      "code": "VITAL_MEASUREMENT_TIME_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Measurement time invalid",
+      "when": "Time is malformed, in the future, or before date of birth",
+      "messageEn": "Enter a valid measurement time.",
+      "messageUr": "پیمائش کا درست وقت درج کریں۔",
+      "clientAction": "Show inline beside the measurement time."
+    },
+    {
+      "code": "BLOOD_PRESSURE_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Blood pressure pair invalid",
+      "when": "Systolic is not greater than diastolic or a component is missing",
+      "messageEn": "Check both blood pressure values.",
+      "messageUr": "فشارِ خون کی دونوں قدریں دیکھیں۔",
+      "clientAction": "Show one error for the blood pressure pair."
+    },
+    {
+      "code": "VITAL_CODE_UNSUPPORTED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Vital code unsupported",
+      "when": "Vital measurement uses an unrecognized LOINC code",
+      "messageEn": "Select a supported vital measurement.",
+      "messageUr": "معاون اہم پیمائش منتخب کریں۔",
+      "clientAction": "Keep the measurement unavailable until a supported code is selected."
+    },
+    {
+      "code": "RECORD_NOT_EDITABLE_BY_PATIENT",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Record was not patient-entered",
+      "when": "Patient attempts to change a practitioner- or organization-authored record",
+      "messageEn": "This record cannot be changed by you. Request a correction from its author.",
+      "messageUr": "آپ یہ ریکارڈ تبدیل نہیں کر سکتے۔ مصنف سے تصحیح کی درخواست کریں۔",
+      "clientAction": "Offer a correction-request flow when available."
+    },
+    {
+      "code": "RECORD_AMENDMENT_REASON_REQUIRED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Amendment reason missing",
+      "when": "Patient changes a self-entered record after the edit window without a reason",
+      "messageEn": "Enter a reason for this amendment.",
+      "messageUr": "اس ترمیم کی وجہ درج کریں۔",
+      "clientAction": "Show inline beside the reason field."
+    },
+    {
+      "code": "RECORD_TYPE_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Record history type unsupported",
+      "when": "History route received a resource type without version-history support",
+      "messageEn": "Select a supported record type.",
+      "messageUr": "معاون ریکارڈ کی قسم منتخب کریں۔",
+      "clientAction": "Return to the record and retry with a supported type."
+    },
+    {
+      "code": "PRACTITIONER_CAPABILITY_REQUIRED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Practitioner lacks required capability",
+      "when": "Practitioner category does not grant the requested clinical write capability",
+      "messageEn": "Your practitioner category does not allow this action.",
+      "messageUr": "آپ کے معالج کے زمرے میں اس کارروائی کی اجازت نہیں ہے۔",
+      "clientAction": "Show an access message; do not retry as another role."
+    },
+    {
+      "code": "CAPABILITY_CHANGE_REQUIRED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Capability change missing",
+      "when": "Capability update contains no supported flag",
+      "messageEn": "Select at least one capability to update.",
+      "messageUr": "تبدیلی کے لیے کم از کم ایک صلاحیت منتخب کریں۔",
+      "clientAction": "Keep the update form open and identify missing fields."
+    },
+    {
+      "code": "REFERENCE_NOT_FOUND",
+      "httpStatus": 404,
+      "availability": "current",
+      "meaning": "Practitioner category reference unavailable",
+      "when": "Requested category code does not exist",
+      "messageEn": "This practitioner category is unavailable.",
+      "messageUr": "یہ معالج زمرہ دستیاب نہیں ہے۔",
+      "clientAction": "Refresh reference data and retry only if the category remains active."
+    },
+    {
+      "code": "VALIDATION_FAILED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Validation failed",
+      "when": "DTO fields fail validation and no more specific code is available",
+      "messageEn": "Check your entries and try again.",
+      "messageUr": "اپنی درج کردہ معلومات دیکھیں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Use errors[] for field-level recovery."
+    },
+    {
+      "code": "IDENTITY_RECONFIRMATION_REQUIRED",
+      "httpStatus": 401,
+      "availability": "current",
+      "meaning": "Identity re-confirmation failed",
+      "when": "Current-password verification for the reveal flow fails",
+      "messageEn": "Re-confirm your identity and try again.",
+      "messageUr": "اپنی شناخت کی دوبارہ تصدیق کریں اور دوبارہ کوشش کریں۔",
+      "clientAction": "Keep the full identity value hidden."
+    },
+    {
+      "code": "IDENTITY_NOT_FOUND",
+      "httpStatus": 404,
+      "availability": "current",
+      "meaning": "Verified identity unavailable",
+      "when": "The profile has no verified identity value to reveal",
+      "messageEn": "No verified identity number is available.",
+      "messageUr": "تصدیق شدہ شناختی نمبر دستیاب نہیں ہے۔",
+      "clientAction": "Keep the masked state and contact support if needed."
+    },
+    {
+      "code": "IDENTIFIER_ALREADY_REGISTERED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Identity already linked elsewhere",
+      "when": "A verified identifier is linked to another patient record",
+      "messageEn": "This identity number is already registered.",
+      "messageUr": "یہ شناختی نمبر پہلے سے رجسٹرڈ ہے۔",
+      "clientAction": "Do not reveal the other patient's identity or details."
+    },
+    {
+      "code": "QUALIFICATION_YEAR_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Invalid qualification year",
+      "when": "Invalid qualification year",
+      "messageEn": "Supply the practitioner date of birth and a valid qualification year.",
+      "messageUr": "تاریخِ پیدائش اور اہلیت حاصل کرنے کا درست سال درج کریں۔",
+      "clientAction": "Show beside qualificationYear. The year must be current or earlier and at least 16 years after the birth year."
+    },
+    {
+      "code": "FIELD_LOCKED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Approved field is locked",
+      "when": "Approved field is locked",
+      "messageEn": "Submit a profile change request for this field.",
+      "messageUr": "اس خانے کے لیے پروفائل میں تبدیلی کی درخواست دیں۔",
+      "clientAction": "Offer the change-request form for the returned field."
+    },
+    {
+      "code": "PROFILE_CHANGE_FIELD_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Field is not eligible for the current role",
+      "when": "Field is not eligible for the current role",
+      "messageEn": "Select a supported field for this profile.",
+      "messageUr": "اس پروفائل کے لیے دستیاب خانہ منتخب کریں۔",
+      "clientAction": "Show beside the field selector."
+    },
+    {
+      "code": "PROFILE_CHANGE_VALUE_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Proposed value does not meet the field rules",
+      "when": "Proposed value does not meet the field rules",
+      "messageEn": "Enter a valid proposed value.",
+      "messageUr": "تبدیلی کے لیے درست معلومات درج کریں۔",
+      "clientAction": "Show beside the proposed value."
+    },
+    {
+      "code": "PROFILE_CHANGE_DOCUMENT_INVALID",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Supporting document does not belong to the profile",
+      "when": "Supporting document does not belong to the profile",
+      "messageEn": "Choose a supporting document from this profile.",
+      "messageUr": "اسی پروفائل کی معاون دستاویز منتخب کریں۔",
+      "clientAction": "Keep the request form open."
+    },
+    {
+      "code": "PROFILE_CHANGE_NOT_CANCELLABLE",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Request is not a pending request owned by the requester",
+      "when": "Request is not a pending request owned by the requester",
+      "messageEn": "Only your pending requests can be cancelled.",
+      "messageUr": "صرف اپنی زیرِ التوا درخواستیں منسوخ کی جا سکتی ہیں۔",
+      "clientAction": "Refresh the request list."
+    },
+    {
+      "code": "PROFILE_CHANGE_ALREADY_REVIEWED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Request is no longer pending",
+      "when": "Request is no longer pending",
+      "messageEn": "This request has already been processed.",
+      "messageUr": "اس درخواست پر کارروائی ہو چکی ہے۔",
+      "clientAction": "Refresh the request list."
+    },
+    {
+      "code": "PROFILE_CHANGE_REVIEW_NOTE_REQUIRED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Review lacks a decision note",
+      "when": "Review lacks a decision note",
+      "messageEn": "Enter a review note.",
+      "messageUr": "جائزے کی وجہ درج کریں۔",
+      "clientAction": "Show beside note."
+    },
+    {
+      "code": "PROFILE_CHANGE_TARGET_INVALID",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Profile is no longer eligible for this change",
+      "when": "Profile is no longer eligible for this change",
+      "messageEn": "This profile is unavailable for the proposed change.",
+      "messageUr": "اس پروفائل میں مجوزہ تبدیلی دستیاب نہیں ہے۔",
+      "clientAction": "Reload the profile or return to the review queue."
+    },
+    {
+      "code": "PRACTITIONER_REFERENCE_UNAVAILABLE",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Active category reference unavailable",
+      "when": "Active category reference unavailable",
+      "messageEn": "Select an active practitioner category.",
+      "messageUr": "معالج کا فعال زمرہ منتخب کریں۔",
+      "clientAction": "Reload the category reference list."
+    },
+    {
+      "code": "PRACTITIONER_QUALIFICATION_MISMATCH",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Application does not meet the selected category checklist",
+      "when": "Application does not meet the selected category checklist",
+      "messageEn": "Review the qualification and specialization selections.",
+      "messageUr": "اہلیت اور تخصص کے منتخب اندراجات کا جائزہ لیں۔",
+      "clientAction": "Use the returned field to guide the applicant or reviewer."
+    },
+    {
+      "code": "PMDC_CHECK_REQUIRED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Required manual PMDC evidence is missing",
+      "when": "Required manual PMDC evidence is missing",
+      "messageEn": "Record the manual PMDC register check before approval.",
+      "messageUr": "منظوری سے پہلے پی ایم ڈی سی رجسٹر کی دستی تصدیق درج کریں۔",
+      "clientAction": "Keep approval unavailable until the review evidence is saved."
+    },
+    {
+      "code": "PMDC_CHECK_NOT_APPLICABLE",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Registration authority is outside the PMDC checklist",
+      "when": "Registration authority is outside the PMDC checklist",
+      "messageEn": "Use the checklist for this registration authority.",
+      "messageUr": "متعلقہ رجسٹریشن ادارے کی تصدیقی فہرست استعمال کریں۔",
+      "clientAction": "Return to the authority-specific review."
+    },
+    {
+      "code": "RECORD_CHANGED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Record revision changed during the edit",
+      "when": "Record revision changed during the edit",
+      "messageEn": "Reload the record before editing it again.",
+      "messageUr": "دوبارہ ترمیم سے پہلے ریکارڈ تازہ کریں۔",
+      "clientAction": "Reload the record and preserve unsaved input."
+    },
+    {
+      "code": "RECORD_CORRECTION_AUTHOR_UNAVAILABLE",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Provider author is unavailable or cannot be verified",
+      "when": "Provider author is unavailable or cannot be verified",
+      "messageEn": "A correction cannot be routed to an author for this record.",
+      "messageUr": "اس ریکارڈ کی تصحیح کی درخواست مصنف کو نہیں بھیجی جا سکتی۔",
+      "clientAction": "Keep the original record unchanged and show support options."
+    },
+    {
+      "code": "RECORD_CORRECTION_ALREADY_REVIEWED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Correction request is no longer pending",
+      "when": "Correction request is no longer pending",
+      "messageEn": "This correction request has already been processed.",
+      "messageUr": "اس تصحیح کی درخواست پر کارروائی ہو چکی ہے۔",
+      "clientAction": "Refresh the correction inbox."
+    },
+    {
+      "code": "RECORD_CORRECTION_ACCESS_DENIED",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "Author or treatment write consent is missing",
+      "when": "Author or treatment write consent is missing",
+      "messageEn": "You cannot review this correction request.",
+      "messageUr": "آپ اس تصحیح کی درخواست کا جائزہ نہیں لے سکتے۔",
+      "clientAction": "Return to the correction inbox."
     }
   ]
 }

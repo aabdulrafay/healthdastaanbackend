@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { DatabaseModule } from 'src/database/database.module';
 import { AuthController } from './auth.controller';
+import { IdentityRevealController } from './identity-reveal.controller';
 import { AuthService } from './auth.service';
 import { AuthRepository } from './auth.repository';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -43,7 +44,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
       },
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, IdentityRevealController],
   providers: [AuthService, AuthRepository, JwtStrategy],
   exports: [AuthService, AuthRepository, JwtStrategy, PassportModule, JwtModule],
 })

@@ -7,6 +7,7 @@ import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
 import { join } from 'path';
 import { AppModule } from './app.module';
+import { createValidationException } from './common/validators/validation-error.util';
 import { buildOpenApiDocument } from './swagger.config';
 
 async function bootstrap() {
@@ -98,6 +99,7 @@ async function bootstrap() {
       transform: true,
       transformOptions: { enableImplicitConversion: false },
       stopAtFirstError: false,
+      exceptionFactory: createValidationException,
     }),
   );
 
