@@ -43,7 +43,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [README.md](../README.md) | Repository entrypoint: stack, quick start, project layout, doc links | Current | 2026-12-05 |
-| [AGENTS.md](../AGENTS.md) | Mandatory Zero-Trust, architecture, requirements, and doc rules | Current | 2026-12-10 |
+| [AGENTS.md](../AGENTS.md) | Mandatory Zero-Trust, architecture, requirements, and doc rules | Current | 2026-12-09 |
 | [CLAUDE.md](../CLAUDE.md) | Directs Claude agents to read and follow `AGENTS.md` | Current | 2026-12-09 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Layering boundaries, DB/CNIC crypto rules, Git & testing workflow | Current | 2026-12-05 |
 | [GEMINI.md](../GEMINI.md) | Gemini agent pointer enforcing `AGENTS.md` | Current | 2026-12-03 |
