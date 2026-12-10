@@ -5,22 +5,22 @@
 ## Part 1: Core Architecture Decisions (ADR-036 to ADR-001, Newest First)
 
 ### ADR-036: Capability-Based Practitioner Writes
-- **Status**: Approved requirement; implementation partial
+- **Status**: Approved requirement; backend enforcement implemented, clinical mapping approval pending
 - **Context**: Clinical write permissions must follow an approved practitioner category rather than client-supplied role or category claims.
-- **Decision**: Enforce named capabilities on protected writes and fail closed when no approved category mapping exists. Only `super_admin` may change capability flags, with a reason and audit record. Proposed category and qualification mappings remain unseeded until review.
-- **Consequences**: Current guards cover medication-request and diagnosis writes. Reference-table migrations, reviewed data, broader endpoint coverage, and focused role tests remain release gates.
+- **Decision**: Enforce named capabilities on protected writes (`prescribe`, `order_labs`, `diagnose`, `clinical_notes`) and fail closed when no approved category mapping exists. Only `super_admin` may change capability flags, with a reason and before/after audit record. Proposed category and qualification mappings remain unseeded until clinical review; all flags other than the proposed doctor/dental prescribing set stay inactive.
+- **Consequences**: Guards cover medication statements/requests, encounters, shared lab orders and shared diagnoses. Psychologist prescribing is denied and authorized-doctor prescribing succeeds in synthetic-fixture tests. The remaining gate is clinical approval and seeding of the reference matrix through an approved migration; no capability is a client-granted permission.
 
 ### ADR-035: Locked Identity and Professional Fields
-- **Status**: Approved requirement; implementation pending
+- **Status**: Approved requirement; backend implemented, migration pending
 - **Context**: Identity and professional-registration changes can affect MPI matching, verification, consent, and clinical attribution.
-- **Decision**: Lock patient identity fields after the first consent, appointment, verification, or record link; lock practitioner and organization registration fields after approval. Route permitted changes through an auditable, reviewed change request, with identity encryption and an atomic MPI/FHIR update.
-- **Consequences**: Direct patch attempts must return `409 FIELD_LOCKED`. Change-request routes, lock checks, transactional application, RLS, and tests are not yet implemented.
+- **Decision**: Lock patient identity fields after the first consent, appointment, verification, or record link; lock practitioner and organization registration fields after approval. Route permitted changes through an auditable, reviewed change request, with identity encryption, supporting evidence, a previous-value snapshot, and an atomic MPI/FHIR update. Professional approval changes set `pending_review`, suspend prescribing through the capability guard, and leave existing appointments untouched.
+- **Consequences**: Direct patch attempts return `409 FIELD_LOCKED` with the field name and a change-request corrective message. Create/list/cancel and admin review routes are in place with `FIELD_CHANGE_REQUESTED/APPROVED/REJECTED` audit events. Migration and RLS policy approval remain release gates.
 
 ### ADR-034: Amend Clinical Records Instead of Deleting
-- **Status**: Approved requirement; implementation partial
+- **Status**: Approved requirement; backend implemented, migration pending
 - **Context**: Patient corrections must preserve the prior clinical record and provenance.
-- **Decision**: Allow the patient to edit self-entered records during the configured correction window. After the window, require a reason and preserve a version as an amendment; removals use `entered-in-error` rather than hard deletion. Provider-authored records require a correction request to the author.
-- **Consequences**: Version snapshots and patient-author checks are in the current worktree. Migration/RLS approval, correction-request review/notification flows, and full test coverage remain release gates.
+- **Decision**: Allow the patient to edit self-entered records during the 24-hour `RECORD_EDIT_WINDOW_HOURS` window. After the window, require a reason and preserve a version as an amendment; removals use `entered-in-error` rather than hard deletion. Provider-authored records require a correction request routed to the recorded author, who may amend or decline with a note under current treatment consent. No endpoint physically deletes a clinical record.
+- **Consequences**: Version snapshots, author checks, history endpoints, edited markers, correction inbox, and transactional FHIR outbox updates are implemented with unit tests. Migration/RLS approval and database-backed E2E runs remain release gates.
 
 ### ADR-033: Registration Duplicate Feedback Without Account Enumeration
 - **Status**: Approved with CR-02 — 2026-12-09

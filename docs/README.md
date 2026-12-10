@@ -47,7 +47,7 @@
 | [CLAUDE.md](../CLAUDE.md) | Directs Claude agents to read and follow `AGENTS.md` | Current | 2026-12-09 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Layering boundaries, DB/CNIC crypto rules, Git & testing workflow | Current | 2026-12-05 |
 | [GEMINI.md](../GEMINI.md) | Gemini agent pointer enforcing `AGENTS.md` | Current | 2026-12-03 |
-| [CHANGELOG.md](../CHANGELOG.md) | Chronological Keep-a-Changelog record of backend changes | Current | 2026-12-09 |
+| [CHANGELOG.md](../CHANGELOG.md) | Chronological Keep-a-Changelog record of backend changes | Current | 2026-12-10 |
 | [DOCS_RESTRUCTURE_PLAN.md](DOCS_RESTRUCTURE_PLAN.md) | D1 inventory, duplicate audit, target map, and wrong-facts ledger | Current | 2026-12-05 |
 
 ### `00-project/` — Project Overview, Roadmap & Glossary
@@ -65,7 +65,7 @@
 | [01-requirements/UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) | Master SRS (`FR-001..178`, `NFR-01..30`, scenarios) with CR-02-01 proposal note; baseline amendment awaits approval | Current (Canonical) | 2026-12-08 |
 | [01-requirements/CR-02_REFINEMENT_RULES.md](01-requirements/CR-02_REFINEMENT_RULES.md) | Approved CR-02-01..13 requirements, reasons, affected modules and acceptance criteria | Approved | 2026-12-09 |
 | [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-05 |
-| [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization & M7 workflows `UC-01..UC-18`, including CR-02 registration and admin actor names | Current | 2026-12-08 |
+| [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization & M7 workflows `UC-01..UC-18`, including CR-02 validation, capability, identity, correction and locked-field scenarios | Current | 2026-12-10 |
 | [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, dual-channel signup, profile completion, practitioner application sessions and admin MFA | Current standard | 2026-12-08 |
 | [01-requirements/UX_STANDARDS.md](01-requirements/UX_STANDARDS.md) | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | Current | 2026-12-05 |
 | [01-requirements/CR-02_REFINEMENT_RULES.md](01-requirements/CR-02_REFINEMENT_RULES.md) | Proposed refinement requirements CR-02-01 through CR-02-13, awaiting supervisor approval | Proposed | 2026-12-08 |
@@ -91,13 +91,13 @@
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-10 |
 | [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-10 |
 | [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-10 |
-| [03-api/VALIDATION_RULES.md](03-api/VALIDATION_RULES.md) | Shared backend validation contract and current coverage gaps | Partial | 2026-12-10 |
-| [03-api/validation-rules.json](03-api/validation-rules.json) | Machine-readable phone, identity, fee, vital, and measurement-time rules | Partial | 2026-12-10 |
+| [03-api/VALIDATION_RULES.md](03-api/VALIDATION_RULES.md) | Shared backend validation contract including qualification year and day/night fee pairs | Current | 2026-12-10 |
+| [03-api/validation-rules.json](03-api/validation-rules.json) | Machine-readable phone, identity, fee, qualification, vital, and measurement-time rules | Current | 2026-12-10 |
 | [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | Authentication, own-profile privacy, dual-channel registration, MFA, refresh, logout, role switching | Current | 2026-12-10 |
 | [03-api/guides/CONSENT.md](03-api/guides/CONSENT.md) | `/v1/consents/*` and `/v1/access-log/me` read/write consent lifecycle | Current | 2026-12-05 |
 | [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, version-history route, emergency contacts, R2 document uploads | Partial | 2026-12-10 |
 | [03-api/guides/SHARED.md](03-api/guides/SHARED.md) | `/v1/shared/patients/*` practitioner/org consent-gated clinical read & write APIs | Current | 2026-12-05 |
-| [03-api/guides/FHIR.md](03-api/guides/FHIR.md) | `/v1/fhir/*` health probe, `$everything` export, single resource read, outbox sync | Current | 2026-12-05 |
+| [03-api/guides/FHIR.md](03-api/guides/FHIR.md) | `/v1/fhir/*` probes/exports, outbox sync and correction/amendment status mapping | Current | 2026-12-10 |
 | [03-api/guides/IDENTITY.md](03-api/guides/IDENTITY.md) | `/v1/identity/*` MPI duplicate scoring, review tasks, merge, undo, record move | Current | 2026-12-05 |
 | [03-api/guides/ORGANIZATIONS.md](03-api/guides/ORGANIZATIONS.md) | `/v1/organizations/*` and `/v1/directory/practitioners*` & `/v1/practitioners/me` | Current | 2026-12-06 |
 | [03-api/guides/ADMIN.md](03-api/guides/ADMIN.md) | `/v1/admin/*` user management, MFA reset, practitioner/org verification & revocation, feature flags, audit logs | Current | 2026-12-07 |
@@ -125,7 +125,7 @@
 | [05-quality/reports/TEST_REPORT_2026-12-07.md](05-quality/reports/TEST_REPORT_2026-12-07.md) | FYP-I stabilization verification, UC-13..UC-18 evidence, manual walkthrough, and Gate G4 assessment | Current | 2026-12-08 |
 | [05-quality/reports/TEST_REPORT_2026-12-09.md](05-quality/reports/TEST_REPORT_2026-12-09.md) | CR-02 account-rules verification, migration gate, and promotion E2E regression follow-up | Current | 2026-12-09 |
 | [05-quality/reports/TEST_REPORT_2026-12-10.md](05-quality/reports/TEST_REPORT_2026-12-10.md) | CR-02-09..13 local Ready-for-build results and remaining workflow blockers | Partial verification | 2026-12-10 |
-| [05-quality/reports/CR-02_MIGRATION_REVIEW.md](05-quality/reports/CR-02_MIGRATION_REVIEW.md) | Unexecuted schema diff, read-only preflight SQL, missing RLS/CHECK work, and recovery gate | Draft; approval required | 2026-12-10 |
+| [05-quality/reports/CR-02_MIGRATION_REVIEW.md](05-quality/reports/CR-02_MIGRATION_REVIEW.md) | Unexecuted additive SQL with CHECK constraints, triggers, RLS, preflight queries and recovery gate | Draft; approval required | 2026-12-10 |
 | [05-quality/reports/TEST_REPORT_2026-12-06.md](05-quality/reports/TEST_REPORT_2026-12-06.md) | S2-6 cross-repo verification, Gate G3 assessment, and S2-2 contract verification | Verification Report | 2026-12-07 |
 | [05-quality/reports/M3_ENGINEERING_AUDIT.md](05-quality/reports/M3_ENGINEERING_AUDIT.md) | M3 Identity audit findings (`M3-AUD-001..015`) | Historical Report | 2026-11-17 |
 | [05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md](05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md) | M3 hardening chronological progress log | Historical Report | 2026-11-17 |
@@ -143,7 +143,7 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..036` & `ADR-BE-001..015`), newest-first; refinement decisions are marked partial where implementation is incomplete | Partial | 2026-12-10 |
+| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..036` & `ADR-BE-001..015`), newest-first; ADR-034..036 record amendment, locked fields and capability-based prescribing | Current | 2026-12-10 |
 
 ### `08-fyp/` — FYP Deliverables *(Planned)*
 

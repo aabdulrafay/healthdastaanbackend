@@ -12,7 +12,19 @@ HealthDastaan runs on **PostgreSQL 16** (Neon managed PostgreSQL in deployed env
 - **`pgcrypto`**: UUID generation (`gen_random_uuid()`) and cryptographic helpers.
 - **`pgvector`**: 384-dimensional vector columns for planned semantic search and RAG (`knowledge_chunks`, `patient_embeddings`).
 - **Fail-Closed Row-Level Security (RLS)**: Enforced via transaction-local PostgreSQL session variables (`set_config(..., true)`) inside `PrismaService.withContext()`.
-- **Current Prisma schema draft**: **63 models** and **58 enums**; **24 SQL migrations** are present. The additional schema models/enums are not yet represented by migration SQL. The RLS tables/policies described below reflect only the migrated baseline. Review and approve the exact additive SQL, recovery note, grants, and fail-closed RLS policies before applying anything to Neon development.
+- **Current Prisma schema draft**: **63 models** and **58 enums**; **24 SQL migrations** are present. The additional schema models/enums are not yet represented by an applied migration. The RLS tables/policies described below reflect only the migrated baseline. Review and approve the exact additive SQL, recovery note, grants, and fail-closed RLS policies before applying anything to Neon development.
+
+### CR-02 additive migration design (draft, not executed)
+
+[`CR-02_SCHEMA_DIFF_REVIEW.sql`](../05-quality/reports/CR-02_SCHEMA_DIFF_REVIEW.sql) is a review-only package containing the additive enum/column/table/FK statements plus:
+
+- **RLS**: `ENABLE` + `FORCE` on `record_versions`, `record_correction_requests`, `profile_change_requests`, all practitioner reference tables and `practitioner_qualifications` / `practitioner_specializations`. Public reference reads use `app_is_admin() OR app_is_system()` for writes; patient ownership, practitioner category consent, author-only correction updates and reviewer review are separate policies. No `DELETE` policy is granted for history or request tables.
+- **Correction outbox**: `app_record_correction_allowed()` rechecks the pending request, the recorded author, and active treatment write consent inside the database; `fhir_sync_outbox` insert/update policies only allow `upsert` actions that pass that check.
+- **CHECK constraints (all `NOT VALID` until preflight is clean)**: whole PKR fees 0–50,000 and `PKR` currency, issuing country for passport/foreign IDs, PMDC registration format, qualification year minimum, single change-request target, identity-value storage mode, and normalized authority/number uniqueness.
+- **Triggers**: qualification year must be current or earlier and at least 16 years after a stored practitioner DOB; never infer a DOB.
+- **Recovery**: forward-only compensating migration; no `prisma migrate reset`, no `prisma db push`, no destructive rollback. Record the Neon development branch, checksum, restore point and preflight output before any approved run.
+
+`PrismaService.withContext()` additionally accepts `systemContext`, `isAdmin`, and `recordCorrectionRequestId`, setting transaction-local `app.*` variables only after UUID validation.
 
 ---
 

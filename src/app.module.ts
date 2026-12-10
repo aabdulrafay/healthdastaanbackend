@@ -25,6 +25,7 @@ import { MailModule } from './modules/mail/mail.module';
 import { SharedModule } from './modules/shared/shared.module';
 import { ReferenceModule } from './modules/reference/reference.module';
 import { PractitionersModule } from './modules/practitioners/practitioners.module';
+import { ProfileChangesModule } from './modules/profile-changes/profile-changes.module';
 
 @Module({
   imports: [
@@ -119,6 +120,7 @@ import { PractitionersModule } from './modules/practitioners/practitioners.modul
     SharedModule,
     ReferenceModule,
     PractitionersModule,
+    ProfileChangesModule,
   ],
   providers: [
     {

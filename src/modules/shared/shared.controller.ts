@@ -149,6 +149,8 @@ export class SharedController {
   }
 
   @Post('patients/:patientId/observations')
+  @RequireCapability('order_labs')
+  @UseGuards(PractitionerCapabilityGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiParam({ name: 'patientId', description: 'Patient UUID' })
   @ApiOperation({

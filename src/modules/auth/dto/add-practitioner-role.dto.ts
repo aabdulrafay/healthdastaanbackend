@@ -1,15 +1,22 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsDateOfBirth,
   IsPersonName,
   IsIsoCountryCode,
   IsPmdcNumberForAuthority,
+  IsQualificationYearAfterDob,
   normalizeCountryCode,
   normalizePersonName,
   normalizeRegistrationAuthority,
@@ -64,6 +71,63 @@ export class AddPractitionerRoleDto {
   @IsOptional()
   @IsString()
   qualification?: string;
+
+  @ApiPropertyOptional({
+    example: 'medical_doctor',
+    description: 'Reviewed practitioner category reference code',
+  })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  categoryReferenceCode?: string;
+
+  @ApiPropertyOptional({
+    example: 'BSc (Hons) Human Nutrition and Dietetics',
+    description: 'Free-text qualification details required when selecting the Other qualification option',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  otherQualificationText?: string;
+
+  @ApiPropertyOptional({ example: '1985-06-20' })
+  @IsOptional()
+  @IsString()
+  @IsDateOfBirth()
+  dateOfBirth?: string;
+
+  @ApiPropertyOptional({ example: '1985-06-20' })
+  @IsOptional()
+  @IsString()
+  @IsDateOfBirth()
+  dob?: string;
+
+  @ApiPropertyOptional({
+    example: 2012,
+    description: 'Award year; requires dateOfBirth/dob and must be at least 16 years later.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsQualificationYearAfterDob()
+  qualificationYear?: number;
+
+  @ApiPropertyOptional({ type: [String], description: 'Qualification reference codes; active reviewed references only.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  qualificationCodes?: string[];
+
+  @ApiPropertyOptional({ type: [String], description: 'Specialization reference codes; active reviewed references only.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  specializationCodes?: string[];
 
   @ApiPropertyOptional({ example: 'Experienced primary care physician.' })
   @IsOptional()

@@ -29,6 +29,8 @@ export type UserWithProfiles = Prisma.UserGetPayload<{
       include: {
         credentials: true;
         roles: { include: { organization: true } };
+        qualifications: true;
+        specializations: true;
       };
     };
     adminProfile: true;
@@ -73,6 +75,8 @@ export class AuthRepository {
             include: {
               credentials: true,
               roles: { include: { organization: true } },
+              qualifications: true,
+              specializations: true,
             },
           },
           adminProfile: true,
@@ -101,6 +105,8 @@ export class AuthRepository {
             include: {
               credentials: true,
               roles: { include: { organization: true } },
+              qualifications: true,
+              specializations: true,
             },
           },
           adminProfile: true,
@@ -127,6 +133,8 @@ export class AuthRepository {
             include: {
               credentials: true,
               roles: { include: { organization: true } },
+              qualifications: true,
+              specializations: true,
             },
           },
           adminProfile: true,
@@ -234,17 +242,31 @@ export class AuthRepository {
    */
   async findPractitionerByRegistrationNumber(
     registrationNumber: string,
+    registrationAuthority: string,
     tx?: Prisma.TransactionClient,
   ): Promise<Practitioner | null> {
     const client = tx || this.prisma;
     return client.practitioner.findFirst({
       where: {
-        registrationNumber: {
-          equals: registrationNumber.trim(),
-          mode: 'insensitive',
-        },
+        registrationNumber: { equals: registrationNumber.trim(), mode: 'insensitive' },
+        OR: [
+          { registrationAuthority: { equals: registrationAuthority, mode: 'insensitive' } },
+          ...(registrationAuthority === 'PMDC' ? [{ registrationAuthority: null }] : []),
+        ],
       },
     });
+  }
+
+  async findActivePractitionerReference(code: string, tx?: Prisma.TransactionClient) {
+    const query = (client: Prisma.TransactionClient) =>
+      client.practitionerCategoryReference.findFirst({
+        where: { code, active: true },
+        include: {
+          qualifications: { where: { qualification: { active: true } } },
+          specializations: { where: { specialization: { active: true } } },
+        },
+      });
+    return tx ? query(tx) : this.prisma.withContext({}, query);
   }
 
   /**
@@ -629,6 +651,7 @@ export class AuthRepository {
       phone?: string | null;
       cnicLookupHash?: string | null;
       registrationNumber?: string | null;
+      registrationAuthority?: string;
     },
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
@@ -636,12 +659,14 @@ export class AuthRepository {
     const orClauses: Prisma.PendingRegistrationWhereInput[] = [];
     if (params.email) orClauses.push({ email: { equals: params.email, mode: 'insensitive' } });
     if (params.phone) orClauses.push({ phone: params.phone });
-    if (params.registrationNumber) {
+    if (params.registrationNumber && params.registrationAuthority) {
       orClauses.push({
         registrationNumber: {
           equals: params.registrationNumber,
           mode: 'insensitive',
         },
+        payloadJson: { path: ['registrationAuthority'], equals: params.registrationAuthority },
+        expiresAt: { lte: new Date() },
       });
     }
     // Note: Do NOT delete unexpired challenges of other emails solely by cnicLookupHash,

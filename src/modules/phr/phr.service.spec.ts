@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -12,7 +13,8 @@ import { ConsentService } from '../consent/consent.service';
 import { ConsentRepository } from '../consent/consent.repository';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
-import { DocumentStatus, DocumentType, IdentifierType } from '@prisma/client';
+import { ConsentAccessType, DocumentStatus, DocumentType, IdentifierType } from '@prisma/client';
+import { CorrectableRecordType, CorrectionDecision } from './dto/record-correction.dto';
 
 describe('PhrService', () => {
   let service: PhrService;
@@ -43,6 +45,7 @@ describe('PhrService', () => {
         userId: mockUser.id,
         dob: null,
       }),
+      isPatientIdentityLocked: jest.fn().mockResolvedValue(false),
       updatePatient: jest.fn(),
       createPatientIdentifier: jest.fn(),
       updatePatientIdentifier: jest.fn(),
@@ -82,6 +85,10 @@ describe('PhrService', () => {
       findDocumentReferenceById: jest.fn(),
       updateDocumentReference: jest.fn(),
       findRecordVersions: jest.fn(),
+      createCorrectionRequest: jest.fn(),
+      findAuthoredCorrection: jest.fn(),
+      findCorrectionRequests: jest.fn(),
+      declineCorrection: jest.fn(),
     } as any;
 
     configService = {
@@ -113,6 +120,117 @@ describe('PhrService', () => {
     if ((service as any).s3Client) {
       (service as any).s3Client = { send: jest.fn().mockResolvedValue({}) };
     }
+  });
+
+  describe('provider record corrections', () => {
+    const author: AuthenticatedUser = {
+      id: 'author-1',
+      roles: ['practitioner'],
+      status: 'active',
+    };
+    const record = {
+      id: 'document-1',
+      patientId: mockUser.patientId!,
+      organizationId: 'org-1',
+      uploadedByUserId: author.id,
+      status: DocumentStatus.current,
+      updatedAt: new Date('2026-12-09T12:00:00Z'),
+    };
+    const pending = {
+      id: 'request-1',
+      recordType: CorrectableRecordType.document_reference,
+      recordId: record.id,
+      patientId: record.patientId,
+      requestedByUserId: mockUser.id,
+      authorUserId: author.id,
+      status: 'pending',
+    };
+
+    beforeEach(() => {
+      phrRepository.findDocumentReferenceById.mockResolvedValue(record as any);
+      phrRepository.findAuthoredCorrection.mockResolvedValue(pending as any);
+    });
+
+    it('routes a patient request to the recorded author and does not accept an author ID', async () => {
+      await service.requestRecordCorrection(mockUser, CorrectableRecordType.document_reference, record.id, {
+        reason: 'Please correct the report title.',
+      });
+      expect(phrRepository.createCorrectionRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ patientId: mockUser.patientId, userId: mockUser.id }),
+        expect.objectContaining({ authorUserId: author.id, recordId: record.id }),
+      );
+    });
+
+    it('rejects a request against a different patient even if a repository returns it', async () => {
+      phrRepository.findDocumentReferenceById.mockResolvedValue({
+        ...record, patientId: 'other-patient',
+      } as any);
+      await expect(service.requestRecordCorrection(mockUser, CorrectableRecordType.document_reference, record.id, {
+        reason: 'Incorrect title.',
+      })).rejects.toBeInstanceOf(NotFoundException);
+      expect(phrRepository.createCorrectionRequest).not.toHaveBeenCalled();
+    });
+
+    it('blocks other practitioners and a recorded author without current treatment consent', async () => {
+      const review = { decision: CorrectionDecision.decline, note: 'The title is accurate.' };
+      await expect(service.reviewRecordCorrection({ ...author, id: 'other-user' }, pending.id, review))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      consentService.hasActiveConsent.mockResolvedValue(false);
+      await expect(service.reviewRecordCorrection(author, pending.id, review))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(phrRepository.declineCorrection).not.toHaveBeenCalled();
+    });
+
+    it('limits the author inbox to requests whose treatment consent is still active', async () => {
+      phrRepository.findCorrectionRequests.mockResolvedValue([pending as any]);
+      consentService.hasActiveConsent.mockResolvedValue(false);
+      await expect(service.listRecordCorrections(author)).resolves.toEqual([]);
+      await expect(service.listRecordCorrections(mockUser)).resolves.toEqual([pending]);
+    });
+
+    it('allows the author to decline with a note while leaving the clinical record untouched', async () => {
+      const note = 'The issued report has the original title.';
+      await service.reviewRecordCorrection(author, pending.id, {
+        decision: CorrectionDecision.decline,
+        note,
+      });
+      expect(consentService.hasActiveConsent).toHaveBeenCalledWith(
+        expect.objectContaining({ accessType: ConsentAccessType.write, bypassCache: true }),
+      );
+      expect(phrRepository.declineCorrection).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: author.id }), pending, note,
+      );
+      expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
+    });
+
+    it('amends the document title through the same versioned update used by the patient flow', async () => {
+      phrRepository.updateDocumentReference.mockResolvedValue({ ...record, title: 'Corrected' } as any);
+      await expect(service.reviewRecordCorrection(author, pending.id, {
+        decision: CorrectionDecision.amend,
+        note: 'Correcting the displayed title.',
+        changes: { title: 'Corrected' },
+      })).resolves.toEqual({ id: pending.id, status: 'approved' });
+      expect(phrRepository.updateDocumentReference).toHaveBeenCalledWith(
+        record.id,
+        { title: 'Corrected' },
+        expect.objectContaining({ recordCorrectionRequestId: pending.id }),
+        expect.objectContaining({
+          actorUserId: author.id,
+          correctionRequestId: pending.id,
+          changeStatus: 'amended',
+          expectedUpdatedAt: record.updatedAt,
+        }),
+      );
+    });
+
+    it('rejects identity or ownership fields in a clinical amendment', async () => {
+      await expect(service.reviewRecordCorrection(author, pending.id, {
+        decision: CorrectionDecision.amend,
+        note: 'Incorrect title.',
+        changes: { patientId: 'other-patient' },
+      })).rejects.toBeInstanceOf(BadRequestException);
+      expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
+    });
   });
 
   describe('resolvePatientContext', () => {
@@ -170,6 +288,15 @@ describe('PhrService', () => {
           patientId: 'patient-uuid-1',
         }),
       );
+    });
+
+    it('rejects demographic edits after identity fields are locked', async () => {
+      phrRepository.isPatientIdentityLocked.mockResolvedValue(true);
+
+      await expect(
+        service.updateProfile(mockUser, { givenName: 'New name' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(phrRepository.updatePatient).not.toHaveBeenCalled();
     });
 
     it('should encrypt CNIC and store lookup hash when creating a cnic identifier', async () => {

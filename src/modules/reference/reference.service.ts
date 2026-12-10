@@ -25,10 +25,12 @@ export class ReferenceService {
         orderBy: { display: 'asc' },
         include: {
           qualifications: {
+            where: { qualification: { active: true } },
             include: { qualification: true },
             orderBy: { qualificationCode: 'asc' },
           },
           specializations: {
+            where: { specialization: { active: true } },
             include: { specialization: true },
             orderBy: { specializationCode: 'asc' },
           },
@@ -67,10 +69,11 @@ export class ReferenceService {
         dto[field],
       ]),
     );
-    if (Object.keys(changes).length === 0) {
+    const reason = dto.reason?.trim();
+    if (!reason || Object.keys(changes).length === 0) {
       throw new BadRequestException({
         errorCode: 'CAPABILITY_CHANGE_REQUIRED',
-        message: 'At least one capability flag must be provided.',
+        message: 'A reason and at least one capability flag are required.',
       });
     }
 
@@ -97,7 +100,7 @@ export class ReferenceService {
         outcome: AuditOutcome.success,
         ipAddress,
         metadata: {
-          reason: dto.reason.trim(),
+          reason,
           before: Object.fromEntries(CAPABILITY_FIELDS.map((field) => [field, current[field]])),
           after: Object.fromEntries(CAPABILITY_FIELDS.map((field) => [field, updated[field]])),
         },

@@ -97,7 +97,7 @@ export class PractitionersService {
       });
     }
 
-    return practitioner;
+    return this.safeProfile(practitioner);
   }
 
   async updateMyProfile(user: AuthenticatedUser, dto: UpdatePractitionerProfileDto) {
@@ -109,6 +109,14 @@ export class PractitionersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      if (dto.qualification !== undefined &&
+        (practitioner.verificationStatus === ApprovalStatus.approved || practitioner.verifiedAt)) {
+        throw new ConflictException({
+          errorCode: 'FIELD_LOCKED',
+          field: 'qualification',
+          message: 'Qualifications are locked. Submit a profile change request for review.',
+        });
+      }
       if (dto.bio !== undefined || dto.qualification !== undefined) {
         await tx.practitioner.update({
           where: { id: practitioner.id },
@@ -212,7 +220,7 @@ export class PractitionersService {
         }
       }
 
-      return tx.practitioner.findUniqueOrThrow({
+      const updated = await tx.practitioner.findUniqueOrThrow({
         where: { id: practitioner.id },
         include: {
           roles: {
@@ -224,7 +232,15 @@ export class PractitionersService {
           },
         },
       });
+      return this.safeProfile(updated);
     });
+  }
+
+  private safeProfile<T extends { nationalIdEncrypted?: string | null; nationalIdLookupHash?: string | null }>(
+    practitioner: T,
+  ) {
+    const { nationalIdEncrypted: _encrypted, nationalIdLookupHash: _hash, ...profile } = practitioner;
+    return profile;
   }
 
   private toPublicDirectoryItem(p: any) {

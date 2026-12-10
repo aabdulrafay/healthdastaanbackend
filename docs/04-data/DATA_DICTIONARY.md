@@ -11,6 +11,20 @@
 > - **Clinical Terminology, Contacts, Allergies & Dose Logs:** Added `patient_contacts` (RLS), `code_system` across 7 clinical tables + `observations.unit_code`, `conditions.verification_status` default `'unconfirmed'`, `AllergyCategory`/`AllergyType`/`AllergyCriticality`/`AllergyVerificationStatus` on `allergy_intolerances`, and `medication_dose_logs` (`MedicationDoseStatus`, RLS).
 > - **Practitioner License Uniqueness & Cleanup (`practitioners`):** Added `(registration_authority, registration_number)` unique constraint + normalized case-insensitive functional index `practitioners_normalized_authority_number_uidx`; dropped duplicate `practitioners.verified` column.
 
+### CR-02-09..13 additive schema draft (uncommitted; no migration applied)
+
+| Table / columns | Purpose | FHIR / privacy note |
+|---|---|---|
+| `practitioners.date_of_birth`, `pmdc_register_checked_by_user_id`, `pmdc_register_checked_at` | Practitioner DOB for qualification-year validation; manual PMDC register check evidence | Never inferred; approval refuses a PMDC registration without both check fields |
+| `patient_identifiers.issuing_country`, `IdentifierType.foreign_national_id` | ISO alpha-2 issuing country for passport and foreign national ID | Full value encrypted at rest; only HMAC lookup hash is indexed |
+| `practitioner_categories`, `qualifications`, `specializations`, the two category mapping tables, `practitioner_qualifications.qualification_year`, `practitioner_specializations` | Reviewed category capability set and compatible qualification/specialization lists | Reference rows are proposals only; stay unseeded and `active = false` until approved |
+| `record_versions` (`version`, `change_status`, `reason`, `changed_by_user_id`, `correction_request_id`) | Previous values for edits, amendments and removals | No hard delete; supports history endpoint and FHIR upsert |
+| `record_correction_requests` (`status`, `reason`, `review_note`, `author_user_id`, `requested_by_user_id`) | Patient requests routed to the recorded provider author | Author-only update with current treatment consent; one pending request per record |
+| `profile_change_requests` (`supporting_document_id`, `supporting_credential_id`, `previous_value_encrypted`) | Locked-field change workflow with encrypted identity values and reviewer metadata | Identity `newValue` is stored only in `new_value_encrypted`; queues never return it |
+| `medication_statements.recorded_by_user_id`, `allergy_intolerances.recorded_by_user_id`, `document_references.title` | Provider authorship for correction routing and correctable document title | Mapped to FHIR `author` and `attachment.title` |
+
+The drafted `CHECK` constraints, triggers, indexes and fail-closed RLS policies are in [`CR-02_SCHEMA_DIFF_REVIEW.sql`](../05-quality/reports/CR-02_SCHEMA_DIFF_REVIEW.sql). They are review-only until an approved Neon development migration.
+
 ---
 
 ## 1. Database Roles & `BYPASSRLS` Posture

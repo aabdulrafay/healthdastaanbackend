@@ -109,7 +109,7 @@ export function normalizePassportNumber(value: unknown): unknown {
   return typeof value === 'string' ? value.trim().toUpperCase() : value;
 }
 
-function isSupportedName(value: unknown): boolean {
+export function isSupportedName(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const chars = Array.from(value);
   if (chars.length < 2 || chars.length > 100) return false;
@@ -132,7 +132,7 @@ function isSupportedName(value: unknown): boolean {
   return hasLetter;
 }
 
-function isValidBirthDate(value: unknown): boolean {
+export function isValidBirthDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
@@ -273,6 +273,29 @@ export function IsPmdcRegistrationNumber(options?: ValidationOptions) {
   );
 }
 
+export function IsQualificationYearAfterDob(options?: ValidationOptions) {
+  return domainRule(
+    'isQualificationYearAfterDob',
+    'QUALIFICATION_YEAR_INVALID',
+    'Qualification year must be current or earlier and at least 16 years after date of birth.',
+    (value, args) => {
+      const year = typeof value === 'number' ? value : Number(value);
+      const person = args.object as { dateOfBirth?: unknown; dob?: unknown };
+      const dateOfBirth = person.dateOfBirth ?? person.dob;
+      if (!Number.isInteger(year) || year > new Date().getUTCFullYear()) return false;
+      if (typeof dateOfBirth !== 'string' || !isValidDateString(dateOfBirth)) return false;
+      const birthYear = new Date(`${dateOfBirth}T00:00:00.000Z`).getUTCFullYear();
+      return year >= birthYear + 16;
+    },
+    options,
+  );
+}
+
+function isValidDateString(value: string): boolean {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(parsed.getTime());
+}
+
 export function IsPmdcNumberForAuthority(options?: ValidationOptions) {
   return domainRule(
     'isPmdcNumberForAuthority',
@@ -390,7 +413,7 @@ export function IsIssuingCountryForIdentifier(options?: ValidationOptions) {
     'A valid ISO 3166 alpha-2 issuing country is required for passport identifiers.',
     (value, args) => {
       const object = args.object as { idType?: string };
-      return object.idType !== 'passport' ||
+      return !['passport', 'foreign_national_id'].includes(object.idType || '') ||
         (typeof value === 'string' && value === value.toUpperCase() && isISO31661Alpha2(value));
     },
     options,
@@ -400,7 +423,7 @@ export function IsIssuingCountryForIdentifier(options?: ValidationOptions) {
 export function normalizeIdentifierValue(value: unknown, object: Record<string, unknown>) {
   const type = object.idType;
   if (type === 'cnic' || type === 'cnic_hash') return normalizeCnic(value);
-  if (type === 'passport') return normalizePassportNumber(value);
+  if (type === 'passport' || type === 'foreign_national_id') return normalizePassportNumber(value);
   return typeof value === 'string' ? value.trim() : value;
 }
 
@@ -425,7 +448,7 @@ export function IsPassportForIdentifierType(options?: ValidationOptions) {
     'Enter 6 to 9 letters or digits for the passport or foreign national ID.',
     (value, args) => {
       const type = (args.object as { idType?: string }).idType;
-      return type !== 'passport' ||
+      return !['passport', 'foreign_national_id'].includes(type || '') ||
         (typeof value === 'string' && /^[A-Z0-9]{6,9}$/.test(value));
     },
     options,

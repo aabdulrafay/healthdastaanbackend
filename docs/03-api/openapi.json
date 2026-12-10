@@ -317,6 +317,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Identity fields are locked; submit a change request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1218,6 +1228,140 @@
           }
         ],
         "summary": "Update or soft-delete an observation (set isActive=false to archive)",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      }
+    },
+    "/v1/phr/records/{recordType}/{id}/correction-requests": {
+      "post": {
+        "operationId": "PhrController_requestRecordCorrection",
+        "parameters": [
+          {
+            "name": "recordType",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "observation",
+                "condition",
+                "allergy",
+                "medication_statement",
+                "document_reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecordCorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Request a correction from the provider who authored a record",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      }
+    },
+    "/v1/phr/record-correction-requests": {
+      "get": {
+        "operationId": "PhrController_listRecordCorrections",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List own correction requests or view the provider correction inbox",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      }
+    },
+    "/v1/phr/record-correction-requests/{id}": {
+      "patch": {
+        "operationId": "PhrController_reviewRecordCorrection",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRecordCorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Amend a record or decline its correction request as the author",
         "tags": [
           "Personal Health Record (PHR)"
         ]
@@ -7458,6 +7602,46 @@
         ]
       }
     },
+    "/v1/admin/practitioners/{id}/pmdc-register-check": {
+      "post": {
+        "operationId": "AdminController_recordPmdcRegisterCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Practitioner UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPmdcCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Manual PMDC check recorded"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Record a manual PMDC public-register check; no automated lookup is performed",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/v1/admin/practitioners/{id}/approve": {
       "post": {
         "operationId": "AdminController_approvePractitioner",
@@ -8780,6 +8964,181 @@
           "Public Practitioner Directory"
         ]
       }
+    },
+    "/v1/me/profile-change-requests": {
+      "post": {
+        "operationId": "ProfileChangesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProfileChangeRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Change request created"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Request a locked profile-field correction",
+        "tags": [
+          "Profile Change Requests"
+        ]
+      },
+      "get": {
+        "operationId": "ProfileChangesController_listOwn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List the current user’s own profile change requests",
+        "tags": [
+          "Profile Change Requests"
+        ]
+      }
+    },
+    "/v1/me/profile-change-requests/{id}/cancel": {
+      "patch": {
+        "operationId": "ProfileChangesController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Cancel the current user’s pending profile change request",
+        "tags": [
+          "Profile Change Requests"
+        ]
+      }
+    },
+    "/v1/admin/profile-change-requests": {
+      "get": {
+        "operationId": "ProfileChangesController_listForReview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List pending profile change requests for review",
+        "tags": [
+          "Profile Change Requests"
+        ]
+      }
+    },
+    "/v1/admin/profile-change-requests/{id}/approve": {
+      "patch": {
+        "operationId": "ProfileChangesController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewProfileChangeRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Approve and transactionally apply a profile change request",
+        "tags": [
+          "Profile Change Requests"
+        ]
+      }
+    },
+    "/v1/admin/profile-change-requests/{id}/reject": {
+      "patch": {
+        "operationId": "ProfileChangesController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewProfileChangeRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Reject a profile change request with a review note",
+        "tags": [
+          "Profile Change Requests"
+        ]
+      }
     }
   },
   "info": {
@@ -9133,6 +9492,7 @@
               "cnic_hash",
               "cnic",
               "passport",
+              "foreign_national_id",
               "phone",
               "hospital_mrn",
               "fhir_id",
@@ -9597,6 +9957,43 @@
             "description": "Updated effective date/time"
           }
         }
+      },
+      "CreateRecordCorrectionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ReviewRecordCorrectionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "amend",
+              "decline"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Matching clinical record update fields. Required for an amendment."
+          }
+        },
+        "required": [
+          "decision",
+          "note"
+        ]
       },
       "CreateConditionDto": {
         "type": "object",
@@ -10073,6 +10470,11 @@
             ],
             "example": "superseded",
             "description": "Updated document status (e.g. superseded by newer report)"
+          },
+          "title": {
+            "type": "string",
+            "example": "Updated CBC Lab Report",
+            "description": "Clinical document title, independent of the original file name"
           },
           "description": {
             "type": "string",
@@ -10719,6 +11121,35 @@
             "type": "string",
             "example": "MBBS, FCPS (Psychiatry)"
           },
+          "categoryReferenceCode": {
+            "type": "string",
+            "example": "medical_doctor",
+            "description": "Reviewed practitioner category reference code"
+          },
+          "otherQualificationText": {
+            "type": "string",
+            "example": "BSc (Hons) Human Nutrition and Dietetics",
+            "description": "Free-text qualification details required when selecting the Other qualification option"
+          },
+          "qualificationYear": {
+            "type": "number",
+            "example": 2012,
+            "description": "Award year; requires dateOfBirth and must be at least 16 years later."
+          },
+          "qualificationCodes": {
+            "description": "Qualification reference codes; active reviewed references only.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "specializationCodes": {
+            "description": "Specialization reference codes; active reviewed references only.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "bio": {
             "type": "string",
             "example": "Consultant psychiatrist with 10+ years experience."
@@ -10809,6 +11240,43 @@
           "qualification": {
             "type": "string",
             "example": "MBBS, FCPS (Medicine)"
+          },
+          "categoryReferenceCode": {
+            "type": "string",
+            "example": "medical_doctor",
+            "description": "Reviewed practitioner category reference code"
+          },
+          "otherQualificationText": {
+            "type": "string",
+            "example": "BSc (Hons) Human Nutrition and Dietetics",
+            "description": "Free-text qualification details required when selecting the Other qualification option"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "example": "1985-06-20"
+          },
+          "dob": {
+            "type": "string",
+            "example": "1985-06-20"
+          },
+          "qualificationYear": {
+            "type": "number",
+            "example": 2012,
+            "description": "Award year; requires dateOfBirth/dob and must be at least 16 years later."
+          },
+          "qualificationCodes": {
+            "description": "Qualification reference codes; active reviewed references only.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "specializationCodes": {
+            "description": "Specialization reference codes; active reviewed references only.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "bio": {
             "type": "string",
@@ -12437,6 +12905,27 @@
           "isEnabled"
         ]
       },
+      "RecordPmdcCheckDto": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "number",
+            "enum": [
+              true
+            ],
+            "description": "Confirm the PMDC registration was manually checked on the public register."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "checked",
+          "reason"
+        ]
+      },
       "ApprovePractitionerDto": {
         "type": "object",
         "properties": {
@@ -12445,6 +12934,11 @@
             "example": "PMDC registration verified against registry",
             "description": "Optional approval notes",
             "maxLength": 500
+          },
+          "acceptOtherQualification": {
+            "type": "boolean",
+            "example": true,
+            "description": "Explicit verification-admin acceptance required when practitioner includes an Other qualification"
           }
         }
       },
@@ -12764,6 +13258,58 @@
             "example": "Updated license document attached."
           }
         }
+      },
+      "CreateProfileChangeRequestDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "full_name",
+              "identity_number",
+              "date_of_birth",
+              "sex",
+              "category",
+              "registration_authority",
+              "registration_number",
+              "qualifications",
+              "specializations",
+              "type"
+            ]
+          },
+          "newValue": {
+            "type": "object",
+            "description": "Requested value; identity_number is encrypted before storage."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000
+          },
+          "supportingDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Supporting document reference or credential ID."
+          }
+        },
+        "required": [
+          "field",
+          "newValue",
+          "reason"
+        ]
+      },
+      "ReviewProfileChangeRequestDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "note"
+        ]
       }
     }
   }
