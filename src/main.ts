@@ -13,6 +13,7 @@ import { buildOpenApiDocument } from './swagger.config';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
+    rawBody: true,
   });
 
   // Serve static assets from public/ (e.g. public/logo/ for emails and UI branding)

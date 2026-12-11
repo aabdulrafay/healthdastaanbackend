@@ -88,6 +88,16 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
     ],
   },
   {
+    key: 'payments',
+    name: 'Test-mode appointment payments',
+    description: 'Allow patients to start a mock checkout for appointments',
+    category: 'telehealth',
+    criticality: 'medium',
+    isProtected: false,
+    protectedReason: null,
+    affectedApis: ['/v1/appointments', '/v1/payments'],
+  },
+  {
     key: 'appointments.create',
     internal: true,
     name: 'Appointment Booking Creation',

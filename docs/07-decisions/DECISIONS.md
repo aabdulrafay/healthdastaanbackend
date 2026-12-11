@@ -1,8 +1,14 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..037 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Partial · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..038 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-037 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-038 to ADR-001, Newest First)
+
+### ADR-038: Use a test-mode appointment payment provider
+
+**Status:** Implemented in the backend. Migration execution awaits approval.
+
+Appointments own slot claims, fee snapshots, cancellation, and completion. Checkout, status lookup, refunds, and webhook verification sit behind a provider interface. The mock verifies signed events before the database changes online payment state. The same appointment lock coordinates webhooks, cancellation and hold expiry. A patient can choose pay at clinic. Older callers can omit the new field and use the prior booking behavior. This release handles no payment-card fields or real funds.
 
 ### ADR-037: Enforce session expiry at the server
 

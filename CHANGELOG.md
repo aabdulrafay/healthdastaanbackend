@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -9,6 +9,9 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Added
+
+- Added CR-02-07 test-mode appointment checkout, clinic payment recording, expiring slot holds, verified mock webhooks, refunds and audited payment access.
+- Added reviewable payment migration SQL, recovery guidance and ADR-038. Migration execution awaits approval.
 
 - Added server-enforced administrator and portal session limits, audited session controls, an administrator sign-in email after MFA and a public feature availability endpoint.
 - Added the CR-02-04 additive session SQL with a legacy-family backfill and recovery note. The migration awaits approval.
