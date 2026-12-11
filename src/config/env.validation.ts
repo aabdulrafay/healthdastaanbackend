@@ -106,6 +106,13 @@ export const envSchema = z.object({
   ADMIN_SESSION_MAX_HOURS: z.coerce.number().int().min(1).default(8),
   PORTAL_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).default(30),
 
+  PAYMENT_PROVIDER: z.enum(['mock']).default('mock'),
+  PAYMENT_HOLD_MINUTES: z.coerce.number().int().min(1).default(10),
+  PAYMENT_WEBHOOK_SECRET: z.preprocess(
+    (value) => typeof value === 'string' && !value.trim() ? undefined : value,
+    z.string().min(32).optional(),
+  ),
+
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),

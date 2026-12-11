@@ -1,4 +1,4 @@
-# HealthDastaan Database Data Dictionary (`63` Prisma Models — CR-02 Schema Draft)
+# HealthDastaan Database Data Dictionary (`64` Prisma Models — CR-02 Schema Draft)
 
 - **Last Updated:** 2026-12-10
 - **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`63` models, `58` enums), `prisma/migrations/*` (`24` migrations), `prisma/sql/create_app_role.sql`
@@ -751,3 +751,18 @@ This draft does not claim that CR-02-09..13 is complete. Existing sections above
 - **PHR & Clinical:** `EncounterStatus`, `EncounterClass`, `ObservationStatus`, `ConditionClinicalStatus`, `ConditionVerificationStatus`, `MedicationRequestStatus`, `MedicationStatementStatus`, `InformationSource`, `AllergyClinicalStatus`, `AllergySeverity`, `DocumentType`, `DocumentStatus`, `ImmunizationStatus`, `ProcedureStatus`.
 - **Consent & Audit:** `ConsentGranteeType` (`organization`, `practitioner`), `ConsentDataType` (11 values: `all`, `demographics`, `vitals`, `labs`, `conditions`, `medications`, `allergies`, `documents`, `encounters`, `mental_health`, `ai_signals`), `ConsentPurpose` (`treatment`, `care_coordination`, `ai_recommendation`, `emergency_access`), `ConsentStatus` (`active`, `withdrawn`, `expired`), `AuditOutcome` (`granted`, `denied`, `success`, `failure`), `ActorType` (`user`, `api_client`).
 - **M7 / Mental Health / P2-P3:** `AppointmentStatus`, `AppointmentType`, `FeeBand` (`day`, `night`), `RecommendationType`, `RecommendationStatus`, `CarePlanStatus`, `GoalStatus`, `ExtractionStatus`, `ReminderType`, `ReminderStatus`.
+
+### Appointment payments (CR-02-07)
+
+| Field | Storage and meaning |
+|---|---|
+| `payments.id`, `appointment_id`, `patient_id` | UUID identifiers. One payment per appointment. Foreign keys restrict deletion. |
+| `amount_minor`, `currency` | Non-negative integer paisa and fixed `PKR`. The server derives the amount from the appointment fee snapshot. |
+| `method` | `online_test` or `pay_at_clinic`. |
+| `status` | `pending`, `paid`, `failed`, `cancelled`, `refund_pending` or `refunded`. |
+| `provider`, `provider_reference` | Nullable provider name and unique mock reference. Clinic payments have neither value. |
+| `idempotency_key` | Unique key with separate online and clinic namespaces. It stays internal. |
+| `created_at`, `updated_at`, `paid_at` | Timezone-aware record timestamps and nullable time of payment. |
+| `appointments.payment_status`, `payment_hold_until` | Nullable status projection and expiry timestamp. Existing rows remain null. |
+
+The base payment table uses forced RLS. An owning patient can read own rows. Audited internal transactions update payment state. Authorized admins have a read-only API. The clinician API uses the appointment status projection and exposes no payment row details.

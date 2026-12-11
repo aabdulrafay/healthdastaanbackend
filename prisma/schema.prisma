@@ -336,6 +336,7 @@ enum ActorType {
 }
 
 enum AppointmentStatus {
+  pending_payment
   proposed
   pending
   booked
@@ -344,6 +345,20 @@ enum AppointmentStatus {
   cancelled
   noshow
   entered_in_error
+}
+
+enum PaymentMethod {
+  online_test
+  pay_at_clinic
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  failed
+  cancelled
+  refund_pending
+  refunded
 }
 
 enum AppointmentType {
@@ -692,6 +707,7 @@ model ApplicationSession {
 }
 
 model Patient {
+  payments Payment[]
   id                      String    @id @default(uuid()) @map("id") @db.Uuid
   userId                  String?   @unique @map("user_id") @db.Uuid
   givenName               String    @map("given_name")
@@ -1574,6 +1590,8 @@ model Appointment {
   cancelReason       String?           @map("cancel_reason")
   cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(6)
   completedAt        DateTime?         @map("completed_at") @db.Timestamptz(6)
+  paymentStatus      PaymentStatus?    @map("payment_status")
+  paymentHoldUntil   DateTime?         @map("payment_hold_until") @db.Timestamptz(6)
   sourceSystem       String?           @map("source_system")
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1586,6 +1604,7 @@ model Appointment {
   cancelledByUser  User?             @relation("AppointmentCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
   encounters       Encounter[]
   rating           Rating?
+  payment          Payment?
 
   @@index([patientId, startTime(sort: Desc)])
   @@index([organizationId])
@@ -1593,12 +1612,35 @@ model Appointment {
   @@index([practitionerRoleId])
   @@index([slotId])
   @@index([cancelledByUserId])
+  @@index([status, paymentHoldUntil])
   @@map("appointments")
 }
 
 // ============================================================================
 // 5.5 MENTAL HEALTH (5 Tables, [P2], all [ORG][PAT])
 // ============================================================================
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  appointmentId     String        @unique @map("appointment_id") @db.Uuid
+  patientId         String        @map("patient_id") @db.Uuid
+  amountMinor       Int           @map("amount_minor")
+  currency          String        @default("PKR")
+  method            PaymentMethod
+  status            PaymentStatus
+  provider          String?
+  providerReference String?       @unique @map("provider_reference")
+  idempotencyKey    String        @unique @map("idempotency_key")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(6)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  patient     Patient     @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@map("payments")
+}
 
 model MoodEntry {
   id             String   @id @default(uuid()) @map("id") @db.Uuid

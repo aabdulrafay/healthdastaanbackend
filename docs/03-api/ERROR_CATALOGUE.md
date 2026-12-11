@@ -1,6 +1,6 @@
 # API error catalogue
 
-> **Status:** Current standard · **Last updated:** 2026-12-10
+> **Status:** Current standard · **Last updated:** 2026-12-11
 
 Every standard HTTP error has this envelope.
 
@@ -17,7 +17,7 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 
 ## Registry
 
-95 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
+96 named entries. Current codes follow source paths. Filter and framework mappings cover built-in branches and all [Auth flows](../01-requirements/AUTH_FLOWS.md#auth-error-and-state-contract) states implemented on the server. The [JSON registry](error-codes.json) uses the same entries.
 
 | Code | HTTP | Availability | Meaning | When | English | Urdu | Client action |
 |---|---:|---|---|---|---|---|---|
@@ -116,6 +116,7 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 | `NETWORK_UNAVAILABLE` | 0 | client-only | Network connection unavailable | The client has no network connection | Network is unavailable. Check your connection and try again. | نیٹ ورک دستیاب نہیں ہے۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔ | Check your network connection and retry. |
 | `REQUEST_TIMEOUT` | 0 | client-only | Request timed out | The client exceeded its request deadline | The request timed out. Try again. | درخواست کا مقررہ وقت ختم ہو گیا۔ دوبارہ کوشش کریں۔ | Retry the request. |
 | `SERVER_UNREACHABLE` | 0 | client-only | Server unreachable | The network is available but the backend could not be reached | The server is unreachable. Try again later. | سرور سے رابطہ نہیں ہو سکا۔ کچھ دیر بعد دوبارہ کوشش کریں۔ | Retry later or contact support. |
+| `PAYMENT_WEBHOOK_INVALID` | 401 | current | Invalid payment webhook | A test provider webhook has an invalid signature or payload | The payment notification could not be verified. | ادائیگی کی اطلاع کی تصدیق نہیں ہو سکی۔ | Check the test provider signature and retry the notification. |
 
 ## Runtime mapping and compatibility
 

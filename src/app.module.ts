@@ -63,6 +63,7 @@ import { ProfileChangesModule } from './modules/profile-changes/profile-changes.
                 'req.headers.cookie',
                 'req.headers["set-cookie"]',
                 'req.headers["x-api-key"]',
+                'req.headers["x-payment-signature"]',
               ],
               remove: true,
             },

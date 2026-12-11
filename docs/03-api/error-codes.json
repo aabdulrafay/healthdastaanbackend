@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-10",
+  "lastUpdated": "2026-12-11",
   "fallback": {
     "codePattern": "HTTP_<statusCode>",
     "messageEn": "We could not complete this request.",
@@ -962,6 +962,16 @@
       "messageEn": "The server is unreachable. Try again later.",
       "messageUr": "سرور سے رابطہ نہیں ہو سکا۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
       "clientAction": "Retry later or contact support."
+    },
+    {
+      "code": "PAYMENT_WEBHOOK_INVALID",
+      "httpStatus": 401,
+      "availability": "current",
+      "meaning": "Invalid payment webhook",
+      "when": "A test provider webhook has an invalid signature or payload",
+      "messageEn": "The payment notification could not be verified.",
+      "messageUr": "ادائیگی کی اطلاع کی تصدیق نہیں ہو سکی۔",
+      "clientAction": "Check the test provider signature and retry the notification."
     }
   ]
 }
