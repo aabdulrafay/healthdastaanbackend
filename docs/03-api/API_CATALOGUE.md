@@ -1,6 +1,6 @@
 # HealthDastaan API Catalogue (Audit Baseline)
 
-- **Last updated:** 2026-12-10 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, and CR-02 account rules
+- **Last updated:** 2026-12-11 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, and CR-02 account rules
 - **OpenAPI Contract:** `docs/03-api/openapi.json` (exported via `npm run openapi:export` and enforced in `.github/workflows/backend-ci.yml` and `test/zero-trust.e2e-spec.ts`)
 
 ---
@@ -217,3 +217,7 @@ The historical audit rows above are retained. The following backend changes are 
 | `GET` | `/v1/features` | Public | Returns an array of `{ key, enabled, message }`. Cache for 60 seconds. |
 
 Session mutations return `{ revokedCount }`. Existing auth success DTOs and the existing error envelope retain their v1 shapes. See the [response conventions and affected client calls](README.md#u-25-client-call-inventory) for pagination and recovery details.
+
+## CR-02-07 test-mode payments
+
+The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appointment-payments-cr-02-07) list the optional booking method, seven payment operations, and their access rules. The existing appointments routes and payload envelopes remain in place. Appointment holds expose `pending_payment` and an optional hold deadline. The [OpenAPI contract](openapi.json) describes the new request and response types.

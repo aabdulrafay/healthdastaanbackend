@@ -1,6 +1,6 @@
 # Environment Configuration Reference
 
-> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
+> **Status:** Partial · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
 
 Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.validation.ts`). Missing required keys or key reuse (`CNIC_ENCRYPTION_KEY === CNIC_HMAC_SECRET`) prevents the application from booting.
 
@@ -103,3 +103,13 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | `PORTAL_IDLE_TIMEOUT_MINUTES` | 30 | Doctor and organization portal inactivity limit |
 
 Each setting takes a positive integer. Apply reviewed session SQL to the confirmed Neon development branch before restarting the backend with session enforcement.
+
+### B3 payment settings
+
+| Variable | Default | Effect |
+|---|---|---|
+| `PAYMENT_PROVIDER` | `mock` | Only the mock provider is configured. Other values prevent startup. |
+| `PAYMENT_HOLD_MINUTES` | `10` | A hold lasts the configured positive whole number of minutes and cannot extend beyond the appointment start. |
+| `PAYMENT_WEBHOOK_SECRET` | Random per process | Supply a shared test secret of at least 32 characters if mock notifications must cross processes. Keep it in environment configuration. |
+
+The in-process cleanup job runs every 15 seconds. It rechecks state after locking each candidate, so multiple workers can safely encounter the same hold.
