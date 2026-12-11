@@ -11,6 +11,13 @@ describe('validateEnv', () => {
     AI_SERVICE_URL: 'http://localhost:8000',
   };
 
+  it('defaults test payments to mock and rejects unsupported providers and invalid settings', () => {
+    expect(validateEnv(baseValidEnv)).toMatchObject({ PAYMENT_PROVIDER: 'mock', PAYMENT_HOLD_MINUTES: 10 });
+    expect(() => validateEnv({ ...baseValidEnv, PAYMENT_PROVIDER: 'live' })).toThrow(/PAYMENT_PROVIDER/);
+    expect(() => validateEnv({ ...baseValidEnv, PAYMENT_HOLD_MINUTES: '0' })).toThrow(/PAYMENT_HOLD_MINUTES/);
+    expect(() => validateEnv({ ...baseValidEnv, PAYMENT_WEBHOOK_SECRET: 'short' })).toThrow(/PAYMENT_WEBHOOK_SECRET/);
+  });
+
   it('defaults OTP_CONSOLE_ENABLED to "false" and allows empty OTP_CONSOLE_UNTIL', () => {
     const parsed = validateEnv({ ...baseValidEnv, OTP_CONSOLE_UNTIL: '' });
 

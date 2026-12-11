@@ -21,6 +21,7 @@ import {
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { AuditService, CreateAuditLogParams } from '../audit/audit.service';
 import { queueFhirSyncInTx } from '../fhir/outbox.util';
+import { PaymentsService } from '../payments/payments.service';
 import { AppointmentsRepository } from './appointments.repository';
 import {
   CancelAppointmentDto,
@@ -40,6 +41,7 @@ const KARACHI_HOUR_FORMATTER = new Intl.DateTimeFormat('en-GB', {
 });
 
 const CANCELLABLE_STATUSES = new Set<AppointmentStatus>([
+  AppointmentStatus.pending_payment,
   AppointmentStatus.pending,
   AppointmentStatus.booked,
   AppointmentStatus.arrived,
@@ -61,6 +63,7 @@ export class AppointmentsService {
   constructor(
     private readonly appointmentsRepository: AppointmentsRepository,
     @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly payments?: PaymentsService,
   ) {}
 
   /**
@@ -206,6 +209,7 @@ export class AppointmentsService {
   private formatAppointment(
     appointment: any,
     patientSummary?: { id: string; givenName: string; familyName: string; gender: string } | null,
+    includePaymentHold = false,
   ) {
     return {
       id: appointment.id,
@@ -230,7 +234,11 @@ export class AppointmentsService {
       reason: appointment.reason,
       startTime: appointment.startTime,
       endTime: appointment.endTime,
-      meetingLink: appointment.jitsiLink ?? null,
+      meetingLink: appointment.status === AppointmentStatus.pending_payment ||
+        (appointment.status === AppointmentStatus.cancelled && appointment.paymentStatus)
+        ? null : appointment.jitsiLink ?? null,
+      ...(appointment.paymentStatus ? { paymentStatus: appointment.paymentStatus } : {}),
+      ...(includePaymentHold && appointment.paymentHoldUntil ? { paymentHoldUntil: appointment.paymentHoldUntil } : {}),
       feeAmount:
         appointment.feeAmount !== null && appointment.feeAmount !== undefined
           ? Number(appointment.feeAmount)
@@ -492,6 +500,7 @@ export class AppointmentsService {
             status: {
               in: [
                 AppointmentStatus.pending,
+                AppointmentStatus.pending_payment,
                 AppointmentStatus.booked,
                 AppointmentStatus.arrived,
               ],
@@ -634,13 +643,19 @@ export class AppointmentsService {
     }
 
     const fee = this.computeSlotFee(role, slot.startTime);
+    const paymentMethod = dto.paymentMethod ? await this.payments!.bookingPayment(dto.paymentMethod) : undefined;
+    const isHeld = paymentMethod === 'online_test';
+    const amountMinor = paymentMethod ? this.payments!.amountMinor(fee.feeAmount, fee.feeCurrency) : undefined;
 
     try {
       return await this.appointmentsRepository.withContext(
         { userId: user.id, patientId: patient.id },
         async (tx) => {
           const claimed = await tx.availabilitySlot.updateMany({
-            where: { id: slot.id, isBooked: false },
+            where: {
+              id: slot.id, isBooked: false,
+              ...(isHeld ? { startTime: { gt: new Date() } } : {}),
+            },
             data: { isBooked: true },
           });
 
@@ -657,7 +672,9 @@ export class AppointmentsService {
               patientId: patient.id,
               practitionerRoleId: slot.practitionerRoleId,
               slotId: slot.id,
-              status: AppointmentStatus.booked,
+              status: isHeld ? AppointmentStatus.pending_payment : AppointmentStatus.booked,
+              ...(paymentMethod ? { paymentStatus: 'pending' as const } : {}),
+              ...(isHeld ? { paymentHoldUntil: this.payments!.holdUntil(slot.startTime) } : {}),
               appointmentType: slot.slotType,
               reason,
               startTime: slot.startTime,
@@ -689,11 +706,15 @@ export class AppointmentsService {
             },
           });
 
+          if (paymentMethod === 'pay_at_clinic') {
+            await this.payments!.createClinicPayment(tx, created, amountMinor!, user.id);
+          }
+
           await this.recordAuditInTx(tx, {
             actorUserId: user.id,
             patientId: patient.id,
             organizationId: slot.organizationId,
-            actionCode: 'APPOINTMENT_BOOKED',
+            actionCode: isHeld ? 'APPOINTMENT_PAYMENT_HELD' : 'APPOINTMENT_BOOKED',
             resourceType: 'Appointment',
             resourceId: created.id,
             ipAddress,
@@ -706,7 +727,7 @@ export class AppointmentsService {
             },
           });
 
-          return this.formatAppointment(created);
+          return this.formatAppointment(created, null, true);
         },
       );
     } catch (err: any) {
@@ -746,7 +767,7 @@ export class AppointmentsService {
     );
 
     return {
-      items: items.map((a) => this.formatAppointment(a)),
+      items: items.map((a) => this.formatAppointment(a, null, true)),
       meta: {
         page,
         limit,
@@ -877,17 +898,25 @@ export class AppointmentsService {
           patientId: appointment.patientId,
         };
 
-    return this.appointmentsRepository.withContext(ctx, async (tx) => {
+    const hasPayment = Boolean(appointment.paymentStatus && this.payments);
+    const paymentContext = hasPayment ? { ...ctx, systemContext: true } : ctx;
+    return this.appointmentsRepository.withContext(paymentContext, async (tx) => {
+      if (hasPayment) {
+        await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${appointment.id}::uuid FOR UPDATE`;
+      }
+      const cancelledAt = new Date();
       const updatedCount = await tx.appointment.updateMany({
         where: {
           id: appointment.id,
           status: { in: [...CANCELLABLE_STATUSES] },
+          ...(hasPayment ? { startTime: { gt: cancelledAt } } : {}),
         },
         data: {
           status: AppointmentStatus.cancelled,
           cancelledByUserId: user.id,
           cancelReason: reason,
-          cancelledAt: now,
+          cancelledAt,
+          ...(hasPayment ? { paymentHoldUntil: null } : {}),
         },
       });
 
@@ -897,6 +926,8 @@ export class AppointmentsService {
           message: 'Appointment is no longer cancellable',
         });
       }
+
+      if (hasPayment) await this.payments!.cancelInTransaction(tx, appointment.id, user.id);
 
       if (appointment.slotId) {
         await tx.availabilitySlot.updateMany({

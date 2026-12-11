@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
+> **Status:** Current · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
 
@@ -119,3 +119,7 @@ Feature flag changes require an MFA-verified administrator with the API control 
 The Passport JWT strategy checks the server-side session family on every authenticated user request. It inspects the family even when the signed access token has expired so the server can distinguish inactivity from ordinary access-token expiry. An expired access token never authorizes an operation or advances activity. Administrator guards require both live MFA enrollment and MFA verification on the token and session record.
 
 Session mutations serialize per user in a PostgreSQL transaction. A device-level revocation is scoped to the authenticated owner and stable family ID. Another administrator’s sessions require verified super-admin access and a reason. The public feature catalogue exposes availability and generic messages only. Operational reasons remain in the admin audit and feature management views.
+
+### Test payment data
+
+The mock provider validates an HMAC over the original webhook bytes before any payment update. Checkout and simulation bind ownership to the verified patient identity. Clinician reads return a status projection after appointment assignment checks. Administration requires live admin roles and session-bound MFA. Card fields are rejected by request validation. Webhook signatures are excluded from request logging.

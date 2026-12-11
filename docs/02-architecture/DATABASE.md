@@ -1,6 +1,6 @@
 # Database Architecture & Row-Level Security (RLS)
 
-> **Status:** Partial · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Existing database architecture plus pending CR-02 schema additions
+> **Status:** Partial · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Existing database architecture plus pending CR-02 schema additions
 
 For column-by-column definitions, foreign keys, and indexes, see [Data Dictionary](../04-data/DATA_DICTIONARY.md).
 
@@ -12,7 +12,7 @@ HealthDastaan runs on **PostgreSQL 16** (Neon managed PostgreSQL in deployed env
 - **`pgcrypto`**: UUID generation (`gen_random_uuid()`) and cryptographic helpers.
 - **`pgvector`**: 384-dimensional vector columns for planned semantic search and RAG (`knowledge_chunks`, `patient_embeddings`).
 - **Fail-Closed Row-Level Security (RLS)**: Enforced via transaction-local PostgreSQL session variables (`set_config(..., true)`) inside `PrismaService.withContext()`.
-- **Current Prisma schema draft**: **63 models** and **58 enums**; **25 SQL migrations** are present. The additional schema models/enums are not yet represented by an applied migration. The RLS tables/policies described below reflect only the migrated baseline. Review and approve the exact additive SQL, recovery note, grants, and fail-closed RLS policies before applying anything to Neon development.
+- **Current Prisma schema draft**: **64 models** and **60 enums**; **26 SQL migrations** are present. The additional schema models/enums are not yet represented by an applied migration. The RLS tables/policies described below reflect only the migrated baseline. Review and approve the exact additive SQL, recovery note, grants, and fail-closed RLS policies before applying anything to Neon development.
 
 ### CR-02 additive migration design (draft, not executed)
 
@@ -169,3 +169,13 @@ The current worktree adds practitioner reference tables, record-version and corr
 Review [20261210120000_session_activity_limits](../../prisma/migrations/20261210120000_session_activity_limits/migration.sql) before applying it to the confirmed Neon development branch. The migration adds four nullable columns to `refresh_tokens` in one transaction and uses the earliest stored creation timestamp in each live token family. Because qualifying historical activity was never recorded, that timestamp is the conservative baseline for inactivity. Existing legacy administrative and professional-only accounts use the portal suggested by their stored account role. A legacy patient-role row keeps an unspecified portal to preserve mobile use.
 
 A failed transaction rolls back its DDL and backfill together. If application rollout fails after the migration commits, restore the prior application build and keep the additive columns and values. Verify the applied migration and count rows with `session_created_at IS NOT NULL` immediately after migration and before starting the new application. Save the count with the deployment record. Pending, unrelated schema drafts require their own review.
+
+### B3 payment migration review and recovery
+
+[Migration SQL](../../prisma/migrations/20261211120000_test_appointment_payments/migration.sql) adds one appointment status, two nullable appointment columns, two payment enums, and a payments table with uniqueness, ownership, and amount constraints. Existing appointments keep their current status and have no payment data backfilled. The SQL enables and forces RLS on payment rows. It grants the runtime role read and write statements subject to the policies and gives it no delete privilege on payments. Clinicians receive a projection from the authorized appointment. The slot claim uses an atomic conditional update and transitions for existing bookings take the appointment lock first.
+
+The payment SELECT policy binds patients to both the patient ID and the owning user ID. An administrator read also requires an active, unlocked, MFA-enrolled account with support, compliance, or super-admin privileges. The API separately requires a verified MFA session. Patient-context inserts require the owning user, the appointment fee snapshot, and a pending payment with a matching booked clinic appointment or unexpired online hold. Internal system transactions settle or refund existing payments. Clinicians never select from the payment table through the status endpoint. The endpoint reads the appointment projection using patient, practitioner, or organization RLS context.
+
+The SQL requires a pending-payment appointment to have a slot, pending payment status, and a hold deadline no later than its start time. A partial unique index permits one active payment hold per slot. Payment constraints enforce valid mock and clinic references and require `paid_at` for paid and refund states. Cancellation clears the hold in the appointment update and checks the start time after acquiring the row lock. Checkout, webhook, expiry, clinic payment, and cancellation serialize on the appointment row before updating payment state. These SQL and locking checks still require live PostgreSQL verification.
+
+The migration uses one transaction. If it fails, the DDL is rolled back. If application rollout fails after the migration commits, restore the previous application build and keep the additive schema and payment rows. Disable the payments flag to stop new online holds. Resolve outstanding `pending_payment` holds using the B3 service on the approved environment so the prior build will not leave them reserved. Record whether any new rows exist and preserve the audit trail. Confirm the Neon development target and obtain separate approval before running the SQL. The earlier B2 and B6 schema work retains its own deployment gates.
