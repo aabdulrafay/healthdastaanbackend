@@ -193,7 +193,7 @@ export function normalizeVitalObservation(
       if (unitCode && !['Cel', '[degF]'].includes(unitCode)) {
         invalid('unitCode', 'VITAL_UNIT_INVALID', 'Temperature must use Celsius or Fahrenheit.');
       }
-      if (unit && !['°c', 'c', 'celsius', '°f', 'f', 'fahrenheit'].includes(unit.toLowerCase())) {
+      if (unit && !['cel', '°c', 'c', 'celsius', '°f', 'f', 'fahrenheit'].includes(unit.toLowerCase())) {
         invalid('unit', 'VITAL_UNIT_INVALID', 'Temperature must use Celsius or Fahrenheit.');
       }
       if (

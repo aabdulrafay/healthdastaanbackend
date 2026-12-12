@@ -1,6 +1,6 @@
 # Backend Validation Rules
 
-> **Status:** Current for implemented backend rules · **Last updated:** 2026-12-10
+> **Status:** Current for implemented backend rules · **Last updated:** 2026-12-12
 
 This document describes shared validation currently implemented by the backend. The machine-readable rules are in [validation-rules.json](validation-rules.json). Client applications should mirror these rules for feedback, but the backend remains authoritative. Proposed practitioner reference mappings are not enabled until reviewed.
 
@@ -30,7 +30,7 @@ Recognized vital-sign observations use LOINC codes and are stored with UCUM unit
 | Diastolic blood pressure (`8462-4`) | 30–160 | `mm[Hg]` |
 | Blood pressure panel (`85354-9`) | Both components required; systolic must exceed diastolic | `mm[Hg]` |
 | Pulse (`8867-4`) | 25–250 | `/min` |
-| Body temperature (`8310-5`) | 30–45 °C; Fahrenheit input is converted to °C | `Cel` |
+| Body temperature (`8310-5`) | 30–45 °C. Fahrenheit is converted to °C. The stored `Cel` label is accepted on edits and soft removal. | `Cel` |
 | Oxygen saturation (`59408-5`) | 50–100 | `%` |
 | Glucose (`2339-0`) | 20–600 | `mg/dL` |
 | Body weight (`29463-7`) | 0.5–400 | `kg` |
@@ -46,4 +46,4 @@ Validation failures include an `errors` array whose entries contain `field`, `er
 
 This task is backend-only; client repositories were not changed. Web, admin, and mobile owners should map each new `errorCode` to their English/Urdu localized field message and render `errors[].field` without displaying raw server `message`. Client validation should mirror the accepted formats and ranges, but must not replace backend validation.
 
-Rule-by-rule unit tests cover accepted and rejected boundaries for phone, email, names, DOB, CNIC, passport/foreign ID, PMDC, fees, day/night fee pairs, qualification year, and vital observations. Safe additive database `CHECK` constraints and fail-closed RLS SQL are drafted in [CR-02_SCHEMA_DIFF_REVIEW.sql](../05-quality/reports/CR-02_SCHEMA_DIFF_REVIEW.sql); no migration has been run. Reference lists and practitioner mappings remain proposals in code and are not seeded.
+Rule-by-rule unit tests cover accepted and rejected boundaries for phone, email, names, DOB, CNIC, passport/foreign ID, PMDC, fees, day/night fee pairs, qualification year, and vital observations. Safe additive database `CHECK` constraints and fail-closed RLS SQL are packaged in the [B6 migration review](../05-quality/reports/CR-02_MIGRATION_REVIEW.md). Migration execution awaits separate approval. Reference lists and practitioner mappings remain proposals in code and are not seeded.

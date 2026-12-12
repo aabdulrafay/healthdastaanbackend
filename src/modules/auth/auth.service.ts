@@ -3826,13 +3826,31 @@ export class AuthService {
       const primaryRole =
         practitioner?.roles?.find((practitionerRole) => practitionerRole.isActive) ||
         practitioner?.roles?.[0];
-      if (!practitioner?.category) missingFields.push('category');
+      const hasReferenceCategory = Boolean(practitioner?.categoryReferenceCode);
+      if (hasReferenceCategory ? !practitioner?.categoryReference?.active : !practitioner?.category) {
+        missingFields.push('category');
+      }
       if (!practitioner?.registrationAuthority?.trim()) {
         missingFields.push('registration_authority');
       }
       if (!practitioner?.registrationNumber?.trim()) missingFields.push('registration_number');
-      if (!practitioner?.qualification?.trim()) missingFields.push('qualification');
-      if (!primaryRole?.specialtyCode?.trim()) missingFields.push('specialization');
+      if (practitioner && hasReferenceCategory) {
+        const category = practitioner.categoryReference;
+        const qualifications = new Set(category?.qualifications.map(({ qualificationCode }) => qualificationCode));
+        const specializations = new Set(category?.specializations.map(({ specializationCode }) => specializationCode));
+        if (!practitioner.qualifications.length ||
+          practitioner.qualifications.some(({ qualificationCode }) => !qualifications.has(qualificationCode))) {
+          missingFields.push('qualification');
+        }
+        if (!practitioner.specializations.length ||
+          practitioner.specializations.some(({ specializationCode }) => !specializations.has(specializationCode))) {
+          missingFields.push('specialization');
+        }
+      } else {
+        // Unmapped legacy profiles keep their existing requirements during the reference-data rollout.
+        if (!practitioner?.qualification?.trim()) missingFields.push('qualification');
+        if (!primaryRole?.specialtyCode?.trim()) missingFields.push('specialization');
+      }
       if (primaryRole?.feeAmount === null || primaryRole?.feeAmount === undefined) {
         missingFields.push('fee');
       }
