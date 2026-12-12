@@ -209,6 +209,24 @@ describe('B2 session and error HTTP contracts with isolated storage', () => {
     await get(protectedRoute, rotated.body.accessToken).expect(200);
   });
 
+  it('rejects an expired access token while its mobile refresh token is still valid', async () => {
+    const patient = session(patientId, 'mobile');
+    await get(protectedRoute, patient.access).expect(200);
+    jest.setSystemTime(+start + 15 * 60_000);
+    await get(protectedRoute, patient.access).expect(401);
+    const rotated = await refresh(patient.raw).expect(200);
+    await get(protectedRoute, rotated.body.accessToken).expect(200);
+  });
+
+  it('revokes the session family when a rotated refresh token is reused', async () => {
+    const patient = session(patientId, 'mobile');
+    const rotated = await refresh(patient.raw).expect(200);
+    await get(protectedRoute, rotated.body.accessToken).expect(200);
+    await refresh(patient.raw).expect(401);
+    await refresh(rotated.body.refreshToken).expect(401);
+    await get(protectedRoute, rotated.body.accessToken).expect(401);
+  });
+
   it('lists own sessions, rejects another owner’s ID and signs out other sessions only', async () => {
     const current = session(adminId, 'admin');
     const other = session(adminId, 'admin');

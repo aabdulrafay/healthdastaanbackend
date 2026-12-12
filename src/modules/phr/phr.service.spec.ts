@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Readable } from 'stream';
+import * as storage from '../../common/utils/private-object-stream';
 import { PhrService } from './phr.service';
 import { PhrRepository } from './phr.repository';
 import { ConfigService } from '@nestjs/config';
@@ -651,6 +652,7 @@ describe('PhrService', () => {
         expect.objectContaining({
           patientId: 'patient-uuid-1',
           docType: DocumentType.lab_report,
+          fileKey: expect.stringMatching(/^clinical-documents\/patient-uuid-1\/\d+-[a-f0-9-]{36}$/),
           checksumSha256: expect.any(String),
         }),
         expect.anything(),
@@ -668,13 +670,14 @@ describe('PhrService', () => {
         sizeBytes: pdfBytes.length,
       };
       phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
-      (service as any).s3Client = {
-        send: jest.fn().mockResolvedValueOnce({ Body: Readable.from(pdfBytes) }),
-      };
+      (service as any).s3Client = {};
+      const stream = jest.spyOn(storage, 'streamPrivateObject').mockResolvedValueOnce(Readable.from(pdfBytes));
 
       const streamed = await service.downloadDocument(mockUser, 'doc-1', '127.0.0.1');
       expect(streamed.contentType).toBe('application/pdf');
       expect(streamed.fileName).toBe('cbc.pdf');
+      expect(stream).toHaveBeenCalledWith(expect.anything(), expect.any(String), storedDoc.fileKey);
+      stream.mockRestore();
 
       phrRepository.findDocumentReferences.mockResolvedValueOnce({
         items: [storedDoc as any],
@@ -709,20 +712,17 @@ describe('PhrService', () => {
       );
 
       phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
-      (service as any).s3Client = {
-        send: jest
-          .fn()
-          .mockRejectedValueOnce(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })),
-      };
+      (service as any).s3Client = {};
+      const stream = jest.spyOn(storage, 'streamPrivateObject')
+        .mockRejectedValueOnce(new NotFoundException())
+        .mockRejectedValueOnce(new ServiceUnavailableException());
       await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(NotFoundException);
 
       phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
-      (service as any).s3Client = {
-        send: jest.fn().mockRejectedValueOnce(new Error('ECONNREFUSED')),
-      };
       await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(
         ServiceUnavailableException,
       );
+      stream.mockRestore();
     });
   });
 

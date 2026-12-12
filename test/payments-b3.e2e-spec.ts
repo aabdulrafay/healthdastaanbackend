@@ -77,7 +77,7 @@ describe('B3 test payments over HTTP with isolated storage', () => {
         return row;
       },
       findMany: async ({ where }: any) => [...rows.values()].filter((row) => matches(row, where)),
-      count: async () => rows.size,
+      count: async (args?: any) => [...rows.values()].filter((row) => matches(row, args?.where)).length,
       update: async ({ where, data }: any) => Object.assign(one(where), data),
       updateMany: async ({ where, data }: any) => {
         // Model one atomic conditional write while keeping the two HTTP requests concurrent.
@@ -90,6 +90,7 @@ describe('B3 test payments over HTTP with isolated storage', () => {
 
   const tx = {
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     availabilitySlot: table(slots),
     appointment: table(appointments),
     payment: table(entries),
@@ -249,6 +250,16 @@ describe('B3 test payments over HTTP with isolated storage', () => {
     const results = await Promise.all([book(id), book(id, 'other')]);
     expect(results.map(({ status }) => status).sort()).toEqual([201, 409]);
     expect(appointments.size).toBe(1);
+  });
+
+  it('limits a patient to three active payment holds while another patient may book', async () => {
+    await hold();
+    await hold();
+    await hold();
+    const freeSlot = slot();
+    await book(freeSlot).expect(429);
+    expect(slots.get(freeSlot).isBooked).toBe(false);
+    await book(freeSlot, 'other').expect(201);
   });
 
   it('refunds a paid mock appointment on cancellation', async () => {

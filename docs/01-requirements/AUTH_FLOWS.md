@@ -1,6 +1,6 @@
 # Authentication and account lifecycle
 
-> **Status:** Current standard · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Mobile, web and admin authentication flows
+> **Status:** Current standard · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Mobile, web and admin authentication flows
 
 This document specifies required behavior. The [open mismatch table](../05-quality/DEFECTS.md#21-auth-flow-mismatches) records implementation gaps. User-facing error strings belong in the U1 error catalogue. The normative inputs are [UC-01–UC-04](USE_CASES.md), [M1](M1-M10_TEAM_REVIEW.md#m1--authentication-and-role-management), [SRS](UNIFIED_SRS_v6.md) FR-001, FR-002 and FR-097, and [team decisions](../05-quality/DEFECTS.md#1-team-business-decisions--conflict-resolutions-authoritative). FR-003 concerns profile changes and FR-004–FR-010 concern PHR measurements. Apply CONF-05's split signup routes where UC-01 and UC-03 refer to the older combined route. See the [validation reference](../05-quality/VALIDATION_SPEC.md) for DTO details.
 
@@ -255,3 +255,7 @@ Administrator sessions expire after 15 minutes of inactivity or eight hours from
 Foreground authenticated requests advance only their own session’s activity. The BFF marks unattended requests with `X-Background-Request: 1`. Refresh and `GET /v1/auth/session` check expiry without advancing activity. Refresh preserves the family ID, original sign-in time and last activity. The portal can poll the status endpoint and show its warning using `remainingSeconds`. It can clear its session state immediately on `401 SESSION_IDLE_TIMEOUT` or `401 SESSION_EXPIRED`.
 
 List or revoke sessions with the [session API](../03-api/guides/AUTH.md#session-controls-and-public-features). Administrator session actions require verified MFA. Successful MFA enrollment or challenge sign-in dispatches an email to the administrator’s recorded address. The password challenge and refresh flows do not send sign-in mail. Idle expiry records `ADMIN_SESSION_IDLE_EXPIRED` for administrators. Session revocation records `SESSION_REVOKED`.
+
+### Sensitive request limits
+
+OTP verification, password recovery and other public auth entry points use per-route request limits. Actual OTP SMS delivery also has a shared ten-attempt quota per normalized phone number per calendar day in Asia/Karachi. The quota includes both registration and recovery sends. Existing OTP challenge expiry and lockout rules continue to apply.

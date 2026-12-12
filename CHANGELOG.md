@@ -1,12 +1,19 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ---
 
 ## [Unreleased]
+
+### Security
+
+- Restricted CORS to explicitly configured origins, disabled production Swagger, pinned JWT signing and verification to HS256, and added body size limits.
+- Added request and business abuse limits for sensitive operations and serialized overlapping consent checks.
+- Used short-lived backend-only signed object downloads, bounded provider requests and removed sensitive values from affected logs.
+- Recorded isolated verification and the pending PostgreSQL and private bucket checks in the B4 security review.
 
 ### Added
 

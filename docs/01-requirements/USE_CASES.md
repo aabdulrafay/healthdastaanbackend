@@ -2,7 +2,7 @@
 
 # HealthDastaan – Priority Use Cases (stabilization & M7, 2026-12-07)
 
-> **Status:** Partial update · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization, M7 Appointments, and CR-02 supplemental scenarios
+> **Status:** Partial update · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Priority stabilization, M7 Appointments, and CR-02 supplemental scenarios
 
 These 18 use cases are the priority workflows for stabilization, M7 Appointments, and the demo. They do NOT replace the complete functional specifications. The full scope is in `docs/01-requirements/UNIFIED_SRS_v6.md` and `docs/01-requirements/M1-M10_TEAM_REVIEW.md`.
 
@@ -239,3 +239,7 @@ Must reject: direct updates to locked fields (`409 FIELD_LOCKED` with the field 
 **Main flow.** The patient selects a payment method for an available slot. The server snapshots the Karachi day or night fee, converts it to PKR paisa and atomically claims the slot. Pay-at-clinic keeps the existing booked flow and creates a pending clinic payment. For online test payment the patient starts checkout with an idempotency key. A verified mock success books the appointment and a failed, cancelled or expired hold releases the slot. Before-start cancellation of a paid mock appointment refunds it. A clinician may record a clinic payment and read status for an assigned appointment.
 
 **Must reject.** Client-supplied prices, replay that would apply a second transition, forged webhooks, competing holds for one slot, another patient's payment, unassigned clinician access and administrative access without the required role and MFA. A disabled online checkout returns `FEATURE_DISABLED` and a new booking requesting it falls back to the clinic. The system accepts no card fields or real payment transactions.
+
+### Abuse controls for implemented flows
+
+A patient can hold up to three unexpired mock payment slots. A user can submit up to five profile change requests in a rolling 24-hour period. Overlapping duplicate active consents are rejected before a new grant is written.
