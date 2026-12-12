@@ -26,11 +26,13 @@ import {
   isSupportedName,
   isValidBirthDate,
   isValidIsoAlpha2,
+  isValidQualificationYear,
   normalizeCnic,
   normalizePassportNumber,
   normalizeRegistrationNumber,
 } from 'src/common/validators';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
+import { errorEntry } from 'src/common/utils/api-error.util';
 import { AuditService } from '../audit/audit.service';
 import { queueFhirSyncInTx } from '../fhir/outbox.util';
 import { CreateProfileChangeRequestDto } from './dto/create-profile-change-request.dto';
@@ -127,7 +129,9 @@ export class ProfileChangesService {
       throw new BadRequestException({ field: 'reason', message: 'A change request reason is required.' });
     }
     const normalizedValue = JSON.stringify(dto.newValue);
-    if (!normalizedValue || normalizedValue === 'null' || normalizedValue === '""') {
+    const registrationChange = role === 'practitioner' &&
+      (field === 'registration_authority' || field === 'registration_number');
+    if (!normalizedValue || (!registrationChange && (normalizedValue === 'null' || normalizedValue === '""'))) {
       throw new BadRequestException({
         errorCode: 'PROFILE_CHANGE_VALUE_INVALID',
         field: 'newValue',
@@ -143,6 +147,13 @@ export class ProfileChangesService {
         throw new HttpException('Try submitting another profile change tomorrow.', HttpStatus.TOO_MANY_REQUESTS);
       }
       const target = await this.resolveTarget(tx, user, role);
+      if (target.practitionerId && registrationChange) {
+        const registration = await tx.practitioner.findUniqueOrThrow({
+          where: { id: target.practitionerId },
+          select: { registrationAuthority: true, registrationNumber: true },
+        });
+        this.resolveRegistrationChange(registration, field, dto.newValue);
+      }
       if (dto.supportingDocumentId) {
         let documentExists: { id: string } | null;
         if (role === 'practitioner') {
@@ -458,7 +469,7 @@ export class ProfileChangesService {
           categoryReferenceCode: true,
           registrationAuthority: true,
           registrationNumber: true,
-          qualifications: { select: { qualificationCode: true } },
+          qualifications: { select: { qualificationCode: true, qualificationYear: true } },
           specializations: { select: { specializationCode: true } },
         },
       });
@@ -467,7 +478,7 @@ export class ProfileChangesService {
       if (field === 'registration_authority') return practitioner.registrationAuthority;
       if (field === 'registration_number') return practitioner.registrationNumber;
       if (field === 'qualifications') {
-        return practitioner.qualifications.map((item) => item.qualificationCode);
+        return practitioner.qualifications;
       }
       if (field === 'specializations') {
         return practitioner.specializations.map((item) => item.specializationCode);
@@ -655,19 +666,7 @@ export class ProfileChangesService {
     const practitioner = await tx.practitioner.findUnique({ where: { id: practitionerId } });
     if (!practitioner) throw new NotFoundException('Practitioner profile was not found.');
     if (field === 'registration_authority' || field === 'registration_number') {
-      if (typeof value !== 'string' || value.trim().length < 2 || value.trim().length > 100) {
-        throw this.invalidValue(field);
-      }
-      const authority = field === 'registration_authority'
-        ? value.trim().toUpperCase()
-        : practitioner.registrationAuthority?.trim().toUpperCase() || 'PMDC';
-      const number = String(normalizeRegistrationNumber(
-        field === 'registration_number' ? value : practitioner.registrationNumber,
-        { registrationAuthority: authority },
-      )).trim();
-      if (authority === 'PMDC' && !/^\d{1,7}-[A-Z]{1,2}$/.test(number)) {
-        throw this.invalidValue(field);
-      }
+      const { authority, number } = this.resolveRegistrationChange(practitioner, field, value);
       const duplicate = await tx.practitioner.findFirst({
         where: {
           id: { not: practitionerId },
@@ -717,7 +716,7 @@ export class ProfileChangesService {
         },
       });
     } else if (field === 'qualifications' || field === 'specializations') {
-      if (!Array.isArray(value) || value.length === 0 || !value.every((item) => typeof item === 'string')) {
+      if (!Array.isArray(value) || value.length === 0) {
         throw this.invalidValue(field);
       }
       const category = practitioner.categoryReferenceCode;
@@ -729,16 +728,44 @@ export class ProfileChangesService {
         });
       }
       if (field === 'qualifications') {
+        const requested = this.parseQualifications(value);
+        const codes = [...requested.keys()];
         const accepted = await tx.practitionerCategoryQualification.findMany({
-          where: { categoryCode: category, qualificationCode: { in: value as string[] }, qualification: { active: true } },
+          where: { categoryCode: category, qualificationCode: { in: codes }, qualification: { active: true } },
           select: { qualificationCode: true },
         });
-        if (accepted.length !== new Set(value).size) throw this.invalidValue(field);
-        await tx.practitionerQualification.deleteMany({ where: { practitionerId } });
-        await tx.practitionerQualification.createMany({
-          data: (value as string[]).map((qualificationCode) => ({ practitionerId, qualificationCode })),
+        if (accepted.length !== codes.length) throw this.invalidValue(field);
+        const existing = await tx.practitionerQualification.findMany({
+          where: { practitionerId },
+          select: { qualificationCode: true, qualificationYear: true },
         });
+        const years = new Map(existing.map((row) => [row.qualificationCode, row.qualificationYear]));
+        for (const [code, year] of requested) {
+          if (year !== undefined && year !== years.get(code) && !isValidQualificationYear(year, practitioner.dateOfBirth)) {
+            throw new BadRequestException({
+              errorCode: 'QUALIFICATION_YEAR_INVALID',
+              field: 'qualificationYear',
+              message: errorEntry('QUALIFICATION_YEAR_INVALID')!.messageEn,
+            });
+          }
+        }
+        await tx.practitionerQualification.deleteMany({
+          where: { practitionerId, qualificationCode: { notIn: codes } },
+        });
+        for (const [qualificationCode, qualificationYear] of requested) {
+          if (!years.has(qualificationCode)) {
+            await tx.practitionerQualification.create({
+              data: { practitionerId, qualificationCode, qualificationYear },
+            });
+          } else if (qualificationYear !== undefined && qualificationYear !== years.get(qualificationCode)) {
+            await tx.practitionerQualification.update({
+              where: { practitionerId_qualificationCode: { practitionerId, qualificationCode } },
+              data: { qualificationYear },
+            });
+          }
+        }
       } else {
+        if (!value.every((item) => typeof item === 'string')) throw this.invalidValue(field);
         const accepted = await tx.practitionerCategorySpecialization.findMany({
           where: { categoryCode: category, specializationCode: { in: value as string[] }, specialization: { active: true } },
           select: { specializationCode: true },
@@ -756,6 +783,54 @@ export class ProfileChangesService {
     } else {
       throw this.invalidValue(field);
     }
+  }
+
+  private resolveRegistrationChange(
+    practitioner: { registrationAuthority: string | null; registrationNumber: string },
+    field: 'registration_authority' | 'registration_number',
+    value: unknown,
+  ) {
+    const isNumber = field === 'registration_number';
+    const authority = isNumber
+      ? practitioner.registrationAuthority?.trim().toUpperCase() || 'PMDC'
+      : typeof value === 'string' ? value.trim().toUpperCase() : '';
+    const number = normalizeRegistrationNumber(isNumber ? value : practitioner.registrationNumber, {
+      registrationAuthority: authority,
+    });
+    if (authority === 'PMDC' && (typeof number !== 'string' || !/^\d{1,7}-[A-Z]{1,2}$/.test(number))) {
+      throw new BadRequestException({
+        errorCode: 'PMDC_NUMBER_INVALID',
+        field,
+        message: errorEntry('PMDC_NUMBER_INVALID')!.messageEn,
+      });
+    }
+    if (typeof value !== 'string' || value.trim().length < 2 || value.trim().length > 100 ||
+      typeof number !== 'string') {
+      throw this.invalidValue(field);
+    }
+    return { authority, number: number.trim() };
+  }
+
+  private parseQualifications(input: unknown[]): Map<string, number | undefined> {
+    const qualifications = new Map<string, number | undefined>();
+    for (const item of input) {
+      const entry = typeof item === 'string' ? { qualificationCode: item } : item;
+      if (!entry || typeof entry !== 'object' || !('qualificationCode' in entry) ||
+        typeof entry.qualificationCode !== 'string' || !entry.qualificationCode.trim()) {
+        throw this.invalidValue('qualifications');
+      }
+      const code = entry.qualificationCode.trim();
+      if (qualifications.has(code)) throw this.invalidValue('qualifications');
+      if ('qualificationYear' in entry && typeof entry.qualificationYear !== 'number') {
+        throw new BadRequestException({
+          errorCode: 'QUALIFICATION_YEAR_INVALID',
+          field: 'qualificationYear',
+          message: errorEntry('QUALIFICATION_YEAR_INVALID')!.messageEn,
+        });
+      }
+      qualifications.set(code, 'qualificationYear' in entry ? entry.qualificationYear as number : undefined);
+    }
+    return qualifications;
   }
 
   private async applyOrganizationChange(

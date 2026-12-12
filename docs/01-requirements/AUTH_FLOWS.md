@@ -259,3 +259,7 @@ List or revoke sessions with the [session API](../03-api/guides/AUTH.md#session-
 ### Sensitive request limits
 
 OTP verification, password recovery and other public auth entry points use per-route request limits. Actual OTP SMS delivery also has a shared ten-attempt quota per normalized phone number per calendar day in Asia/Karachi. The quota includes both registration and recovery sends. Existing OTP challenge expiry and lockout rules continue to apply.
+
+### Practitioner reference transition
+
+Practitioner profile completeness uses the active category and its active, compatible qualifications and specializations when a profile has a reference category. Unmapped legacy profiles continue to use their existing category, qualification and specialty fields during the transition. Profiles with a mapping cannot fall back to legacy fields when the mapping is inactive or incompatible. Existing profile statuses and missing-field codes apply.

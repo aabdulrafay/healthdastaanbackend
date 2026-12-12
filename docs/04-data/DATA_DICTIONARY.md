@@ -766,3 +766,7 @@ This draft does not claim that CR-02-09..13 is complete. Existing sections above
 | `appointments.payment_status`, `payment_hold_until` | Nullable status projection and expiry timestamp. Existing rows remain null. |
 
 The base payment table uses forced RLS. An owning patient can read own rows. Audited internal transactions update payment state. Authorized admins have a read-only API. The clinician API uses the appointment status projection and exposes no payment row details.
+
+### B6 qualification changes
+
+A retained `practitioner_qualifications` row keeps its `qualification_year` unless an approved request supplies a valid replacement. A new or changed year must respect the practitioner's date of birth and current-year bound. The request preserves prior qualification codes and years in its encrypted snapshot. Clinical reference records remain unseeded. See the [B6 migration package](../05-quality/reports/CR-02_MIGRATION_REVIEW.md).
