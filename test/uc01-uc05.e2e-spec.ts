@@ -47,9 +47,9 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
   const expiredEmail = `p2_expired_${runId}@test.com`;
   const expiredPhone = `+92304${runId.slice(-7).padStart(7, '4')}`;
   const expiredCnic = `42103-${runId.slice(0, 7).padStart(7, '3')}-7`;
-  const doc1Pmdc = `PMDC-P2-${runId}`;
-  const docUnverPmdc = `PMDC-UNV-${runId}`;
-  const dualPmdc = `PMDC-DUAL-${runId}`;
+  const doc1Pmdc = `${runId.slice(-7)}-A`;
+  const docUnverPmdc = `${runId.slice(-7)}-U`;
+  const dualPmdc = `${runId.slice(-7)}-D`;
 
   const createdUserIds: string[] = [];
   let adminToken = '';

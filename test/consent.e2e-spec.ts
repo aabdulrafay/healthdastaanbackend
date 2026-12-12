@@ -187,7 +187,7 @@ describe('M2 – Consent and Audit Module (e2e)', () => {
             givenName: 'Zahid',
             familyName: 'Hussain',
             gender: Gender.male,
-            registrationNumber: `PMC-${testRunId}`,
+            registrationNumber: `${testRunId}-C`,
             registrationAuthority: 'PMDC',
             category: PractitionerCategory.general_physician,
             verificationStatus: ApprovalStatus.approved,

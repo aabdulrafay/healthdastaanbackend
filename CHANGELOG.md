@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -10,6 +10,8 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ### Fixed
 
+- Updated seed and E2E test fixtures to satisfy PMDC registration format, passport issuing country, organization mobile number, person name, and vital pulse unit validation rules.
+- Included the shared API error catalogue in the backend Docker build context.
 - Accepted stored UCUM Celsius when editing or soft-removing a temperature observation.
 - Enforced mapped practitioner reference completeness, preserved recorded qualification years on profile changes, and returned the shared PMDC validation error for invalid registration changes.
 - Corrected the correction-request API inventory and packaged the additive B6 migrations, legacy preflight and recovery notes for approval.

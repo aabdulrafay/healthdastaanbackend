@@ -136,7 +136,7 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
           create: {
             givenName: 'Dr. Imran',
             familyName: 'Farooq',
-            registrationNumber: `PMC-FHIR-${testRunId}`,
+            registrationNumber: `${testRunId}-F`,
             category: PractitionerCategory.general_physician,
             verificationStatus: ApprovalStatus.approved,
           },
@@ -191,7 +191,7 @@ describe('M5 – FHIR Interoperability & Repository (e2e)', () => {
         code: '8867-4',
         codeDisplay: 'Heart rate',
         valueNumeric: 74,
-        unit: 'beats/minute',
+        unit: 'bpm',
         effectiveTime: '2026-03-10T09:15:00Z',
       })
       .expect(201);
