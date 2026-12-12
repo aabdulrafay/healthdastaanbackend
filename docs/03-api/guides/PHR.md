@@ -1,6 +1,6 @@
 # Personal Health Record (PHR) API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/phr/*` endpoints from `PhrController`
+> **Status:** Partial update · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/phr/*` endpoints from `PhrController`
 
 Controller: `src/modules/phr/phr.controller.ts` · Class Guard: `JwtAuthGuard`, `RolesGuard` (default `@Roles('patient')`, overridden where noted) · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -43,12 +43,15 @@ Controller: `src/modules/phr/phr.controller.ts` · Class Guard: `JwtAuthGuard`, 
 | **Medication Statements** | `POST /v1/phr/medication-statements`, `GET /v1/phr/medication-statements`, `GET /v1/phr/medication-statements/:id`, `PATCH /v1/phr/medication-statements/:id` | Patient-reported medications & OTC adherence |
 | **Allergies** | `POST /v1/phr/allergies`, `GET /v1/phr/allergies`, `GET /v1/phr/allergies/:id`, `PATCH /v1/phr/allergies/:id` | Clinical allergies & adverse reactions |
 | **Documents** | `POST /v1/phr/documents` *(flag: `phr.document_upload`)*, `GET /v1/phr/documents`, `GET /v1/phr/documents/:id`, `GET /v1/phr/documents/:id/download` *(+ `/v1/phr/me/documents/:id/download`)*, `PATCH /v1/phr/documents/:id` | `multipart/form-data` (max `5 MB`, PDF/JPEG/PNG, SVG blocked, magic-byte checked) uploaded to R2/MinIO and streamed via backend proxy (`no-store`, `nosniff`, zero direct `fileKey` exposure) |
+| **Version history** | `GET /v1/phr/records/:recordType/:id/history` | Patient owner or clinician with active consent to that record category; currently supports observations, conditions, allergies, medication statements, and documents. |
 
 ---
 
 ## Behaviour, Outbox & Open Defects
 
 - **FHIR Outbox**: Clinical writes atomically enqueue a sync job in `fhir_sync_outbox` inside the same database transaction.
+- Patient-authored document updates are restricted to the configured edit window (default 24 hours); later edits require a reason and are recorded as amendments. Setting status to `entered_in_error` hides the document from normal views without hard deletion. Version rows and this route require the pending additive database migration and RLS policies before deployment.
+- Observation, condition, allergy, medication-statement, and document update paths use patient-authorship checks and version metadata. Correction-request endpoints, author notifications/review, route-level RLS migration, and end-to-end coverage remain incomplete.
 - **No `/v1/phr/records` Route**: Legacy references to `/v1/phr/records` are invalid.
 - **Open Defects**:
   - `S2-02`: `PhrService` patient-role creates still accept `dto.organizationId` instead of forcing `SYSTEM_ORGANIZATION_ID` (scheduled `S2-2`).

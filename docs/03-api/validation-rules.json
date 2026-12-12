@@ -1,0 +1,99 @@
+{
+  "lastUpdated": "2026-12-10",
+  "status": "current",
+  "normalization": {
+    "phone": {
+      "acceptedInputs": ["03XX-XXXXXXX", "03XXXXXXXXX", "+923XXXXXXXXX"],
+      "patternAfterNormalization": "^\\+923\\d{9}$",
+      "normalizedExample": "+923001234567",
+      "foreignNumbersAccepted": false,
+      "errorCode": "PHONE_NUMBER_INVALID"
+    },
+    "email": {
+      "trim": true,
+      "lowercase": true,
+      "maximumLength": 254,
+      "format": "valid email",
+      "errorCode": "EMAIL_INVALID"
+    },
+    "personName": {
+      "minimumLength": 2,
+      "maximumLength": 100,
+      "allowed": ["English letters", "Urdu letters", "space", "period", "apostrophe", "hyphen"],
+      "digitsAllowed": false,
+      "errorCode": "NAME_INVALID"
+    },
+    "dateOfBirth": {
+      "format": "YYYY-MM-DD",
+      "futureAllowed": false,
+      "maximumAgeYears": 120,
+      "errorCode": "DATE_OF_BIRTH_INVALID"
+    },
+    "cnic": {
+      "inputFormats": ["13 digits", "12345-1234567-1"],
+      "storedFormat": "13 digits",
+      "checksum": false,
+      "errorCode": "CNIC_INVALID"
+    },
+    "passportOrForeignNationalId": {
+      "pattern": "^[A-Z0-9]{6,9}$",
+      "issuingCountry": "ISO 3166 alpha-2",
+      "errorCodes": ["PASSPORT_NUMBER_INVALID", "COUNTRY_CODE_INVALID"]
+    },
+    "pmdcRegistrationNumber": {
+      "pattern": "^\\d{1,7}-[A-Z]{1,2}$",
+      "normalization": "trim and uppercase",
+      "appliesWhenAuthority": "PMDC",
+      "errorCode": "PMDC_NUMBER_INVALID"
+    },
+    "consultationFee": {
+      "currency": "PKR",
+      "minimum": 0,
+      "maximum": 50000,
+      "integerOnly": true,
+      "errorCode": "FEE_INVALID"
+    },
+    "dayNightFeePair": {
+      "sameRangeAndCurrency": true,
+      "missingNightFeeUsesAppointmentFallback": true,
+      "errorCode": "FEE_INVALID"
+    },
+    "qualificationYear": {
+      "type": "integer",
+      "futureAllowed": false,
+      "requiresPractitionerDateOfBirth": true,
+      "minimumYearsAfterBirth": 16,
+      "errorCode": "QUALIFICATION_YEAR_INVALID"
+    },
+    "practitionerCategory": {
+      "requireActiveReference": true,
+      "requireAtLeastOneCompatibleSpecialization": true,
+      "otherQualificationRequiresFreeTextAndAdminAcceptance": true,
+      "errorCodes": ["PRACTITIONER_REFERENCE_UNAVAILABLE", "PRACTITIONER_QUALIFICATION_MISMATCH"]
+    }
+  },
+  "vitals": [
+    { "loinc": "85354-9", "name": "blood pressure panel", "constraint": "systolic > diastolic", "unitCode": "mm[Hg]", "errorCode": "BLOOD_PRESSURE_INVALID" },
+    { "loinc": "8480-6", "name": "systolic blood pressure", "minimum": 50, "maximum": 260, "unitCode": "mm[Hg]", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "8462-4", "name": "diastolic blood pressure", "minimum": 30, "maximum": 160, "unitCode": "mm[Hg]", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "8867-4", "name": "pulse", "minimum": 25, "maximum": 250, "unitCode": "/min", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "8310-5", "name": "body temperature", "minimumCelsius": 30, "maximumCelsius": 45, "acceptedInputUnitCodes": ["Cel", "[degF]"], "storedUnitCode": "Cel", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "59408-5", "name": "oxygen saturation", "minimum": 50, "maximum": 100, "unitCode": "%", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "2339-0", "name": "glucose", "minimum": 20, "maximum": 600, "unitCode": "mg/dL", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "29463-7", "name": "body weight", "minimum": 0.5, "maximum": 400, "unitCode": "kg", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "8302-2", "name": "body height", "minimum": 30, "maximum": 250, "unitCode": "cm", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" }
+  ],
+  "measurementTime": {
+    "futureAllowed": false,
+    "beforeDateOfBirthAllowed": false,
+    "errorCode": "VITAL_MEASUREMENT_TIME_INVALID"
+  },
+  "validationResponse": {
+    "fieldErrorProperties": ["field", "errorCode", "message"],
+    "container": "errors"
+  },
+  "notYetComplete": [
+    "Review and seed the proposed category, qualification, and specialization references",
+    "Apply the drafted CHECK constraints and RLS policies in an approved Neon development migration"
+  ]
+}

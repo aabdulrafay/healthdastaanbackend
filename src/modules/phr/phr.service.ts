@@ -10,14 +10,18 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PhrRepository } from './phr.repository';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { createValidationException, isValidIsoAlpha2, normalizeCnic } from 'src/common/validators';
+import { PhrRepository, RecordVersionMetadata } from './phr.repository';
 import { QueryTimelineDto } from './dto/timeline.dto';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { DbContext } from 'src/database/db-context';
 import { FileUploadValidator } from 'src/common/validators/file-upload.validator';
-import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { streamPrivateObject } from '../../common/utils/private-object-stream';
 import { Readable } from 'stream';
 import * as crypto from 'crypto';
 import {
@@ -25,22 +29,38 @@ import {
   DocumentStreamResult,
 } from 'src/common/utils/document-stream.util';
 import {
+  ConsentAccessType,
   ConsentDataType,
   ConsentGranteeType,
   ConsentPurpose,
   IdentifierType,
   OrganizationStatus,
   VerifiedStatus,
+  ObservationStatus,
+  ConditionVerificationStatus,
+  AllergyVerificationStatus,
+  MedicationStatementStatus,
+  DocumentStatus,
+  RecordCorrectionRequestStatus,
 } from '@prisma/client';
 import {
   encryptCnic,
   decryptCnic,
+  encryptSecret,
+  decryptSecret,
   hashCnicHmac,
   isEncryptedCnic,
   maskCnic,
 } from 'src/common/utils/cnic-crypto.util';
+import { normalizeVitalObservation } from 'src/common/validators/vital-observation.util';
 import { ConsentService } from '../consent/consent.service';
 import { ConsentRepository } from '../consent/consent.repository';
+import {
+  CorrectableRecordType,
+  CorrectionDecision,
+  CreateRecordCorrectionDto,
+  ReviewRecordCorrectionDto,
+} from './dto/record-correction.dto';
 import {
   UpdatePatientProfileDto,
   CreateIdentifierDto,
@@ -68,6 +88,32 @@ import {
   QueryAllergiesDto,
   QueryDocumentsDto,
 } from './dto';
+
+const CORRECTION_DATA_TYPES: Record<CorrectableRecordType, ConsentDataType> = {
+  observation: ConsentDataType.vitals,
+  condition: ConsentDataType.conditions,
+  allergy: ConsentDataType.allergies,
+  medication_statement: ConsentDataType.medications,
+  document_reference: ConsentDataType.documents,
+};
+
+interface CorrectionAmendment {
+  id: string;
+  ctx: DbContext;
+  expectedUpdatedAt: Date;
+}
+
+type CorrectableRecord = {
+  id: string;
+  organizationId: string;
+  patientId: string;
+  updatedAt: Date;
+  recordedByUserId?: string | null;
+  uploadedByUserId?: string | null;
+  isActive?: boolean;
+  status?: string;
+  verificationStatus?: string | null;
+};
 
 @Injectable()
 export class PhrService {
@@ -248,6 +294,80 @@ export class PhrService {
     return { patientId, ctx };
   }
 
+  private getRecordEditWindowMs(): number {
+    const hours = this.configService.get<number>('app.recordEditWindowHours') ?? 24;
+    if (!Number.isFinite(hours) || hours < 0) {
+      throw new InternalServerErrorException(
+        'RECORD_EDIT_WINDOW_HOURS must be a non-negative number',
+      );
+    }
+    return hours * 60 * 60 * 1000;
+  }
+
+  private async getRecordVersionMetadata(
+    user: AuthenticatedUser,
+    record: {
+      id: string;
+      patientId: string;
+      organizationId: string;
+      createdAt: Date;
+      recordedByUserId?: string | null;
+      uploadedByUserId?: string | null;
+    },
+    ctx: DbContext,
+    reason: string | undefined,
+    isRemoval: boolean,
+    correction?: CorrectionAmendment,
+  ): Promise<{ version: RecordVersionMetadata; isWithinEditWindow: boolean }> {
+    if (correction) {
+      return {
+        isWithinEditWindow: false,
+        version: {
+          actorUserId: user.id,
+          reason,
+          changeStatus: isRemoval ? 'entered-in-error' : 'amended',
+          correctionRequestId: correction.id,
+          expectedUpdatedAt: correction.expectedUpdatedAt,
+        },
+      };
+    }
+    const patient = await this.phrRepository.findPatientById(record.patientId, ctx);
+    if (
+      record.organizationId !== SYSTEM_ORGANIZATION_ID ||
+      patient?.userId !== user.id ||
+      (record.recordedByUserId && record.recordedByUserId !== user.id) ||
+      (record.uploadedByUserId && record.uploadedByUserId !== user.id)
+    ) {
+      throw new ForbiddenException({
+        errorCode: 'RECORD_NOT_EDITABLE_BY_PATIENT',
+        message: 'This record was not entered by you. Submit a correction request to its author.',
+      });
+    }
+
+    const ageMs = Date.now() - record.createdAt.getTime();
+    const isWithinEditWindow = ageMs >= 0 && ageMs <= this.getRecordEditWindowMs();
+    const normalizedReason = reason?.trim();
+    if (!isWithinEditWindow && !normalizedReason) {
+      throw new BadRequestException({
+        errorCode: 'RECORD_AMENDMENT_REASON_REQUIRED',
+        field: 'reason',
+        message: 'A reason is required to amend or remove a record after the edit window.',
+      });
+    }
+    return {
+      isWithinEditWindow,
+      version: {
+        actorUserId: user.id,
+        reason: normalizedReason || null,
+        changeStatus: isRemoval
+          ? 'entered-in-error'
+          : isWithinEditWindow
+            ? 'edited'
+            : 'amended',
+      },
+    };
+  }
+
   // ============================================================================
   // 1. PATIENT PROFILE & IDENTIFIERS
   // ============================================================================
@@ -296,6 +416,22 @@ export class PhrService {
     if (dto.gender !== undefined) updateData.gender = dto.gender;
     if (dto.bloodType !== undefined) updateData.bloodType = dto.bloodType;
 
+    const lockedField =
+      dto.givenName !== undefined || dto.familyName !== undefined
+        ? 'full_name'
+        : dto.dob !== undefined
+          ? 'date_of_birth'
+          : dto.gender !== undefined
+            ? 'sex'
+            : null;
+    if (lockedField && await this.phrRepository.isPatientIdentityLocked(patientId, ctx)) {
+      throw new ConflictException({
+        errorCode: 'FIELD_LOCKED',
+        field: lockedField,
+        message: 'This identity field is locked. Submit a profile change request for review.',
+      });
+    }
+
     const updated = await this.phrRepository.updatePatient(patientId, updateData, ctx);
     void this.auditService?.log({
       actorUserId: user.id,
@@ -318,6 +454,8 @@ export class PhrService {
       idTypeStr === 'cnic_hash' ||
       dto.system === 'PK-CNIC' ||
       dto.system === 'https://healthdastaan.com/fhir/sid/pk-cnic';
+    const isPassport = idTypeStr === 'passport';
+    const isForeignNationalId = idTypeStr === 'foreign_national_id';
 
     let canonicalSystem = dto.system.trim();
     let resolvedOrganizationId = SYSTEM_ORGANIZATION_ID;
@@ -325,8 +463,15 @@ export class PhrService {
 
     if (isCnic) {
       canonicalSystem = 'https://healthdastaan.com/fhir/sid/pk-cnic';
-    } else if (idTypeStr === 'passport') {
-      canonicalSystem = 'https://healthdastaan.com/fhir/sid/passport';
+    } else if (isPassport || isForeignNationalId) {
+      if (!isValidIsoAlpha2(dto.issuingCountry) || !/^[A-Za-z0-9]{6,9}$/.test(finalValue)) {
+        throw new BadRequestException({
+          errorCode: 'COUNTRY_CODE_INVALID',
+          field: 'issuingCountry',
+          message: 'A valid ISO 3166 issuing country is required for passport identifiers.',
+        });
+      }
+      canonicalSystem = `https://healthdastaan.com/fhir/sid/${idTypeStr}/${dto.issuingCountry}`;
     } else if (idTypeStr === 'phone') {
       canonicalSystem = 'https://healthdastaan.com/fhir/sid/phone';
     } else if (idTypeStr === 'hospital_mrn') {
@@ -355,7 +500,10 @@ export class PhrService {
     }
 
     if (isCnic) {
-      const digitsOnly = finalValue.replace(/\D/g, '');
+      const digitsOnly = String(normalizeCnic(finalValue));
+      if (!/^\d{13}$/.test(digitsOnly)) {
+        throw new BadRequestException({ errorCode: 'CNIC_INVALID', field: 'value', message: 'Enter a 13-digit CNIC.' });
+      }
       if (digitsOnly.length === 13) {
         const { encKey, cnicSecret } = this.getCnicKeys();
 
@@ -403,10 +551,39 @@ export class PhrService {
               resourceType: 'PatientIdentifier',
               resourceId: upgraded.id,
             });
-            return upgraded;
+            return this.maskIdentifierIfCnic(upgraded);
           }
         }
       }
+    }
+
+    if ((isCnic || isPassport || isForeignNationalId) &&
+      await this.phrRepository.isPatientIdentityLocked(patientId, ctx)) {
+      throw new ConflictException({
+        errorCode: 'FIELD_LOCKED',
+        field: 'identity_number',
+        message: 'This identity field is locked. Submit a profile change request for review.',
+      });
+    }
+
+    if (isPassport || isForeignNationalId) {
+      const { encKey, cnicSecret } = this.getCnicKeys();
+      lookupHash = crypto
+        .createHmac('sha256', cnicSecret)
+        .update(`${dto.issuingCountry}:${finalValue.trim().toUpperCase().replace(/[\s-]/g, '')}`)
+        .digest('hex');
+      const existingGlobal = await this.phrRepository.findPatientIdentifierByLookupHash(lookupHash);
+      if (
+        existingGlobal &&
+        existingGlobal.patientId !== patientId &&
+        existingGlobal.verifiedStatus === 'verified'
+      ) {
+        throw new ConflictException({
+          errorCode: 'IDENTIFIER_ALREADY_REGISTERED',
+          message: 'This identity number is already registered to another verified patient record.',
+        });
+      }
+      finalValue = encryptSecret(finalValue.trim().toUpperCase().replace(/[\s-]/g, ''), encKey);
     }
 
     const created = await this.phrRepository.createPatientIdentifier(
@@ -415,6 +592,7 @@ export class PhrService {
         idType: isCnic ? IdentifierType.cnic : dto.idType,
         system: canonicalSystem,
         value: finalValue,
+        issuingCountry: isCnic ? 'PK' : dto.issuingCountry,
         lookupHash,
         organizationId: resolvedOrganizationId,
         ...(verifiedStatus !== undefined ? { verifiedStatus, verifiedAt: null } : {}),
@@ -430,7 +608,7 @@ export class PhrService {
       resourceId: created.id,
     });
 
-    return created;
+    return this.maskIdentifierIfCnic(created);
   }
 
   async listIdentifiers(user: AuthenticatedUser) {
@@ -460,8 +638,15 @@ export class PhrService {
   }
 
   private maskIdentifierIfCnic<
-    T extends { idType?: string; system?: string; value: string; maskedValue?: string },
+    T extends {
+      idType?: string;
+      system?: string;
+      value: string;
+      issuingCountry?: string | null;
+      maskedValue?: string;
+    },
   >(ident: T): T {
+    const { lookupHash: _hash, ...safe } = ident as T & { lookupHash?: string | null };
     const idTypeStr = String(ident.idType || '');
     const isCnic =
       idTypeStr === 'cnic' ||
@@ -469,8 +654,19 @@ export class PhrService {
       ident.system === 'PK-CNIC' ||
       ident.system === 'https://healthdastaan.com/fhir/sid/pk-cnic';
 
+    if (idTypeStr === 'passport' || idTypeStr === 'foreign_national_id') {
+      if (isEncryptedCnic(ident.value)) {
+        const { encKey } = this.getCnicKeys();
+        const value = decryptSecret(ident.value, encKey);
+        const masked = value.length >= 6 ? `****${value.slice(-4)}` : '******';
+        return { ...safe, value: masked, maskedValue: masked } as T;
+      }
+      const masked = ident.value.length >= 6 ? `****${ident.value.slice(-4)}` : '******';
+      return { ...safe, value: masked, maskedValue: masked } as T;
+    }
+
     if (!isCnic) {
-      return ident;
+      return safe as T;
     }
 
     if (isEncryptedCnic(ident.value)) {
@@ -478,25 +674,25 @@ export class PhrService {
         const { encKey } = this.getCnicKeys();
         const decrypted = decryptCnic(ident.value, encKey);
         return {
-          ...ident,
+          ...safe,
           value: maskCnic(decrypted),
           maskedValue: maskCnic(decrypted),
-        };
+        } as T;
       } catch {
         return {
-          ...ident,
+          ...safe,
           value: '[Encrypted CNIC - Decryption Error]',
           maskedValue: '[Encrypted CNIC - Decryption Error]',
-        };
+        } as T;
       }
     }
 
     // Legacy un-decryptable hash record
     return {
-      ...ident,
+      ...safe,
       value: '[Legacy Hash - Re-verification Required]',
       maskedValue: '[Legacy Hash - Re-verification Required]',
-    };
+    } as T;
   }
 
   // ============================================================================
@@ -628,6 +824,10 @@ export class PhrService {
 
   async createObservation(user: AuthenticatedUser, dto: CreateObservationDto) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
+    const patient = await this.phrRepository.findPatientById(patientId, ctx);
+    if (!patient) {
+      throw new NotFoundException(`Patient with ID '${patientId}' not found`);
+    }
 
     if (
       dto.valueNumeric === undefined &&
@@ -638,6 +838,7 @@ export class PhrService {
         'Observation must specify at least one finding: valueNumeric, valueString, or components',
       );
     }
+    const normalized = normalizeVitalObservation(dto, patient.dob);
 
     const obs = await this.phrRepository.createObservation(
       {
@@ -649,14 +850,14 @@ export class PhrService {
         code: dto.code.trim(),
         codeDisplay: dto.codeDisplay?.trim() || null,
         status: dto.status || 'final',
-        valueNumeric: dto.valueNumeric !== undefined ? dto.valueNumeric : null,
+        valueNumeric: normalized.valueNumeric,
         valueString: dto.valueString?.trim() || null,
-        unit: dto.unit?.trim() || null,
-        unitCode: dto.unitCode?.trim() || null,
-        components: dto.components || null,
+        unit: normalized.unit,
+        unitCode: normalized.unitCode,
+        components: normalized.components,
         referenceLow: dto.referenceLow !== undefined ? dto.referenceLow : null,
         referenceHigh: dto.referenceHigh !== undefined ? dto.referenceHigh : null,
-        effectiveTime: dto.effectiveTime ? new Date(dto.effectiveTime) : new Date(),
+        effectiveTime: normalized.effectiveTime,
         recordedByUserId: user.id,
         isActive: true,
       },
@@ -687,30 +888,80 @@ export class PhrService {
   async getObservation(user: AuthenticatedUser, id: string) {
     const ctx = await this.buildQueryContext(user);
     const obs = await this.phrRepository.findObservationById(id, ctx);
-    if (!obs || !obs.isActive) {
+    if (!obs || !obs.isActive || obs.status === ObservationStatus.entered_in_error) {
       throw new NotFoundException(`Observation with ID '${id}' not found`);
     }
     await this.verifyClinicalAccess(user, obs.patientId, ConsentDataType.vitals);
     return obs;
   }
 
-  async updateObservation(user: AuthenticatedUser, id: string, dto: UpdateObservationDto) {
-    const obs = await this.getObservation(user, id);
-    const { ctx } = await this.resolvePatientContext(user, obs.patientId, ConsentDataType.vitals);
+  async updateObservation(
+    user: AuthenticatedUser,
+    id: string,
+    dto: UpdateObservationDto,
+    correction?: CorrectionAmendment,
+  ) {
+    const obs = correction
+      ? this.requireCorrectableRecord(await this.phrRepository.findObservationById(id, correction.ctx))
+      : await this.getObservation(user, id);
+    const { ctx } = correction || await this.resolvePatientContext(
+      user,
+      obs.patientId,
+      ConsentDataType.vitals,
+    );
+    const isRemoval =
+      dto.isActive === false || dto.status === ObservationStatus.entered_in_error;
+    const lifecycle = await this.getRecordVersionMetadata(
+      user,
+      obs,
+      ctx,
+      dto.reason,
+      isRemoval,
+      correction,
+    );
+    const patient = await this.phrRepository.findPatientById(obs.patientId, ctx);
+    const normalized = normalizeVitalObservation(
+      {
+        category: obs.category,
+        code: obs.code,
+        valueNumeric:
+          dto.valueNumeric ?? (obs.valueNumeric === null ? null : Number(obs.valueNumeric)),
+        unit: dto.unit ?? obs.unit,
+        unitCode: dto.unitCode ?? obs.unitCode,
+        components: dto.components ?? obs.components,
+        effectiveTime: dto.effectiveTime ?? obs.effectiveTime,
+      },
+      patient?.dob,
+    );
 
     const updateData: any = {};
+    const isVital = obs.category.toLowerCase().replace(/_/g, '-') === 'vital-signs';
     if (dto.status !== undefined) updateData.status = dto.status;
-    if (dto.valueNumeric !== undefined) updateData.valueNumeric = dto.valueNumeric;
+    if (isRemoval) {
+      updateData.status = ObservationStatus.entered_in_error;
+      updateData.isActive = false;
+    } else if (!lifecycle.isWithinEditWindow) {
+      updateData.status = ObservationStatus.amended;
+    }
+    if (dto.valueNumeric !== undefined || isVital) {
+      updateData.valueNumeric = normalized.valueNumeric;
+    }
     if (dto.valueString !== undefined) updateData.valueString = dto.valueString.trim();
-    if (dto.unit !== undefined) updateData.unit = dto.unit.trim();
-    if (dto.unitCode !== undefined) updateData.unitCode = dto.unitCode.trim();
-    if (dto.components !== undefined) updateData.components = dto.components;
+    if (dto.unit !== undefined || isVital) updateData.unit = normalized.unit;
+    if (dto.unitCode !== undefined || isVital) {
+      updateData.unitCode = normalized.unitCode;
+    }
+    if (dto.components !== undefined || isVital) {
+      updateData.components = normalized.components;
+    }
     if (dto.referenceLow !== undefined) updateData.referenceLow = dto.referenceLow;
     if (dto.referenceHigh !== undefined) updateData.referenceHigh = dto.referenceHigh;
-    if (dto.isActive !== undefined) updateData.isActive = dto.isActive;
-    if (dto.effectiveTime !== undefined) updateData.effectiveTime = new Date(dto.effectiveTime);
+    if (!isRemoval && dto.isActive !== undefined) updateData.isActive = dto.isActive;
+    if (dto.effectiveTime !== undefined || isVital) {
+      updateData.effectiveTime = normalized.effectiveTime;
+    }
 
-    const updated = await this.phrRepository.updateObservation(id, updateData, ctx);
+    const updated = await this.phrRepository.updateObservation(id, updateData, ctx, lifecycle.version);
     void this.auditService?.log({
       actorUserId: user.id,
       actionCode: 'PHR_OBSERVATION_UPDATE',
@@ -767,30 +1018,47 @@ export class PhrService {
   async getCondition(user: AuthenticatedUser, id: string) {
     const ctx = await this.buildQueryContext(user);
     const cond = await this.phrRepository.findConditionById(id, ctx);
-    if (!cond) {
+    if (!cond || cond.verificationStatus === ConditionVerificationStatus.entered_in_error) {
       throw new NotFoundException(`Condition with ID '${id}' not found`);
     }
     await this.verifyClinicalAccess(user, cond.patientId, ConsentDataType.conditions);
     return cond;
   }
 
-  async updateCondition(user: AuthenticatedUser, id: string, dto: UpdateConditionDto) {
-    const cond = await this.getCondition(user, id);
-    const { ctx } = await this.resolvePatientContext(
+  async updateCondition(
+    user: AuthenticatedUser,
+    id: string,
+    dto: UpdateConditionDto,
+    correction?: CorrectionAmendment,
+  ) {
+    const cond = correction
+      ? this.requireCorrectableRecord(await this.phrRepository.findConditionById(id, correction.ctx))
+      : await this.getCondition(user, id);
+    const { ctx } = correction || await this.resolvePatientContext(
       user,
       cond.patientId,
       ConsentDataType.conditions,
     );
+    const isRemoval = dto.verificationStatus === ConditionVerificationStatus.entered_in_error;
+    const lifecycle = await this.getRecordVersionMetadata(
+      user,
+      cond,
+      ctx,
+      dto.reason,
+      isRemoval,
+      correction,
+    );
 
     const updateData: any = {};
     if (dto.clinicalStatus !== undefined) updateData.clinicalStatus = dto.clinicalStatus;
+    if (isRemoval) updateData.verificationStatus = ConditionVerificationStatus.entered_in_error;
     if (dto.verificationStatus !== undefined)
       updateData.verificationStatus = dto.verificationStatus;
     if (dto.codeDisplay !== undefined) updateData.codeDisplay = dto.codeDisplay.trim();
     if (dto.onsetDate !== undefined) updateData.onsetDate = new Date(dto.onsetDate);
     if (dto.abatementDate !== undefined) updateData.abatementDate = new Date(dto.abatementDate);
 
-    const updated = await this.phrRepository.updateCondition(id, updateData, ctx);
+    const updated = await this.phrRepository.updateCondition(id, updateData, ctx, lifecycle.version);
     void this.auditService?.log({
       actorUserId: user.id,
       actionCode: 'PHR_CONDITION_UPDATE',
@@ -892,6 +1160,7 @@ export class PhrService {
     const medStatement = await this.phrRepository.createMedicationStatement(
       {
         patientId,
+        recordedByUserId: user.id,
         organizationId: SYSTEM_ORGANIZATION_ID,
         code: dto.code.trim(),
         codeDisplay: dto.codeDisplay.trim(),
@@ -927,7 +1196,7 @@ export class PhrService {
   async getMedicationStatement(user: AuthenticatedUser, id: string) {
     const ctx = await this.buildQueryContext(user);
     const med = await this.phrRepository.findMedicationStatementById(id, ctx);
-    if (!med) {
+    if (!med || med.status === MedicationStatementStatus.entered_in_error) {
       throw new NotFoundException(`Medication statement with ID '${id}' not found`);
     }
     await this.verifyClinicalAccess(user, med.patientId, ConsentDataType.medications);
@@ -938,20 +1207,38 @@ export class PhrService {
     user: AuthenticatedUser,
     id: string,
     dto: UpdateMedicationStatementDto,
+    correction?: CorrectionAmendment,
   ) {
-    const med = await this.getMedicationStatement(user, id);
-    const { ctx } = await this.resolvePatientContext(
+    const med = correction
+      ? this.requireCorrectableRecord(await this.phrRepository.findMedicationStatementById(id, correction.ctx))
+      : await this.getMedicationStatement(user, id);
+    const { ctx } = correction || await this.resolvePatientContext(
       user,
       med.patientId,
       ConsentDataType.medications,
     );
+    const isRemoval = dto.status === MedicationStatementStatus.entered_in_error;
+    const lifecycle = await this.getRecordVersionMetadata(
+      user,
+      med,
+      ctx,
+      dto.reason,
+      isRemoval,
+      correction,
+    );
 
     const updateData: any = {};
     if (dto.status !== undefined) updateData.status = dto.status;
+    if (isRemoval) updateData.status = MedicationStatementStatus.entered_in_error;
     if (dto.dosageText !== undefined) updateData.dosageText = dto.dosageText.trim();
     if (dto.effectiveEnd !== undefined) updateData.effectiveEnd = new Date(dto.effectiveEnd);
 
-    const updated = await this.phrRepository.updateMedicationStatement(id, updateData, ctx);
+    const updated = await this.phrRepository.updateMedicationStatement(
+      id,
+      updateData,
+      ctx,
+      lifecycle.version,
+    );
     void this.auditService?.log({
       actorUserId: user.id,
       actionCode: 'PHR_MEDICATION_STATEMENT_UPDATE',
@@ -971,6 +1258,7 @@ export class PhrService {
     const allergy = await this.phrRepository.createAllergy(
       {
         patientId,
+        recordedByUserId: user.id,
         organizationId: SYSTEM_ORGANIZATION_ID,
         substanceCode: dto.substanceCode.trim(),
         substanceDisplay: dto.substanceDisplay.trim(),
@@ -1009,23 +1297,40 @@ export class PhrService {
   async getAllergy(user: AuthenticatedUser, id: string) {
     const ctx = await this.buildQueryContext(user);
     const allergy = await this.phrRepository.findAllergyById(id, ctx);
-    if (!allergy) {
+    if (!allergy || allergy.verificationStatus === AllergyVerificationStatus.entered_in_error) {
       throw new NotFoundException(`Allergy intolerance with ID '${id}' not found`);
     }
     await this.verifyClinicalAccess(user, allergy.patientId, ConsentDataType.allergies);
     return allergy;
   }
 
-  async updateAllergy(user: AuthenticatedUser, id: string, dto: UpdateAllergyDto) {
-    const allergy = await this.getAllergy(user, id);
-    const { ctx } = await this.resolvePatientContext(
+  async updateAllergy(
+    user: AuthenticatedUser,
+    id: string,
+    dto: UpdateAllergyDto,
+    correction?: CorrectionAmendment,
+  ) {
+    const allergy = correction
+      ? this.requireCorrectableRecord(await this.phrRepository.findAllergyById(id, correction.ctx))
+      : await this.getAllergy(user, id);
+    const { ctx } = correction || await this.resolvePatientContext(
       user,
       allergy.patientId,
       ConsentDataType.allergies,
     );
+    const isRemoval = dto.verificationStatus === AllergyVerificationStatus.entered_in_error;
+    const lifecycle = await this.getRecordVersionMetadata(
+      user,
+      allergy,
+      ctx,
+      dto.reason,
+      isRemoval,
+      correction,
+    );
 
     const updateData: any = {};
     if (dto.clinicalStatus !== undefined) updateData.clinicalStatus = dto.clinicalStatus;
+    if (isRemoval) updateData.verificationStatus = AllergyVerificationStatus.entered_in_error;
     if (dto.category !== undefined) updateData.category = dto.category;
     if (dto.type !== undefined) updateData.type = dto.type;
     if (dto.criticality !== undefined) updateData.criticality = dto.criticality;
@@ -1033,7 +1338,7 @@ export class PhrService {
     if (dto.severity !== undefined) updateData.severity = dto.severity;
     if (dto.reaction !== undefined) updateData.reaction = dto.reaction.trim();
 
-    const updated = await this.phrRepository.updateAllergy(id, updateData, ctx);
+    const updated = await this.phrRepository.updateAllergy(id, updateData, ctx, lifecycle.version);
     void this.auditService?.log({
       actorUserId: user.id,
       actionCode: 'PHR_ALLERGY_UPDATE',
@@ -1070,7 +1375,7 @@ export class PhrService {
 
     const checksumSha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
     const safeOriginalName = (file.originalname || 'document.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const fileKey = `clinical-documents/${patientId}/${Date.now()}-${crypto.randomUUID()}-${safeOriginalName}`;
+    const fileKey = `clinical-documents/${patientId}/${Date.now()}-${crypto.randomUUID()}`;
 
     // Upload to Cloudflare R2 / S3 if client is configured; fail closed on storage error
     if (this.s3Client) {
@@ -1083,9 +1388,8 @@ export class PhrService {
             ContentType: file.mimetype || 'application/octet-stream',
           }),
         );
-        this.logger.log(`Uploaded document to S3/R2 with key: ${fileKey}`);
-      } catch (err: any) {
-        this.logger.error(`Failed to upload clinical document to S3/R2: ${err?.message || err}`);
+      } catch {
+        this.logger.error('Failed to upload clinical document to object storage');
         throw new ServiceUnavailableException(
           'Document storage upload failed. Please try again later.',
         );
@@ -1105,6 +1409,7 @@ export class PhrService {
         sizeBytes: file.size || file.buffer.length,
         checksumSha256,
         description: dto.description?.trim() || null,
+        title: dto.title?.trim() || null,
         uploadedByUserId: user.id,
       },
       ctx,
@@ -1129,6 +1434,7 @@ export class PhrService {
     const { fileKey: _ignoredFileKey, ...rest } = doc;
     return {
       ...rest,
+      title: doc.title || doc.fileName,
       downloadUrl: downloadUrl ?? `/v1/phr/documents/${doc.id}/download`,
     };
   }
@@ -1164,29 +1470,7 @@ export class PhrService {
       throw new NotFoundException(`Document binary key is missing for '${doc.id}'`);
     }
 
-    let responseBody: unknown;
-    try {
-      const response = await this.s3Client.send(
-        new GetObjectCommand({
-          Bucket: this.bucketName,
-          Key: doc.fileKey,
-        }),
-      );
-      responseBody = response?.Body;
-    } catch (err: any) {
-      const statusCode = err?.$metadata?.httpStatusCode;
-      if (err?.name === 'NoSuchKey' || err?.Code === 'NoSuchKey' || statusCode === 404) {
-        throw new NotFoundException('Document binary is missing in storage');
-      }
-      this.logger.error(`Failed retrieving clinical document ${doc.id}: ${err?.message || err}`);
-      throw new ServiceUnavailableException(
-        'Document storage retrieval failed. Please try again later.',
-      );
-    }
-
-    if (!responseBody) {
-      throw new NotFoundException('Document object is empty or missing in storage');
-    }
+    const stream = await streamPrivateObject(this.s3Client, this.bucketName, doc.fileKey);
 
     void this.auditService?.log({
       actorUserId,
@@ -1202,7 +1486,7 @@ export class PhrService {
     });
 
     return {
-      stream: responseBody as Readable,
+      stream,
       contentType,
       fileName: doc.fileName || 'document',
       sizeBytes: doc.sizeBytes ?? undefined,
@@ -1225,7 +1509,7 @@ export class PhrService {
   async getDocument(user: AuthenticatedUser, id: string) {
     const ctx = await this.buildQueryContext(user);
     const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
-    if (!doc) {
+    if (!doc || doc.status === DocumentStatus.entered_in_error) {
       throw new NotFoundException(`Document reference with ID '${id}' not found`);
     }
     await this.verifyClinicalAccess(user, doc.patientId, ConsentDataType.documents);
@@ -1239,22 +1523,49 @@ export class PhrService {
   ): Promise<DocumentStreamResult> {
     const ctx = await this.buildQueryContext(user);
     const doc = await this.phrRepository.findDocumentReferenceById(id, ctx);
-    if (!doc) {
+    if (!doc || doc.status === DocumentStatus.entered_in_error) {
       throw new NotFoundException(`Document reference with ID '${id}' not found`);
     }
     await this.verifyClinicalAccess(user, doc.patientId, ConsentDataType.documents);
     return this.streamDocumentByVerifiedRecord(doc, user.id, 'PHR_DOCUMENT_DOWNLOAD', ipAddress);
   }
 
-  async updateDocument(user: AuthenticatedUser, id: string, dto: UpdateDocumentDto) {
-    const doc = await this.getDocument(user, id);
-    const { ctx } = await this.resolvePatientContext(user, doc.patientId, ConsentDataType.documents);
+  async updateDocument(
+    user: AuthenticatedUser,
+    id: string,
+    dto: UpdateDocumentDto,
+    correction?: CorrectionAmendment,
+  ) {
+    const doc = correction
+      ? this.requireCorrectableRecord(await this.phrRepository.findDocumentReferenceById(id, correction.ctx))
+      : await this.getDocument(user, id);
+    const { ctx } = correction || await this.resolvePatientContext(
+      user,
+      doc.patientId,
+      ConsentDataType.documents,
+    );
+    const isRemoval = dto.status === DocumentStatus.entered_in_error;
+    const lifecycle = await this.getRecordVersionMetadata(
+      user,
+      doc,
+      ctx,
+      dto.reason,
+      isRemoval,
+      correction,
+    );
 
     const updateData: any = {};
     if (dto.status !== undefined) updateData.status = dto.status;
+    if (isRemoval) updateData.status = DocumentStatus.entered_in_error;
     if (dto.description !== undefined) updateData.description = dto.description.trim();
+    if (dto.title !== undefined) updateData.title = dto.title.trim();
 
-    const updated = await this.phrRepository.updateDocumentReference(id, updateData, ctx);
+    const updated = await this.phrRepository.updateDocumentReference(
+      id,
+      updateData,
+      ctx,
+      lifecycle.version,
+    );
     void this.auditService?.log({
       actorUserId: user.id,
       actionCode: 'PHR_DOCUMENT_UPDATE',
@@ -1262,6 +1573,256 @@ export class PhrService {
       resourceId: updated.id,
     });
     return this.sanitizeDocumentRecord(updated);
+  }
+
+  async requestRecordCorrection(
+    user: AuthenticatedUser,
+    recordType: CorrectableRecordType,
+    recordId: string,
+    dto: CreateRecordCorrectionDto,
+  ) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const record = this.requireCorrectableRecord(
+      await this.findRecordForHistory(recordType, recordId, ctx),
+    );
+    if (record.patientId !== patientId) {
+      throw new NotFoundException('Clinical record was not found.');
+    }
+    const authorUserId = this.recordAuthor(record);
+    if (authorUserId === user.id || !authorUserId) {
+      throw new ConflictException({
+        errorCode: 'RECORD_CORRECTION_AUTHOR_UNAVAILABLE',
+        message: 'This record does not have a confirmed provider author for a correction request.',
+      });
+    }
+    return this.phrRepository.createCorrectionRequest(ctx, {
+      patientId,
+      recordType,
+      recordId,
+      authorUserId,
+      requestedByUserId: user.id,
+      reason: dto.reason,
+    });
+  }
+
+  async listRecordCorrections(user: AuthenticatedUser) {
+    const ctx = await this.buildQueryContext(user);
+    const requests = await this.phrRepository.findCorrectionRequests(ctx, user.id);
+    const visible = [];
+    for (const request of requests) {
+      if (request.requestedByUserId === user.id) {
+        visible.push(request);
+        continue;
+      }
+      if (request.authorUserId !== user.id) continue;
+      const recordType = request.recordType as CorrectableRecordType;
+      const record = await this.findRecordForHistory(recordType, request.recordId, ctx);
+      if (
+        record &&
+        record.patientId === request.patientId &&
+        await this.getCorrectionAuthorContext(user, record, recordType, ConsentAccessType.read)
+      ) {
+        visible.push(request);
+      }
+    }
+    return visible;
+  }
+
+  async reviewRecordCorrection(
+    user: AuthenticatedUser,
+    id: string,
+    dto: ReviewRecordCorrectionDto,
+  ) {
+    const queryContext = await this.buildQueryContext(user);
+    const request = await this.phrRepository.findAuthoredCorrection(queryContext, id, user.id);
+    if (!request) throw new NotFoundException('Record correction request was not found.');
+    if (request.status !== RecordCorrectionRequestStatus.pending) {
+      throw new ConflictException({
+        errorCode: 'RECORD_CORRECTION_ALREADY_REVIEWED',
+        message: 'The correction request is no longer pending.',
+      });
+    }
+    const recordType = request.recordType as CorrectableRecordType;
+    const record = this.requireCorrectableRecord(
+      await this.findRecordForHistory(recordType, request.recordId, queryContext),
+    );
+    const ctx = record.patientId === request.patientId &&
+      await this.getCorrectionAuthorContext(user, record, recordType, ConsentAccessType.write);
+    if (!ctx) {
+      throw new ForbiddenException({
+        errorCode: 'RECORD_CORRECTION_ACCESS_DENIED',
+        message: 'Only the recorded author with active treatment write consent can review this request.',
+      });
+    }
+    if (dto.decision === CorrectionDecision.decline) {
+      if (dto.changes !== undefined) {
+        throw new BadRequestException({
+          field: 'changes',
+          message: 'A declined request cannot contain record changes.',
+        });
+      }
+      return this.phrRepository.declineCorrection(ctx, request, dto.note);
+    }
+    if (!dto.changes || Object.keys(dto.changes).length === 0 ||
+      Object.hasOwn(dto.changes, 'reason') || Object.values(dto.changes).some((value) => value === null)) {
+      throw new BadRequestException({
+        field: 'changes',
+        message: 'Provide non-null clinical changes. Use the review note for the reason.',
+      });
+    }
+    const correction = {
+      id,
+      ctx: { ...ctx, recordCorrectionRequestId: id },
+      expectedUpdatedAt: record.updatedAt,
+    };
+    const fields = { ...dto.changes, reason: dto.note };
+    switch (recordType) {
+      case CorrectableRecordType.observation:
+        await this.updateObservation(user, record.id, await this.validateCorrection(UpdateObservationDto, fields), correction);
+        break;
+      case CorrectableRecordType.condition:
+        await this.updateCondition(user, record.id, await this.validateCorrection(UpdateConditionDto, fields), correction);
+        break;
+      case CorrectableRecordType.allergy:
+        await this.updateAllergy(user, record.id, await this.validateCorrection(UpdateAllergyDto, fields), correction);
+        break;
+      case CorrectableRecordType.medication_statement:
+        await this.updateMedicationStatement(user, record.id, await this.validateCorrection(UpdateMedicationStatementDto, fields), correction);
+        break;
+      case CorrectableRecordType.document_reference:
+        await this.updateDocument(user, record.id, await this.validateCorrection(UpdateDocumentDto, fields), correction);
+        break;
+    }
+    return { id, status: RecordCorrectionRequestStatus.approved };
+  }
+
+  private async validateCorrection<T extends object>(
+    dto: new () => T,
+    fields: Record<string, unknown>,
+  ): Promise<T> {
+    const change = plainToInstance(dto, fields);
+    const errors = await validate(change, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      validationError: { target: false, value: false },
+    });
+    if (errors.length) throw createValidationException(errors);
+    return change;
+  }
+
+  private recordAuthor(record: CorrectableRecord): string | null {
+    return record.recordedByUserId || record.uploadedByUserId || null;
+  }
+
+  private requireCorrectableRecord<T extends CorrectableRecord>(record: T | null): T {
+    if (!record || record.isActive === false ||
+      record.status === 'entered_in_error' || record.verificationStatus === 'entered_in_error') {
+      throw new NotFoundException('Clinical record was not found.');
+    }
+    return record;
+  }
+
+  private async getCorrectionAuthorContext(
+    user: AuthenticatedUser,
+    record: CorrectableRecord,
+    recordType: CorrectableRecordType,
+    access: ConsentAccessType,
+  ): Promise<DbContext | null> {
+    if (this.recordAuthor(record) !== user.id) return null;
+    const dataType = CORRECTION_DATA_TYPES[recordType];
+    if (!dataType) return null;
+    const common = {
+      patientId: record.patientId,
+      dataType,
+      purpose: ConsentPurpose.treatment,
+      actorUserId: user.id,
+      bypassCache: true,
+    };
+    const candidates: Array<{ granteeType: ConsentGranteeType; granteeId: string }> = [];
+    if (user.roles.includes('practitioner')) {
+      const practitioner = await this.consentRepository.findPractitionerByUserId(user.id);
+      if (practitioner?.verificationStatus === 'approved') {
+        candidates.push({ granteeType: ConsentGranteeType.practitioner, granteeId: practitioner.id });
+      }
+    }
+    if (user.roles.includes('org_staff')) {
+      const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
+      if (memberships.some((item) => item.organizationId === record.organizationId)) {
+        candidates.push({ granteeType: ConsentGranteeType.organization, granteeId: record.organizationId });
+      }
+    }
+    for (const candidate of candidates) {
+      const params = { ...common, ...candidate };
+      if (await this.consentService.hasActiveConsent({ ...params, accessType: access }) ||
+        (access === ConsentAccessType.read &&
+          await this.consentService.hasActiveConsent({ ...params, accessType: ConsentAccessType.write }))) {
+        return {
+          userId: user.id,
+          authorizedPatientIds: [record.patientId],
+          ...(candidate.granteeType === ConsentGranteeType.practitioner
+            ? { practitionerId: candidate.granteeId }
+            : { organizationId: candidate.granteeId }),
+        };
+      }
+    }
+    return null;
+  }
+
+  async getRecordHistory(user: AuthenticatedUser, recordType: string, recordId: string) {
+    const dataType = {
+      observation: ConsentDataType.vitals,
+      condition: ConsentDataType.conditions,
+      allergy: ConsentDataType.allergies,
+      medication_statement: ConsentDataType.medications,
+      document_reference: ConsentDataType.documents,
+    }[recordType];
+    if (!dataType) {
+      throw new BadRequestException({
+        errorCode: 'RECORD_TYPE_INVALID',
+        message: 'Record type does not support version history.',
+      });
+    }
+    const ctx = await this.buildQueryContext(user);
+    const record = await this.findRecordForHistory(recordType, recordId, ctx);
+    if (!record) {
+      throw new NotFoundException({
+        errorCode: 'NOT_FOUND',
+        message: 'Clinical record was not found.',
+      });
+    }
+    await this.verifyClinicalAccess(user, record.patientId, dataType);
+    const { ctx: authorizedContext } = await this.resolvePatientContext(
+      user,
+      record.patientId,
+      dataType,
+    );
+    return this.phrRepository.findRecordVersions(
+      record.patientId,
+      recordType,
+      recordId,
+      authorizedContext,
+    );
+  }
+
+  private findRecordForHistory(
+    recordType: string,
+    recordId: string,
+    ctx: DbContext,
+  ) {
+    switch (recordType) {
+      case 'observation':
+        return this.phrRepository.findObservationById(recordId, ctx);
+      case 'condition':
+        return this.phrRepository.findConditionById(recordId, ctx);
+      case 'allergy':
+        return this.phrRepository.findAllergyById(recordId, ctx);
+      case 'medication_statement':
+        return this.phrRepository.findMedicationStatementById(recordId, ctx);
+      case 'document_reference':
+        return this.phrRepository.findDocumentReferenceById(recordId, ctx);
+      default:
+        return Promise.resolve(null);
+    }
   }
 
   // ============================================================================

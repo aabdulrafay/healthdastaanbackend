@@ -1,7 +1,11 @@
 import { IsNotEmpty, IsString, IsEnum, Length, IsUUID, Matches, IsOptional } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { RequireAtLeastOne } from 'src/common/validators';
+import {
+  IsEmailOrPakistaniPhone,
+  normalizeEmailOrPakistaniPhone,
+  RequireAtLeastOne,
+} from 'src/common/validators';
 import { VerificationChannel } from '@prisma/client';
 
 export enum OtpPurpose {
@@ -35,7 +39,8 @@ export class VerifyOtpDto {
   })
   @IsOptional()
   @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }) => normalizeEmailOrPakistaniPhone(value))
+  @IsEmailOrPakistaniPhone()
   identifier?: string;
 
   @ApiProperty({ example: '123456', minLength: 6, maxLength: 6, description: '6-digit OTP code' })

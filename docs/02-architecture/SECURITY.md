@@ -1,8 +1,17 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
+> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
+
+## December 2026 API hardening
+
+- Browser requests receive credentialed CORS headers only for exact origins in CORS_ALLOWED_ORIGINS. An empty list grants no cross-origin browser access. Helmet sets HSTS, CSP and nosniff, and the server disables X-Powered-By. Production disables Swagger UI and its JSON route even if ENABLE_SWAGGER is true.
+- JSON and URL-encoded bodies are limited to 100 KiB. The shared validation pipe rejects undeclared DTO properties. Multipart uploads use separate size and byte-signature checks.
+- HS256 is the only accepted JWT signing algorithm. Existing access-token, refresh-token and session deadlines still apply. Rate limits apply before authentication where appropriate. The SMS provider path also claims a durable maximum of ten OTP dispatch attempts per number per Pakistan calendar day.
+- The backend authorizes document and credential access before signing an internal object GET for 60 seconds. The existing authenticated routes stream the binary. Storage URLs, keys and filenames stay out of request and provider logs. Bucket public access and listing require separate environment verification.
+- SMS and email requests use environment-controlled destinations, bounded timeouts and refused redirects. HAPI requests reject invalid FHIR resource references before dispatch and discard upstream error bodies.
+- See the [B4 security review](../05-quality/SECURITY_REVIEW_2026-12.md) for execution evidence and remaining gates.
 
 ## 1. Zero-Trust Security Posture
 
@@ -70,7 +79,7 @@ Per `ADR-030` / `ADR-BE-013`, CNIC values are never stored in plaintext:
 - **Authenticated Encryption**: `encryptCnic()` uses **AES-256-GCM** with `CNIC_ENCRYPTION_KEY` (32 bytes / 64 hex chars) and a fresh 12-byte random nonce per encryption (`v1:<nonce_hex>:<authTag_hex>:<ciphertext_hex>`).
 - **Deterministic Lookup Fingerprint**: `hashCnicHmac()` uses **HMAC-SHA256** (`CNIC_HMAC_SECRET`) stored in `patient_identifiers.lookup_hash` for indexed uniqueness checks, login lookup, and MPI duplicate detection.
 - **Key Separation**: `env.validation.ts` rejects startup if `CNIC_ENCRYPTION_KEY === CNIC_HMAC_SECRET`.
-- **Masking**: `maskCnic()` formats authorized displays as `XXXXX-*******-X`; FHIR exports expose only HMAC fingerprints (`BR-M5-06`).
+- **Masking**: Own-profile responses show CNIC as `*****-*******-X`; passports show only their last four characters. Full identity is available only through password re-confirmation at `POST /v1/me/identity/reveal`, which is throttled, audited, and non-cacheable. FHIR exports expose only HMAC fingerprints (`BR-M5-06`).
 
 ### 4.2 Log & Error Sanitization
 
@@ -91,7 +100,7 @@ Per `ADR-030` / `ADR-BE-013`, CNIC values are never stored in plaintext:
 | Control | Implementation | Protection |
 |---|---|---|
 | **DTO Whitelisting** | Global `ValidationPipe` (`whitelist: true`, `forbidNonWhitelisted: true`, `enableImplicitConversion: false`) | Rejects mass assignment & unexpected payload keys |
-| **HTTP Headers & CORS** | `helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })` + explicit origin allowlist | Clickjacking, MIME sniffing, origin isolation |
+| **HTTP Headers & CORS** | Strict Helmet defaults, public-asset-only cross-origin resource policy and exact CORS origin allowlist | Clickjacking, MIME sniffing, origin isolation |
 | **Rate Limiting** | `ThrottlerGuard` (`100` req / `60s` default) + tighter `@Throttle` on login, resend-otp, org registration | Brute-force & OTP abuse prevention |
 | **File Uploads** | `FileUploadValidator` (`src/common/validators/file-upload.validator.ts`) | Max `5 MB`, MIME allowlist (`application/pdf`, `image/jpeg`, `image/png`), SVG rejected unconditionally, magic-byte header verification |
 | **Outbound SSRF Filter** | `SsrfFilterService` (`src/common/services/ssrf-filter.service.ts`) | Blocks `localhost`, `127.0.0.1`, `::1`, RFC 1918 private ranges, and `169.254.169.254` cloud metadata on DNS resolution |
@@ -113,3 +122,13 @@ All `S2-01` through `S2-08` controls are implemented and verified in [DEFECTS.md
 
 
 Feature flag changes require an MFA-verified administrator with the API control or super-admin role. Login and consent withdrawal remain available, and rejected disablement attempts are audited. Unknown operational flags fail closed.
+
+### Session inactivity and absolute expiry
+
+The Passport JWT strategy checks the server-side session family on every authenticated user request. It inspects the family even when the signed access token has expired so the server can distinguish inactivity from ordinary access-token expiry. An expired access token never authorizes an operation or advances activity. Administrator guards require both live MFA enrollment and MFA verification on the token and session record.
+
+Session mutations serialize per user in a PostgreSQL transaction. A device-level revocation is scoped to the authenticated owner and stable family ID. Another administrator’s sessions require verified super-admin access and a reason. The public feature catalogue exposes availability and generic messages only. Operational reasons remain in the admin audit and feature management views.
+
+### Test payment data
+
+The mock provider validates an HMAC over the original webhook bytes before any payment update. Checkout and simulation bind ownership to the verified patient identity. Clinician reads return a status projection after appointment assignment checks. Administration requires live admin roles and session-bound MFA. Card fields are rejected by request validation. Webhook signatures are excluded from request logging.
