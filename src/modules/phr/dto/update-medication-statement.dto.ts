@@ -3,12 +3,6 @@ import { IsOptional, IsEnum, IsString, IsDateString, MaxLength } from 'class-val
 import { MedicationStatementStatus } from '@prisma/client';
 
 export class UpdateMedicationStatementDto {
-  @ApiPropertyOptional({ example: 'Updated after checking the medication label' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(1000)
-  reason?: string;
-
   @ApiPropertyOptional({
     enum: MedicationStatementStatus,
     example: MedicationStatementStatus.stopped,

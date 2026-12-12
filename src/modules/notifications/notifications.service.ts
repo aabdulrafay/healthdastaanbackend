@@ -1,6 +1,5 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac } from 'node:crypto';
 import { NotificationsRepository } from './notifications.repository';
 import {
   getConfigString,
@@ -48,16 +47,8 @@ export class NotificationsService implements OnModuleInit {
       );
 
       try {
-        const hmacKey = getConfigString(this.configService, 'app.security.cnicHmacSecret', 'CNIC_HMAC_SECRET');
-        if (!hmacKey) return { success: false };
-        const digits = phone.replace(/\D/g, '');
-        const numberKey = /^03\d{9}$/.test(digits) ? '92' + digits.slice(1) : digits;
-        const keyHash = createHmac('sha256', hmacKey).update('otp_sms_daily:' + numberKey).digest('hex');
-        const karachiDate = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
-        const day = new Date(karachiDate + 'T00:00:00+05:00');
-        if (!(await this.notificationsRepository.claimDailyOtpSms(keyHash, day, 10))) {
-          return { success: false };
-        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
         const res = await fetch(smsWebhook, {
           method: 'POST',
           headers: {
@@ -69,9 +60,9 @@ export class NotificationsService implements OnModuleInit {
             message: `Your HealthDastaan verification code is ${code}. It expires in 10 minutes.`,
             purpose,
           }),
-          redirect: 'error',
-          signal: AbortSignal.timeout(5000),
+          signal: controller.signal,
         });
+        clearTimeout(timeout);
         if (!res.ok) {
           this.logger.warn(
             `SMS gateway returned HTTP ${res.status} for ${this.maskPhone(phone)}`,
@@ -79,8 +70,10 @@ export class NotificationsService implements OnModuleInit {
           return { success: false };
         }
         return { success: true };
-      } catch {
-        this.logger.warn('SMS OTP dispatch failed.');
+      } catch (err: any) {
+        this.logger.warn(
+          `SMS OTP dispatch failed for ${this.maskPhone(phone)}: ${err?.message || 'unknown error'}`,
+        );
         return { success: false };
       }
     }
@@ -110,6 +103,8 @@ export class NotificationsService implements OnModuleInit {
           'SMS_PROVIDER_API_KEY',
         );
       try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
         const response = await fetch(smsWebhook, {
           method: 'POST',
           headers: {
@@ -122,9 +117,9 @@ export class NotificationsService implements OnModuleInit {
               'Your HealthDastaan account phone number was changed. Contact support if you did not make this change.',
             purpose: 'contact_change_notice',
           }),
-          redirect: 'error',
-          signal: AbortSignal.timeout(5000),
+          signal: controller.signal,
         });
+        clearTimeout(timeout);
         if (!response.ok) {
           this.logger.warn(
             `SMS gateway returned HTTP ${response.status} for ${this.maskPhone(phone)}`,

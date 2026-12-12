@@ -317,16 +317,6 @@
                 }
               }
             }
-          },
-          "409": {
-            "description": "Identity fields are locked; submit a change request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -1228,194 +1218,6 @@
           }
         ],
         "summary": "Update or soft-delete an observation (set isActive=false to archive)",
-        "tags": [
-          "Personal Health Record (PHR)"
-        ]
-      }
-    },
-    "/v1/phr/records/{recordType}/{id}/correction-requests": {
-      "post": {
-        "operationId": "PhrController_requestRecordCorrection",
-        "parameters": [
-          {
-            "name": "recordType",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "enum": [
-                "observation",
-                "condition",
-                "allergy",
-                "medication_statement",
-                "document_reference"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateRecordCorrectionDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Request a correction from the provider who authored a record",
-        "tags": [
-          "Personal Health Record (PHR)"
-        ]
-      }
-    },
-    "/v1/phr/record-correction-requests": {
-      "get": {
-        "operationId": "PhrController_listRecordCorrections",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "List own correction requests or view the provider correction inbox",
-        "tags": [
-          "Personal Health Record (PHR)"
-        ]
-      }
-    },
-    "/v1/phr/record-correction-requests/{id}": {
-      "patch": {
-        "operationId": "PhrController_reviewRecordCorrection",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviewRecordCorrectionDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Amend a record or decline its correction request as the author",
-        "tags": [
-          "Personal Health Record (PHR)"
-        ]
-      }
-    },
-    "/v1/phr/records/{recordType}/{id}/history": {
-      "get": {
-        "operationId": "PhrController_getRecordHistory",
-        "parameters": [
-          {
-            "name": "recordType",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Record history",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PhrListEnvelopeResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Ownership or consent required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Get record version history for the owner or a clinician with active category consent",
         "tags": [
           "Personal Health Record (PHR)"
         ]
@@ -2754,16 +2556,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -3520,16 +3312,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -3786,16 +3568,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -4049,31 +3821,6 @@
         ]
       }
     },
-    "/v1/features": {
-      "get": {
-        "operationId": "FeatureFlagsController_getFeatures",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FeatureFlagCatalogueEntry"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "summary": "Get public feature availability",
-        "tags": [
-          "Features"
-        ]
-      }
-    },
     "/v1/auth/register/patient": {
       "post": {
         "operationId": "AuthController_registerPatient",
@@ -4115,16 +3862,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -4177,16 +3914,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -4531,16 +4258,6 @@
                       ]
                     }
                   ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -4997,16 +4714,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "summary": "Request a password reset OTP code",
@@ -5094,216 +4801,6 @@
           }
         },
         "summary": "Exchange refresh token for a new token pair (Token Rotation)",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/v1/auth/session": {
-      "get": {
-        "operationId": "AuthController_getSession",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionStatusDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Get remaining session time without renewing activity",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/v1/auth/sessions": {
-      "get": {
-        "operationId": "AuthController_listSessions",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/SessionInfoDto"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "List own active sessions",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/v1/auth/sessions/{id}": {
-      "delete": {
-        "operationId": "AuthController_revokeSession",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionRevocationDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Revoke an own session by its stable session ID",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/v1/auth/sessions/sign-out-others": {
-      "post": {
-        "operationId": "AuthController_signOutOtherSessions",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionRevocationDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Revoke all other sessions for the signed-in user",
         "tags": [
           "Auth"
         ]
@@ -5587,154 +5084,6 @@
         "summary": "Confirm verification of a contact or proposed contact change",
         "tags": [
           "Auth"
-        ]
-      }
-    },
-    "/v1/me/identity/reveal": {
-      "post": {
-        "operationId": "IdentityRevealController_reveal",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RevealIdentityDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Full identity number returned once; response is not cacheable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "identityType": {
-                      "type": "string",
-                      "example": "cnic"
-                    },
-                    "issuingCountry": {
-                      "type": "string",
-                      "nullable": true,
-                      "example": "PK"
-                    },
-                    "value": {
-                      "type": "string",
-                      "example": "12345-1234567-1"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Password re-confirmation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Reveal the authenticated user’s own identity number after password re-confirmation",
-        "tags": [
-          "Identity"
-        ]
-      }
-    },
-    "/v1/admin/admins/{id}/sessions/revoke": {
-      "post": {
-        "operationId": "AdminSessionsController_revoke",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RevokeAdminSessionsDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionRevocationDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Revoke another administrator’s sessions with an audited reason",
-        "tags": [
-          "Admin"
         ]
       }
     },
@@ -6200,16 +5549,6 @@
           },
           "409": {
             "description": "Official email or admin email/phone already registered"
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "summary": "Initiate healthcare organization registration (OTP-first)",
@@ -6379,16 +5718,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -6412,7 +5741,6 @@
             "in": "query",
             "schema": {
               "enum": [
-                "pending_payment",
                 "proposed",
                 "pending",
                 "booked",
@@ -6474,16 +5802,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -6557,16 +5875,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -6637,16 +5945,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -6704,16 +6002,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -6784,16 +6072,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -6854,16 +6132,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -6905,7 +6173,6 @@
             "in": "query",
             "schema": {
               "enum": [
-                "pending_payment",
                 "proposed",
                 "pending",
                 "booked",
@@ -6949,16 +6216,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
                 }
               }
             }
@@ -7040,510 +6297,11 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
           }
         },
         "summary": "List free future availability slots with computed fee and day/night band",
         "tags": [
           "Public Practitioner Directory"
-        ]
-      }
-    },
-    "/v1/payments": {
-      "post": {
-        "operationId": "PaymentsController_checkout",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckoutDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/PaymentSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Start checkout for an owned test-mode appointment hold",
-        "tags": [
-          "Payments"
-        ]
-      }
-    },
-    "/v1/payments/{id}/test-result": {
-      "post": {
-        "operationId": "PaymentsController_testResult",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TestPaymentResultDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/PaymentSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "TEST MODE — simulate a signed mock provider result",
-        "tags": [
-          "Payments"
-        ]
-      }
-    },
-    "/v1/payments/webhook/mock": {
-      "post": {
-        "operationId": "PaymentsController_webhook",
-        "parameters": [
-          {
-            "name": "x-payment-signature",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Payment-Signature",
-            "in": "header",
-            "description": "HMAC-SHA256 hex digest of the exact request body",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "reference",
-                  "outcome"
-                ],
-                "properties": {
-                  "reference": {
-                    "type": "string"
-                  },
-                  "outcome": {
-                    "type": "string",
-                    "enum": [
-                      "success",
-                      "failure",
-                      "cancel"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/PaymentWebhookAckDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Accept a verified test-mode provider webhook (mock only)",
-        "tags": [
-          "Payments"
-        ]
-      }
-    },
-    "/v1/payments/appointments/{id}/status": {
-      "get": {
-        "operationId": "PaymentsController_appointmentStatus",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/PaymentStatusDto"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Read only payment status for an owned or assigned appointment",
-        "tags": [
-          "Payments"
-        ]
-      }
-    },
-    "/v1/payments/appointments/{id}/paid-at-clinic": {
-      "post": {
-        "operationId": "PaymentsController_markAtClinic",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/PaymentStatusDto"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Record payment at clinic for an assigned appointment",
-        "tags": [
-          "Payments"
-        ]
-      }
-    },
-    "/v1/payments/{id}": {
-      "get": {
-        "operationId": "PaymentsController_mine",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/PaymentSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Read details of an own payment",
-        "tags": [
-          "Payments"
-        ]
-      }
-    },
-    "/v1/admin/payments": {
-      "get": {
-        "operationId": "AdminPaymentsController_list",
-        "parameters": [
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "maximum": 100000,
-              "default": 1,
-              "type": "number"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "maximum": 100,
-              "default": 20,
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data",
-                    "requestId",
-                    "meta"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PaymentSummaryDto"
-                      }
-                    },
-                    "meta": {
-                      "type": "object",
-                      "properties": {
-                        "page": {
-                          "type": "integer"
-                        },
-                        "limit": {
-                          "type": "integer"
-                        },
-                        "total": {
-                          "type": "integer"
-                        },
-                        "totalPages": {
-                          "type": "integer"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "List appointment payments for authorized administrators",
-        "tags": [
-          "Admin"
         ]
       }
     },
@@ -8584,46 +7342,6 @@
         ]
       }
     },
-    "/v1/admin/practitioners/{id}/pmdc-register-check": {
-      "post": {
-        "operationId": "AdminController_recordPmdcRegisterCheck",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "description": "Practitioner UUID",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordPmdcCheckDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Manual PMDC check recorded"
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Record a manual PMDC public-register check; no automated lookup is performed",
-        "tags": [
-          "Admin"
-        ]
-      }
-    },
     "/v1/admin/practitioners/{id}/approve": {
       "post": {
         "operationId": "AdminController_approvePractitioner",
@@ -9501,93 +8219,6 @@
         ]
       }
     },
-    "/v1/reference/practitioner-categories": {
-      "get": {
-        "operationId": "ReferenceController_listPractitionerCategories",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Cached practitioner category reference list"
-          }
-        },
-        "summary": "List active practitioner categories and capability flags",
-        "tags": [
-          "Reference"
-        ]
-      }
-    },
-    "/v1/reference/qualifications": {
-      "get": {
-        "operationId": "ReferenceController_listQualifications",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Cached qualification reference list"
-          }
-        },
-        "summary": "List active practitioner qualification references",
-        "tags": [
-          "Reference"
-        ]
-      }
-    },
-    "/v1/reference/specializations": {
-      "get": {
-        "operationId": "ReferenceController_listSpecializations",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Cached specialization reference list"
-          }
-        },
-        "summary": "List active practitioner specialization references",
-        "tags": [
-          "Reference"
-        ]
-      }
-    },
-    "/v1/admin/reference/practitioner-categories/{code}/capabilities": {
-      "patch": {
-        "operationId": "ReferenceAdminController_updateCapabilities",
-        "parameters": [
-          {
-            "name": "code",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCapabilitiesDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Capability flags updated"
-          },
-          "403": {
-            "description": "Super admin role required"
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Update practitioner capabilities with an audited reason",
-        "tags": [
-          "Reference Administration"
-        ]
-      }
-    },
     "/v1/practitioners/me": {
       "get": {
         "operationId": "PractitionersController_getMe",
@@ -9946,181 +8577,6 @@
           "Public Practitioner Directory"
         ]
       }
-    },
-    "/v1/me/profile-change-requests": {
-      "post": {
-        "operationId": "ProfileChangesController_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateProfileChangeRequestDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Change request created"
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Request a locked profile-field correction",
-        "tags": [
-          "Profile Change Requests"
-        ]
-      },
-      "get": {
-        "operationId": "ProfileChangesController_listOwn",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "List the current user’s own profile change requests",
-        "tags": [
-          "Profile Change Requests"
-        ]
-      }
-    },
-    "/v1/me/profile-change-requests/{id}/cancel": {
-      "patch": {
-        "operationId": "ProfileChangesController_cancel",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Cancel the current user’s pending profile change request",
-        "tags": [
-          "Profile Change Requests"
-        ]
-      }
-    },
-    "/v1/admin/profile-change-requests": {
-      "get": {
-        "operationId": "ProfileChangesController_listForReview",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "List pending profile change requests for review",
-        "tags": [
-          "Profile Change Requests"
-        ]
-      }
-    },
-    "/v1/admin/profile-change-requests/{id}/approve": {
-      "patch": {
-        "operationId": "ProfileChangesController_approve",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviewProfileChangeRequestDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Approve and transactionally apply a profile change request",
-        "tags": [
-          "Profile Change Requests"
-        ]
-      }
-    },
-    "/v1/admin/profile-change-requests/{id}/reject": {
-      "patch": {
-        "operationId": "ProfileChangesController_reject",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviewProfileChangeRequestDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT": []
-          }
-        ],
-        "summary": "Reject a profile change request with a review note",
-        "tags": [
-          "Profile Change Requests"
-        ]
-      }
     }
   },
   "info": {
@@ -10269,28 +8725,6 @@
           "rls"
         ]
       },
-      "FieldValidationErrorDto": {
-        "type": "object",
-        "properties": {
-          "field": {
-            "type": "string",
-            "example": "phone"
-          },
-          "errorCode": {
-            "type": "string",
-            "example": "PHONE_NUMBER_INVALID"
-          },
-          "message": {
-            "type": "string",
-            "example": "Use a Pakistani mobile number in an accepted format."
-          }
-        },
-        "required": [
-          "field",
-          "errorCode",
-          "message"
-        ]
-      },
       "ErrorResponseDto": {
         "type": "object",
         "properties": {
@@ -10313,12 +8747,6 @@
             "type": "string",
             "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
             "description": "Unique request tracing UUID"
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldValidationErrorDto"
-            }
           }
         },
         "required": [
@@ -10474,7 +8902,6 @@
               "cnic_hash",
               "cnic",
               "passport",
-              "foreign_national_id",
               "phone",
               "hospital_mrn",
               "fhir_id",
@@ -10491,12 +8918,7 @@
           "value": {
             "type": "string",
             "example": "AB1234567",
-            "description": "Identifier value (CNIC and passport values are encrypted at rest)"
-          },
-          "issuingCountry": {
-            "type": "string",
-            "example": "PK",
-            "description": "ISO 3166 alpha-2 issuing country for passport identifiers"
+            "description": "Identifier value or credential (Pakistani CNIC will be AES-256-GCM encrypted and indexed with HMAC-SHA256)"
           },
           "organizationId": {
             "type": "string",
@@ -10929,53 +9351,12 @@
             "example": true,
             "description": "Active state of observation (set false for soft delete)"
           },
-          "reason": {
-            "type": "string",
-            "example": "Corrected after reviewing the home monitor reading"
-          },
           "effectiveTime": {
             "type": "string",
             "example": "2026-11-10T09:15:00.000Z",
             "description": "Updated effective date/time"
           }
         }
-      },
-      "CreateRecordCorrectionDto": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "maxLength": 1000
-          }
-        },
-        "required": [
-          "reason"
-        ]
-      },
-      "ReviewRecordCorrectionDto": {
-        "type": "object",
-        "properties": {
-          "decision": {
-            "type": "string",
-            "enum": [
-              "amend",
-              "decline"
-            ]
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 1000
-          },
-          "changes": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "Matching clinical record update fields. Required for an amendment."
-          }
-        },
-        "required": [
-          "decision",
-          "note"
-        ]
       },
       "CreateConditionDto": {
         "type": "object",
@@ -11040,10 +9421,6 @@
       "UpdateConditionDto": {
         "type": "object",
         "properties": {
-          "reason": {
-            "type": "string",
-            "example": "Corrected following a new assessment"
-          },
           "clinicalStatus": {
             "type": "string",
             "enum": [
@@ -11240,10 +9617,6 @@
       "UpdateMedicationStatementDto": {
         "type": "object",
         "properties": {
-          "reason": {
-            "type": "string",
-            "example": "Updated after checking the medication label"
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -11364,10 +9737,6 @@
       "UpdateAllergyDto": {
         "type": "object",
         "properties": {
-          "reason": {
-            "type": "string",
-            "example": "Corrected after confirming the product ingredients"
-          },
           "clinicalStatus": {
             "type": "string",
             "enum": [
@@ -11436,62 +9805,9 @@
           }
         }
       },
-      "FeatureUnavailableResponseDto": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "example": 400,
-            "description": "HTTP status code",
-            "enum": [
-              503
-            ]
-          },
-          "errorCode": {
-            "type": "string",
-            "example": "BAD_REQUEST",
-            "description": "Machine-readable error identifier",
-            "enum": [
-              "FEATURE_DISABLED",
-              "SERVICE_TEMPORARILY_DISABLED"
-            ]
-          },
-          "message": {
-            "type": "string",
-            "example": "Validation failed",
-            "description": "Human-readable error description"
-          },
-          "requestId": {
-            "type": "string",
-            "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
-            "description": "Unique request tracing UUID"
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldValidationErrorDto"
-            }
-          },
-          "feature": {
-            "type": "string",
-            "example": "appointments"
-          }
-        },
-        "required": [
-          "statusCode",
-          "errorCode",
-          "message",
-          "requestId",
-          "feature"
-        ]
-      },
       "UpdateDocumentDto": {
         "type": "object",
         "properties": {
-          "reason": {
-            "type": "string",
-            "example": "Corrected the title after reviewing the uploaded report"
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -11501,11 +9817,6 @@
             ],
             "example": "superseded",
             "description": "Updated document status (e.g. superseded by newer report)"
-          },
-          "title": {
-            "type": "string",
-            "example": "Updated CBC Lab Report",
-            "description": "Clinical document title, independent of the original file name"
           },
           "description": {
             "type": "string",
@@ -11529,8 +9840,8 @@
           },
           "phone": {
             "type": "string",
-            "example": "0300-9998877",
-            "description": "Pakistani mobile number; stored in E.164 format"
+            "example": "+923009998877",
+            "description": "Valid E.164 or 7-15 digit phone number"
           },
           "isEmergency": {
             "type": "boolean",
@@ -11891,26 +10202,6 @@
           "timestamp"
         ]
       },
-      "FeatureFlagCatalogueEntry": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "key",
-          "enabled",
-          "message"
-        ]
-      },
       "RegisterPatientDto": {
         "type": "object",
         "properties": {
@@ -11921,7 +10212,7 @@
           "phone": {
             "type": "string",
             "example": "+923001234567",
-            "description": "Pakistani mobile; accepted input is stored as E.164"
+            "description": "Required mobile phone number (E.164 or PK 03XXXXXXXXX)"
           },
           "password": {
             "type": "string",
@@ -11972,25 +10263,12 @@
           "nationalId": {
             "type": "string",
             "example": "42101-1234567-1",
-            "description": "CNIC or 6–9-character passport/foreign national ID"
+            "description": "National ID or CNIC for PK"
           },
           "cnic": {
             "type": "string",
             "example": "42101-1234567-1",
             "description": "Backwards-compatible CNIC field"
-          },
-          "nationalIdType": {
-            "type": "string",
-            "enum": [
-              "cnic",
-              "passport",
-              "foreign_national_id"
-            ]
-          },
-          "nationalIdIssuingCountry": {
-            "type": "string",
-            "example": "PK",
-            "description": "ISO 3166 alpha-2 issuing country for passport/foreign ID"
           },
           "acceptedTerms": {
             "type": "boolean",
@@ -12077,8 +10355,7 @@
           },
           "phone": {
             "type": "string",
-            "example": "+923001234567",
-            "description": "Pakistani mobile; accepted input is stored as E.164"
+            "example": "+923001234567"
           },
           "password": {
             "type": "string",
@@ -12172,35 +10449,6 @@
             "type": "string",
             "example": "MBBS, FCPS (Psychiatry)"
           },
-          "categoryReferenceCode": {
-            "type": "string",
-            "example": "medical_doctor",
-            "description": "Reviewed practitioner category reference code"
-          },
-          "otherQualificationText": {
-            "type": "string",
-            "example": "BSc (Hons) Human Nutrition and Dietetics",
-            "description": "Free-text qualification details required when selecting the Other qualification option"
-          },
-          "qualificationYear": {
-            "type": "number",
-            "example": 2012,
-            "description": "Award year; requires dateOfBirth and must be at least 16 years later."
-          },
-          "qualificationCodes": {
-            "description": "Qualification reference codes; active reviewed references only.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "specializationCodes": {
-            "description": "Specialization reference codes; active reviewed references only.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "bio": {
             "type": "string",
             "example": "Consultant psychiatrist with 10+ years experience."
@@ -12214,19 +10462,6 @@
             "type": "string",
             "example": "42101-1234567-1",
             "description": "Legacy alias for CNIC/National ID"
-          },
-          "nationalIdType": {
-            "type": "string",
-            "enum": [
-              "cnic",
-              "passport",
-              "foreign_national_id"
-            ]
-          },
-          "nationalIdIssuingCountry": {
-            "type": "string",
-            "example": "PK",
-            "description": "ISO 3166 alpha-2 issuing country for passport/foreign ID"
           },
           "acceptedTerms": {
             "type": "boolean",
@@ -12291,43 +10526,6 @@
           "qualification": {
             "type": "string",
             "example": "MBBS, FCPS (Medicine)"
-          },
-          "categoryReferenceCode": {
-            "type": "string",
-            "example": "medical_doctor",
-            "description": "Reviewed practitioner category reference code"
-          },
-          "otherQualificationText": {
-            "type": "string",
-            "example": "BSc (Hons) Human Nutrition and Dietetics",
-            "description": "Free-text qualification details required when selecting the Other qualification option"
-          },
-          "dateOfBirth": {
-            "type": "string",
-            "example": "1985-06-20"
-          },
-          "dob": {
-            "type": "string",
-            "example": "1985-06-20"
-          },
-          "qualificationYear": {
-            "type": "number",
-            "example": 2012,
-            "description": "Award year; requires dateOfBirth/dob and must be at least 16 years later."
-          },
-          "qualificationCodes": {
-            "description": "Qualification reference codes; active reviewed references only.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "specializationCodes": {
-            "description": "Specialization reference codes; active reviewed references only.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "bio": {
             "type": "string",
@@ -12584,11 +10782,6 @@
             "type": "object",
             "example": "Fatima Khan"
           },
-          "identityNumberMasked": {
-            "type": "object",
-            "example": "*****-*******-1",
-            "description": "Masked identity number for the authenticated user only"
-          },
           "givenName": {
             "type": "string",
             "example": "Fatima"
@@ -12735,12 +10928,6 @@
             "type": "string",
             "example": "8f2c3d52-6c19-4b68-8097-3532cf2b6389",
             "description": "Unique request tracing UUID"
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldValidationErrorDto"
-            }
           },
           "retryAfterSeconds": {
             "type": "integer",
@@ -13070,74 +11257,6 @@
           "refreshToken"
         ]
       },
-      "SessionStatusDto": {
-        "type": "object",
-        "properties": {
-          "remainingSeconds": {
-            "type": "number",
-            "example": 899
-          },
-          "idleRemainingSeconds": {
-            "type": "number",
-            "nullable": true,
-            "example": 899
-          },
-          "maxAgeRemainingSeconds": {
-            "type": "number",
-            "nullable": true,
-            "example": 28799
-          }
-        },
-        "required": [
-          "remainingSeconds",
-          "idleRemainingSeconds",
-          "maxAgeRemainingSeconds"
-        ]
-      },
-      "SessionInfoDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "device": {
-            "type": "string",
-            "nullable": true,
-            "description": "Browser or device user-agent label"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "lastActiveAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "current": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "device",
-          "createdAt",
-          "lastActiveAt",
-          "current"
-        ]
-      },
-      "SessionRevocationDto": {
-        "type": "object",
-        "properties": {
-          "revokedCount": {
-            "type": "number",
-            "example": 1
-          }
-        },
-        "required": [
-          "revokedCount"
-        ]
-      },
       "SwitchRoleDto": {
         "type": "object",
         "properties": {
@@ -13271,31 +11390,6 @@
         "required": [
           "channel",
           "code"
-        ]
-      },
-      "RevealIdentityDto": {
-        "type": "object",
-        "properties": {
-          "currentPassword": {
-            "type": "string",
-            "example": "CurrentPassword123!"
-          }
-        },
-        "required": [
-          "currentPassword"
-        ]
-      },
-      "RevokeAdminSessionsDto": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          }
-        },
-        "required": [
-          "reason"
         ]
       },
       "ResolveReviewTaskDto": {
@@ -13437,8 +11531,8 @@
           },
           "phone": {
             "type": "string",
-            "example": "0300-1234567",
-            "description": "Pakistani mobile number; stored in E.164 format"
+            "example": "+92518463000",
+            "description": "Official telephone / UAN of the organization"
           },
           "address": {
             "type": "string",
@@ -13462,8 +11556,8 @@
           },
           "admin_phone": {
             "type": "string",
-            "example": "03001234567",
-            "description": "Pakistani mobile number; stored in E.164 format"
+            "example": "+923001234567",
+            "description": "Direct mobile phone of the organization admin"
           },
           "admin_password": {
             "type": "string",
@@ -13630,14 +11724,6 @@
       "CreateAppointmentDto": {
         "type": "object",
         "properties": {
-          "paymentMethod": {
-            "type": "string",
-            "enum": [
-              "online_test",
-              "pay_at_clinic"
-            ],
-            "description": "Online checkout is test mode only."
-          },
           "slotId": {
             "type": "string",
             "format": "uuid",
@@ -13748,132 +11834,6 @@
             "description": "Target organization UUID for doctors with multiple affiliations"
           }
         }
-      },
-      "PaymentSummaryDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "appointmentId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "amountMinor": {
-            "type": "number",
-            "description": "Amount in PKR paisa"
-          },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "PKR"
-            ]
-          },
-          "method": {
-            "type": "string",
-            "enum": [
-              "online_test",
-              "pay_at_clinic"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "paid",
-              "failed",
-              "cancelled",
-              "refund_pending",
-              "refunded"
-            ]
-          },
-          "checkoutReference": {
-            "type": "string",
-            "nullable": true
-          },
-          "paidAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        "required": [
-          "id",
-          "appointmentId",
-          "amountMinor",
-          "currency",
-          "method",
-          "status",
-          "checkoutReference",
-          "paidAt"
-        ]
-      },
-      "PaymentStatusDto": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "paid",
-              "failed",
-              "cancelled",
-              "refund_pending",
-              "refunded"
-            ],
-            "nullable": true
-          }
-        },
-        "required": [
-          "status"
-        ]
-      },
-      "PaymentWebhookAckDto": {
-        "type": "object",
-        "properties": {
-          "received": {
-            "type": "boolean",
-            "example": true
-          }
-        },
-        "required": [
-          "received"
-        ]
-      },
-      "CheckoutDto": {
-        "type": "object",
-        "properties": {
-          "appointmentId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "idempotencyKey": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "required": [
-          "appointmentId",
-          "idempotencyKey"
-        ]
-      },
-      "TestPaymentResultDto": {
-        "type": "object",
-        "properties": {
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "success",
-              "failure",
-              "cancel"
-            ]
-          }
-        },
-        "required": [
-          "outcome"
-        ]
       },
       "UpdateUserStatusDto": {
         "type": "object",
@@ -14171,27 +12131,6 @@
           "isEnabled"
         ]
       },
-      "RecordPmdcCheckDto": {
-        "type": "object",
-        "properties": {
-          "checked": {
-            "type": "number",
-            "enum": [
-              true
-            ],
-            "description": "Confirm the PMDC registration was manually checked on the public register."
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 10,
-            "maxLength": 1000
-          }
-        },
-        "required": [
-          "checked",
-          "reason"
-        ]
-      },
       "ApprovePractitionerDto": {
         "type": "object",
         "properties": {
@@ -14200,11 +12139,6 @@
             "example": "PMDC registration verified against registry",
             "description": "Optional approval notes",
             "maxLength": 500
-          },
-          "acceptOtherQualification": {
-            "type": "boolean",
-            "example": true,
-            "description": "Explicit verification-admin acceptance required when practitioner includes an Other qualification"
           }
         }
       },
@@ -14434,28 +12368,6 @@
           "code"
         ]
       },
-      "UpdateCapabilitiesDto": {
-        "type": "object",
-        "properties": {
-          "canPrescribeMedicines": {
-            "type": "boolean"
-          },
-          "canOrderLabTests": {
-            "type": "boolean"
-          },
-          "canRecordDiagnoses": {
-            "type": "boolean"
-          },
-          "canWriteClinicalNotes": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 10,
-            "maxLength": 1000
-          }
-        }
-      },
       "UpdatePractitionerProfileDto": {
         "type": "object",
         "properties": {
@@ -14524,58 +12436,6 @@
             "example": "Updated license document attached."
           }
         }
-      },
-      "CreateProfileChangeRequestDto": {
-        "type": "object",
-        "properties": {
-          "field": {
-            "type": "string",
-            "enum": [
-              "full_name",
-              "identity_number",
-              "date_of_birth",
-              "sex",
-              "category",
-              "registration_authority",
-              "registration_number",
-              "qualifications",
-              "specializations",
-              "type"
-            ]
-          },
-          "newValue": {
-            "type": "object",
-            "description": "Requested value; identity_number is encrypted before storage."
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 1000
-          },
-          "supportingDocumentId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Supporting document reference or credential ID."
-          }
-        },
-        "required": [
-          "field",
-          "newValue",
-          "reason"
-        ]
-      },
-      "ReviewProfileChangeRequestDto": {
-        "type": "object",
-        "properties": {
-          "note": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 1000
-          }
-        },
-        "required": [
-          "note"
-        ]
       }
     }
   }

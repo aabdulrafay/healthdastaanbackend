@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { ApprovalStatus, OrganizationStatus, Prisma, User, UserStatus } from '@prisma/client';
-import { lockRefreshSessions } from 'src/database/refresh-session-lock';
 import { PrismaService } from 'src/database/prisma.service';
 import { ListPractitionersQueryDto, ListUsersQueryDto } from './dto';
 
@@ -148,9 +147,8 @@ export class AdminRepository {
   }
 
   async revokeUserTokens(userId: string, tx?: Prisma.TransactionClient): Promise<number> {
-    if (!tx) return this.transaction((client) => this.revokeUserTokens(userId, client));
-    await lockRefreshSessions(tx, userId);
-    const result = await tx.refreshToken.updateMany({
+    const client = tx || this.prisma;
+    const result = await client.refreshToken.updateMany({
       where: {
         userId,
         revokedAt: null,
@@ -329,18 +327,6 @@ export class AdminRepository {
     return this.prisma.practitioner.findUnique({
       where: { id },
       include: {
-        categoryReference: {
-          include: {
-            qualifications: true,
-            specializations: true,
-          },
-        },
-        qualifications: {
-          include: { qualification: true },
-        },
-        specializations: {
-          include: { specialization: true },
-        },
         user: {
           select: {
             id: true,
@@ -367,24 +353,6 @@ export class AdminRepository {
     });
   }
 
-  async recordPmdcRegisterCheck(practitionerId: string, adminUserId: string) {
-    return this.prisma.withContext({ userId: adminUserId, isAdmin: true }, (tx) =>
-      tx.practitioner.update({
-        where: { id: practitionerId },
-        data: {
-          pmdcRegisterCheckedByUserId: adminUserId,
-          pmdcRegisterCheckedAt: new Date(),
-        },
-        select: {
-          id: true,
-          registrationAuthority: true,
-          pmdcRegisterCheckedByUserId: true,
-          pmdcRegisterCheckedAt: true,
-        },
-      }),
-    );
-  }
-
   async findPractitionerCredentialById(practitionerId: string, credentialId: string) {
     return this.prisma.practitionerCredential.findFirst({
       where: {
@@ -405,7 +373,6 @@ export class AdminRepository {
       requireApproved?: boolean;
       previousStatus?: ApprovalStatus;
       actionCode?: string;
-      acceptOtherQualification?: boolean;
     },
   ) {
     const isApproved = params.status === ApprovalStatus.approved;
@@ -502,7 +469,6 @@ export class AdminRepository {
 
       let revokedTokensCount = 0;
       if (!isApproved) {
-        await lockRefreshSessions(tx, updated.userId);
         const revoked = await tx.refreshToken.updateMany({
           where: { userId: updated.userId, revokedAt: null },
           data: { revokedAt: now },
@@ -530,7 +496,6 @@ export class AdminRepository {
             previousStatus: params.previousStatus ?? null,
             newStatus: params.status,
             reason: params.reason || null,
-            acceptedOtherQualification: params.acceptOtherQualification === true,
             revokedTokensCount,
           },
         },
@@ -556,7 +521,6 @@ export class AdminRepository {
         where: { userId, consumedAt: null },
         data: { consumedAt: new Date() },
       });
-      await lockRefreshSessions(tx, userId);
       const revoked = await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },

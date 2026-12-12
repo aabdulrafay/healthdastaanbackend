@@ -3,9 +3,6 @@ import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { SessionPolicy } from './session-policy';
-import { SessionService } from './session.service';
-import { AuditService } from '../audit/audit.service';
 import { AuthRepository } from './auth.repository';
 import { PrismaService } from 'src/database/prisma.service';
 import { FeatureFlagsGuard } from 'src/modules/feature-flags/feature-flags.guard';
@@ -20,9 +17,6 @@ describe('AuthController', () => {
       controllers: [AuthController],
       providers: [
         AuthService,
-        SessionPolicy,
-        SessionService,
-        { provide: AuditService, useValue: {} },
         AuthRepository,
         {
           provide: PrismaService,

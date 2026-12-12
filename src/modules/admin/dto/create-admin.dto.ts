@@ -1,5 +1,6 @@
 import {
   IsString,
+  IsEmail,
   IsNotEmpty,
   MinLength,
   MaxLength,
@@ -12,27 +13,20 @@ import {
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminRole } from '@prisma/client';
-import {
-  IsNormalizedEmail,
-  IsPakistaniMobileNumber,
-  IsPersonName,
-  normalizeEmail,
-  normalizePakistaniPhone,
-  normalizePersonName,
-} from 'src/common/validators';
 
 export class CreateAdminDto {
   @ApiProperty({ example: 'Zainab Ahmed' })
   @IsString({ message: 'fullName must be a string' })
   @IsNotEmpty({ message: 'fullName is required' })
-  @Transform(({ value }) => normalizePersonName(value))
-  @IsPersonName()
+  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
+  @MaxLength(100, { message: 'fullName must not exceed 100 characters' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   fullName: string;
 
   @ApiProperty({ example: 'admin.support@healthdastaan.com' })
-  @Transform(({ value }) => normalizeEmail(value))
-  @IsNormalizedEmail()
+  @IsEmail({}, { message: 'Please provide a valid admin email address' })
   @IsNotEmpty({ message: 'email is required' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.toLowerCase().trim() : value))
   email: string;
 
   @ApiProperty({
@@ -77,7 +71,9 @@ export class CreateAdminDto {
   @ApiPropertyOptional({ example: '+923001112233' })
   @IsString({ message: 'phone must be a string' })
   @IsOptional()
-  @Transform(({ value }) => normalizePakistaniPhone(value))
-  @IsPakistaniMobileNumber()
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
+    message:
+      'Phone number must be a valid E.164 or Pakistani local format (e.g. +923001234567 or 03001234567)',
+  })
   phone?: string;
 }

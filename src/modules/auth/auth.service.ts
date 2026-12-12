@@ -29,8 +29,6 @@ import {
   isEncryptedCnic,
   encryptSecret,
   decryptSecret,
-  formatCnic,
-  maskCnic,
 } from '../../common/utils/cnic-crypto.util';
 import {
   VerificationChannel,
@@ -49,8 +47,6 @@ import {
   Prisma,
 } from '@prisma/client';
 import { AuthRepository, UserWithProfiles } from './auth.repository';
-import { SessionPolicy, SessionPortal, sessionException } from './session-policy';
-import { SessionService } from './session.service';
 import {
   LoginDto,
   RegisterPatientDto,
@@ -79,13 +75,12 @@ import {
   MfaRecoveryCodesResponseDto,
   StartContactVerificationDto,
   ConfirmContactVerificationDto,
-  RevealIdentityDto,
 } from './dto';
-import { isValidIsoAlpha2, normalizePakistaniPhone, normalizeRegistrationNumber } from 'src/common/validators';
 
 // Precomputed valid bcrypt hash for constant-time comparison when user does not exist (ADR-BE-004)
 const DUMMY_BCRYPT_HASH = '$2b$10$APkl1P680V3.8zX8heHQYeyo8hKqy.EYDOeWvkUanHx1FqRRWZ3QC';
-const CNIC_REGEX = /^(?:\d{13}|\d{5}-\d{7}-\d)$/;
+const CNIC_REGEX = /^\d{5}-?\d{7}-?\d{1}$/;
+const FOREIGN_ID_REGEX = /^[A-Za-z0-9-]{4,30}$/;
 const OTP_COOLDOWN_MS = 60 * 1000;
 const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MFA_RATE_WINDOW_MS = 5 * 60 * 1000;
@@ -102,8 +97,6 @@ export class AuthService {
     private readonly authRepository: AuthRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly sessions: SessionService,
-    private readonly sessionPolicy: SessionPolicy,
     @Optional() private readonly mailService?: MailService,
     @Optional() private readonly auditService?: AuditService,
     @Optional() private readonly identityService?: IdentityService,
@@ -127,10 +120,9 @@ export class AuthService {
       .toUpperCase()
       .slice(0, 2);
     const nationalId = (dto.nationalId || dto.cnic)?.trim();
-    const nationalIdType = dto.nationalIdType || (nationalityCode === 'PK' ? 'cnic' : 'foreign_national_id');
-    const issuingCountry = dto.nationalIdIssuingCountry || (nationalIdType === 'cnic' ? 'PK' : undefined);
-    const isPk = nationalIdType === 'cnic';
-    this.validateNationalIdentifier(nationalIdType, nationalId, issuingCountry);
+    const isPk = nationalityCode === 'PK';
+
+    this.validateNationalIdentifier(nationalityCode, nationalId);
 
     const normalizedPhone = this.normalizeAndValidatePhone(dto.phone, nationalityCode);
     const normalizedEmail = dto.email.toLowerCase().trim();
@@ -145,9 +137,8 @@ export class AuthService {
       const hmacSecret = this.getCnicHmacSecret();
       cnicLookupHash = hashCnicHmac(nationalId, hmacSecret);
       encryptedCnic = encryptCnic(nationalId, encKey);
-    } else if (nationalId && issuingCountry) {
-      cnicLookupHash = this.hashForeignIdentifier(nationalId, issuingCountry);
-      encryptedCnic = encryptSecret(nationalId, this.getCnicEncryptionKey());
+    } else if (nationalId) {
+      cnicLookupHash = this.hashForeignIdentifier(nationalId, nationalityCode);
     }
 
     await this.enforceRegistrationRateLimit('patient', ipAddress, {
@@ -178,9 +169,7 @@ export class AuthService {
       gender: (dto.gender as Gender) || Gender.unknown,
       nationalityCode,
       passwordHash,
-      nationalId: nationalId ? encryptedCnic! : null,
-      nationalIdType,
-      nationalIdIssuingCountry: issuingCountry || null,
+      nationalId: nationalId ? (isPk ? encryptedCnic! : nationalId) : null,
       isPk,
     };
 
@@ -264,25 +253,18 @@ export class AuthService {
       .slice(0, 2);
 
     const nationalId = (dto.nationalId || dto.cnic)?.trim();
-    const nationalIdType = dto.nationalIdType || (nationalityCode === 'PK' ? 'cnic' : 'foreign_national_id');
-    const issuingCountry = dto.nationalIdIssuingCountry || (nationalIdType === 'cnic' ? 'PK' : undefined);
-    const isPk = nationalIdType === 'cnic';
-    this.validateNationalIdentifier(nationalIdType, nationalId, issuingCountry);
+    const isPk = nationalityCode === 'PK';
+    this.validateNationalIdentifier(nationalityCode, nationalId);
 
-    const authority = dto.registrationAuthority?.trim().toUpperCase() || 'PMDC';
-    const regNumber = String(normalizeRegistrationNumber(dto.registrationNumber, {
-      registrationAuthority: authority,
-    })).trim();
-    await this.practitionerReferenceData(dto);
+    const regNumber = dto.registrationNumber.trim();
 
     let cnicLookupHash: string | null = null;
     let encryptedCnic: string | null = null;
     if (nationalId && isPk) {
       cnicLookupHash = hashCnicHmac(nationalId, this.getCnicHmacSecret());
       encryptedCnic = encryptCnic(nationalId, this.getCnicEncryptionKey());
-    } else if (nationalId && issuingCountry) {
-      cnicLookupHash = this.hashForeignIdentifier(nationalId, issuingCountry);
-      encryptedCnic = encryptSecret(nationalId, this.getCnicEncryptionKey());
+    } else if (nationalId) {
+      cnicLookupHash = this.hashForeignIdentifier(nationalId, nationalityCode);
     }
 
     const normalizedPhone = this.normalizeAndValidatePhone(dto.phone, nationalityCode);
@@ -297,7 +279,7 @@ export class AuthService {
       registrationNumber: regNumber,
     });
     const existingPractitioner =
-      await this.authRepository.findPractitionerByRegistrationNumber(regNumber, authority);
+      await this.authRepository.findPractitionerByRegistrationNumber(regNumber);
     if (existingPractitioner) {
       throw new ConflictException({
         errorCode: 'DUPLICATE_REGISTRATION_NUMBER',
@@ -328,19 +310,12 @@ export class AuthService {
       nationalityCode,
       passwordHash,
       registrationNumber: regNumber,
-      registrationAuthority: authority,
-      categoryReferenceCode: dto.categoryReferenceCode,
-      qualificationCodes: dto.qualificationCodes,
-      specializationCodes: dto.specializationCodes,
-      qualificationYear: dto.qualificationYear,
-      otherQualificationText: dto.otherQualificationText,
+      registrationAuthority: dto.registrationAuthority?.trim() || 'PMDC',
       registrationCountry: regCountry,
       category: dto.category as PractitionerCategory,
       qualification: dto.qualification?.trim() || null,
       bio: dto.bio?.trim() || null,
-      nationalId: nationalId ? encryptedCnic! : null,
-      nationalIdType,
-      nationalIdIssuingCountry: issuingCountry || null,
+      nationalId: nationalId ? (isPk ? encryptedCnic! : nationalId) : null,
       isPk,
     };
 
@@ -351,7 +326,6 @@ export class AuthService {
           phone: normalizedPhone,
           cnicLookupHash,
           registrationNumber: regNumber,
-          registrationAuthority: authority,
         },
         tx,
       );
@@ -423,66 +397,6 @@ export class AuthService {
   // ============================================================================
   // 2B. AUTHORIZED ROLE-ADDITION WORKFLOW (Verified Patient -> Add Practitioner)
   // ============================================================================
-  private async practitionerReferenceData(
-    input: {
-      categoryReferenceCode?: string;
-      qualificationCodes?: string[];
-      specializationCodes?: string[];
-      qualificationYear?: number;
-      otherQualificationText?: string;
-    },
-    tx?: Prisma.TransactionClient,
-  ): Promise<Pick<Prisma.PractitionerUncheckedCreateInput,
-    'categoryReferenceCode' | 'qualifications' | 'specializations'>> {
-    const categoryCode = input.categoryReferenceCode;
-    const qualifications = input.qualificationCodes || [];
-    const specializations = input.specializationCodes || [];
-    if (!categoryCode && !qualifications.length && !specializations.length &&
-      input.qualificationYear == null && !input.otherQualificationText) return {};
-    const category = categoryCode &&
-      await this.authRepository.findActivePractitionerReference(categoryCode, tx);
-    if (!category) {
-      throw new BadRequestException({
-        errorCode: 'PRACTITIONER_REFERENCE_UNAVAILABLE',
-        field: 'categoryReferenceCode',
-        message: 'Select an active practitioner category from the reference list.',
-      });
-    }
-    const allowedQualifications = new Set(category.qualifications.map((item) => item.qualificationCode));
-    const allowedSpecializations = new Set(category.specializations.map((item) => item.specializationCode));
-    if (!qualifications.length || qualifications.some((code) => !allowedQualifications.has(code))) {
-      throw new BadRequestException({
-        errorCode: 'PRACTITIONER_QUALIFICATION_MISMATCH',
-        field: 'qualificationCodes',
-        message: 'Select qualifications compatible with the practitioner category.',
-      });
-    }
-    if (!specializations.length || specializations.some((code) => !allowedSpecializations.has(code))) {
-      throw new BadRequestException({
-        errorCode: 'PRACTITIONER_QUALIFICATION_MISMATCH',
-        field: 'specializationCodes',
-        message: 'Select at least one specialization compatible with the practitioner category.',
-      });
-    }
-    if (qualifications.some((code) => code.toUpperCase() === 'OTHER') && !input.otherQualificationText?.trim()) {
-      throw new BadRequestException({
-        errorCode: 'PRACTITIONER_QUALIFICATION_MISMATCH',
-        field: 'otherQualificationText',
-        message: 'Describe the Other qualification for the verification administrator.',
-      });
-    }
-    return {
-      categoryReferenceCode: category.code,
-      qualifications: { create: [...new Set(qualifications)].map((qualificationCode) => ({
-        qualificationCode,
-        qualificationYear: input.qualificationYear ?? null,
-      })) },
-      specializations: { create: [...new Set(specializations)].map((specializationCode) => ({
-        specializationCode,
-      })) },
-    };
-  }
-
   async addPractitionerRole(
     userId: string,
     dto: AddPractitionerRoleDto,
@@ -507,11 +421,8 @@ export class AuthService {
       });
     }
 
-    const authority = dto.registrationAuthority?.trim().toUpperCase() || 'PMDC';
-    const regNumber = String(normalizeRegistrationNumber(dto.registrationNumber, {
-      registrationAuthority: authority,
-    })).trim();
-    const duplicate = await this.authRepository.findPractitionerByRegistrationNumber(regNumber, authority);
+    const regNumber = dto.registrationNumber.trim();
+    const duplicate = await this.authRepository.findPractitionerByRegistrationNumber(regNumber);
     if (duplicate) {
       throw new ConflictException({
         errorCode: 'DUPLICATE_REGISTRATION_NUMBER',
@@ -535,7 +446,6 @@ export class AuthService {
     });
 
     const createdPractitioner = await this.authRepository.transaction(async (tx) => {
-      const references = await this.practitionerReferenceData(dto, tx);
       const practitioner = await this.authRepository.createPractitioner(
         {
           userId: existingUser.id,
@@ -543,11 +453,9 @@ export class AuthService {
           familyName: parsed.familyName,
           gender: (dto.gender as Gender) || existingUser.patient?.gender || Gender.unknown,
           registrationNumber: regNumber,
-          registrationAuthority: authority,
-          dateOfBirth: dto.dateOfBirth || dto.dob ? new Date(dto.dateOfBirth || dto.dob!) : null,
-          ...references,
+          registrationAuthority: dto.registrationAuthority?.trim() || 'PMDC',
           category: dto.category as PractitionerCategory,
-          qualification: dto.otherQualificationText?.trim() || dto.qualification?.trim() || null,
+          qualification: dto.qualification?.trim() || null,
           bio: dto.bio?.trim() || null,
           registrationCountry: regCountry,
           verificationStatus: 'pending',
@@ -585,7 +493,7 @@ export class AuthService {
             data: {
               practitionerId: practitioner.id,
               organizationId: independentOrg.id,
-              specialtyCode: dto.specializationCodes?.[0] || dto.category || 'general_physician',
+              specialtyCode: dto.category || 'general_physician',
               isActive: true,
             },
           });
@@ -603,7 +511,7 @@ export class AuthService {
       actionCode: 'AUTH_ADD_PRACTITIONER_ROLE',
       resourceType: 'Practitioner',
       resourceId: createdPractitioner.id,
-      metadata: { category: dto.category },
+      metadata: { registrationNumber: regNumber, category: dto.category },
     });
 
     return {
@@ -632,7 +540,11 @@ export class AuthService {
       user = await this.authRepository.findUserByCnicHash(cnicHash);
     } else {
       const normalizedPhone = this.normalizePhone(trimmedIdentifier);
-      user = normalizedPhone ? await this.authRepository.findUserByPhone(normalizedPhone) : null;
+      user =
+        (normalizedPhone ? await this.authRepository.findUserByPhone(normalizedPhone) : null) ||
+        (normalizedPhone !== trimmedIdentifier
+          ? await this.authRepository.findUserByPhone(trimmedIdentifier)
+          : null);
     }
 
     if (!user) {
@@ -871,9 +783,7 @@ export class AuthService {
 
     const tokens = await this.issueTokenPair(user, ipAddress, userAgent, {
       activeRole: selectedActiveRole,
-      portal: dto.portal ?? (dto.platform === 'android' || dto.platform === 'ios'
-        ? 'mobile'
-        : effectiveRoles[0] === 'practitioner' ? 'doctor' : effectiveRoles[0] === 'org_staff' ? 'org' : 'mobile'),
+      mfaVerified: false,
     });
 
     void this.auditService?.log({
@@ -1024,9 +934,7 @@ export class AuthService {
     const updatedUser = (await this.authRepository.findUserById(user.id)) || user;
     const tokens = await this.issueTokenPair(updatedUser, ipAddress, userAgent, {
       mfaVerified: true,
-      portal: 'admin',
     });
-    this.notifyAdminSignIn(user);
 
     void this.auditService?.log({
       actorUserId: user.id,
@@ -1159,9 +1067,7 @@ export class AuthService {
     await this.authRepository.resetFailedLogin(user.id);
     const tokens = await this.issueTokenPair(user, ipAddress, userAgent, {
       mfaVerified: true,
-      portal: 'admin',
     });
-    this.notifyAdminSignIn(user);
 
     void this.auditService?.log({
       actorUserId: user.id,
@@ -2141,14 +2047,18 @@ export class AuthService {
       // Branch 2: Practitioner registration completion (S2-05)
       if (challenge.registrationType === PendingRegistrationType.practitioner) {
         const regNum = String(challenge.registrationNumber || payload.registrationNumber || '').trim();
-        const authority = String(payload.registrationAuthority || 'PMDC').toUpperCase();
-        if (regNum && await this.authRepository.findPractitionerByRegistrationNumber(regNum, authority, tx)) {
-          throw new ConflictException({
-            errorCode: 'DUPLICATE_REGISTRATION_NUMBER',
-            message: 'A practitioner with this registration number is already registered for this authority.',
+        if (regNum && tx.practitioner?.findFirst) {
+          const dupPract = await tx.practitioner.findFirst({
+            where: { registrationNumber: { equals: regNum, mode: 'insensitive' } },
+            select: { id: true },
           });
+          if (dupPract) {
+            throw new ConflictException({
+              errorCode: 'DUPLICATE_REGISTRATION_NUMBER',
+              message: 'A practitioner with this registration number is already registered.',
+            });
+          }
         }
-        const referenceData = await this.practitionerReferenceData(payload, tx);
 
         const newUser = await this.authRepository.createUser(
           {
@@ -2170,17 +2080,11 @@ export class AuthService {
             userId: newUser.id,
             givenName: payload.givenName,
             familyName: payload.familyName || '',
-            dateOfBirth: payload.dob ? new Date(String(payload.dob)) : null,
             gender: (payload.gender as Gender) || Gender.unknown,
             registrationNumber: regNum,
-            registrationAuthority: authority,
-            ...referenceData,
-            nationalIdType: payload.nationalIdType || null,
-            nationalIdEncrypted: payload.nationalId || null,
-            nationalIdIssuingCountry: payload.nationalIdIssuingCountry || null,
-            nationalIdLookupHash: challenge.cnicLookupHash,
+            registrationAuthority: payload.registrationAuthority || 'PMDC',
             category: payload.category as PractitionerCategory,
-            qualification: payload.otherQualificationText || payload.qualification || null,
+            qualification: payload.qualification || null,
             bio: payload.bio || null,
             registrationCountry: payload.registrationCountry || payload.nationalityCode || 'PK',
             verificationStatus: 'pending',
@@ -2218,7 +2122,7 @@ export class AuthService {
               data: {
                 practitionerId: practitioner.id,
                 organizationId: independentOrg.id,
-                specialtyCode: payload.specializationCodes?.[0] || payload.category || 'general_physician',
+                specialtyCode: payload.category || 'general_physician',
                 isActive: true,
               },
             });
@@ -2232,7 +2136,6 @@ export class AuthService {
             email: challenge.email,
             phone: challenge.phone,
             registrationNumber: regNum,
-            registrationAuthority: authority,
           },
           tx,
         );
@@ -2311,22 +2214,15 @@ export class AuthService {
 
         if (payload.nationalId) {
           const isPk = Boolean(payload.isPk);
-          const identifierValue = isPk
-            ? decryptCnic(payload.nationalId, this.getCnicEncryptionKey())
-            : decryptSecret(payload.nationalId, this.getCnicEncryptionKey());
-          const identifierType = isPk ? IdentifierType.cnic : IdentifierType.passport;
           await this.authRepository.createPatientIdentifier(
             {
               patientId: patient.id,
               organizationId: systemOrgId,
-              idType: identifierType,
+              idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
               system: isPk
                 ? 'https://healthdastaan.com/fhir/sid/pk-cnic'
-                : `https://healthdastaan.com/fhir/sid/passport/${payload.nationalIdIssuingCountry}`,
-              value: isPk
-                ? encryptCnic(identifierValue, this.getCnicEncryptionKey())
-                : encryptSecret(identifierValue, this.getCnicEncryptionKey()),
-              issuingCountry: isPk ? 'PK' : payload.nationalIdIssuingCountry,
+                : 'https://healthdastaan.com/fhir/sid/passport',
+              value: payload.nationalId,
               lookupHash: challenge.cnicLookupHash,
               verifiedStatus: 'verified',
               verifiedAt: now,
@@ -2334,8 +2230,8 @@ export class AuthService {
             tx,
           );
           newIdentifiersForMpi.push({
-            idType: identifierType,
-            value: identifierValue,
+            idType: isPk ? IdentifierType.cnic : IdentifierType.passport,
+            value: payload.nationalId,
             lookupHash: challenge.cnicLookupHash,
           });
         }
@@ -2802,101 +2698,116 @@ export class AuthService {
     userAgent?: string,
   ): Promise<TokenRefreshResponseDto> {
     const tokenHash = this.sha256(dto.refreshToken);
-    const lookup = await this.authRepository.findRefreshTokenByHash(tokenHash);
-    if (!lookup) throw new UnauthorizedException('Invalid refresh token');
+    const existingToken = await this.authRepository.findRefreshTokenByHash(tokenHash);
 
-    // Verify live eligibility before rotating, then re-read the credential under the session lock.
-    const user = await this.authRepository.findUserById(lookup.userId);
-    if (!user || user.status !== 'active' || (user.lockedUntil && user.lockedUntil > new Date())) {
-      throw new UnauthorizedException('Account is unavailable. Sign in again.');
+    if (!existingToken) {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Invalid refresh token',
+      });
     }
-    const roles = this.getUserRoles(user);
-    if (roles.length === 0) throw new UnauthorizedException('Account has no approved active role.');
 
-    const isAdmin = Boolean(user.adminProfile);
+    if (existingToken.revokedAt) {
+      this.logger.error(
+        `[SECURITY] Replay attack detected for family ${existingToken.familyId}! Revoking entire token lineage.`,
+      );
+      await this.authRepository.revokeTokenFamily(existingToken.familyId);
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message:
+          'Refresh token reuse detected. All sessions in this family have been terminated for security.',
+      });
+    }
+
+    if (existingToken.expiresAt < new Date()) {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Refresh token has expired. Please log in again.',
+      });
+    }
+
+    const user = await this.authRepository.findUserById(existingToken.userId);
+    if (!user || user.status !== 'active') {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'User account is no longer active',
+      });
+    }
+
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'User account is temporarily locked',
+      });
+    }
+
+    if (this.getUserRoles(user).length === 0) {
+      throw new UnauthorizedException({
+        errorCode: 'UNAUTHORIZED',
+        message: 'Account does not have an approved active role',
+      });
+    }
+
+    // Preserve MFA verification state ONLY if session was MFA-verified AND enrollment remains active
+    const preserveMfa = Boolean(
+      (existingToken as any).mfaVerified && user.adminProfile && user.mfaEnabled,
+    );
+
+    if (user.adminProfile && !preserveMfa) {
+      throw new ForbiddenException({
+        errorCode: 'MFA_REQUIRED',
+        message: 'Multi-factor authentication verification is required for administrative sessions.',
+      });
+    }
+
     const newRawRefreshToken = uuidv4();
-    const result = await this.authRepository.withSessionLock(user.id, async (tx) => {
-      const token = await this.authRepository.findRefreshTokenByHash(tokenHash, tx);
-      if (!token) return { error: new UnauthorizedException('Invalid refresh token') };
+    const newTokenHash = this.sha256(newRawRefreshToken);
+    const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-      if (token.revokedAt) {
-        const terminal = await tx.refreshToken.findFirst({
-          where: { userId: user.id, familyId: token.familyId, sessionExpiryCode: { not: null } },
-          select: { sessionExpiryCode: true },
-        });
-        if (terminal) {
-          return { error: sessionException(terminal.sessionExpiryCode === 'SESSION_IDLE_TIMEOUT'
-            ? 'SESSION_IDLE_TIMEOUT' : 'SESSION_EXPIRED') };
-        }
-        if (token.replacedById) {
-          await this.sessions.expire(tx, token, 'SESSION_EXPIRED', isAdmin, new Date());
-        }
-        return { error: new UnauthorizedException('Session has ended. Sign in again.') };
-      }
-
-      const now = new Date();
-      const code = this.sessionPolicy.expiryCode(token, isAdmin, now);
-      if (code) {
-        if (this.sessionPolicy.isManaged(token, isAdmin)) {
-          await this.sessions.expire(tx, token, code, isAdmin, now);
-          return { error: sessionException(code) };
-        }
-        return { error: new UnauthorizedException('Refresh token has expired. Sign in again.') };
-      }
-
-      const preserveMfa = Boolean(token.mfaVerified && isAdmin && user.mfaEnabled);
-      if (isAdmin && !preserveMfa) {
-        return { error: new ForbiddenException({
-          errorCode: 'MFA_REQUIRED',
-          message: 'Multi-factor authentication verification is required for administrative sessions.',
-        }) };
-      }
-
-      const activeRole = token.sessionPortal === 'doctor' ? 'practitioner'
-        : token.sessionPortal === 'org' ? 'org_staff' : undefined;
-      if (activeRole && !roles.includes(activeRole)) {
-        return { error: new UnauthorizedException('The portal role is no longer active.') };
-      }
-
-      const rotated = await this.authRepository.rotateRefreshToken({
-        oldToken: token,
-        newTokenHash: this.sha256(newRawRefreshToken),
-        expiresAt: new Date(+now + 7 * 24 * 60 * 60 * 1000),
-        userAgent: token.userAgent || userAgent,
-        ipAddress: ipAddress || token.ipAddress || undefined,
+    if (typeof this.authRepository.rotateRefreshToken === 'function') {
+      const rotation = await this.authRepository.rotateRefreshToken({
+        oldTokenId: existingToken.id,
+        userId: user.id,
+        newTokenHash,
+        familyId: existingToken.familyId,
+        expiresAt: newExpiresAt,
+        userAgent: userAgent || existingToken.userAgent || undefined,
+        ipAddress: ipAddress || existingToken.ipAddress || undefined,
         mfaVerified: preserveMfa,
-      }, tx);
-      if (!rotated) return { error: sessionException('SESSION_EXPIRED') };
-      return { activeRole, preserveMfa };
-    });
-    if (result.error) throw result.error;
+      });
+
+      if (!rotation.rotated) {
+        await this.authRepository.revokeTokenFamily(existingToken.familyId);
+        throw new UnauthorizedException({
+          errorCode: 'UNAUTHORIZED',
+          message:
+            'Refresh token reuse detected. All sessions in this family have been terminated for security.',
+        });
+      }
+    } else {
+      const newRecord = await this.authRepository.createRefreshToken({
+        userId: user.id,
+        tokenHash: newTokenHash,
+        familyId: existingToken.familyId,
+        expiresAt: newExpiresAt,
+        userAgent: userAgent || existingToken.userAgent || undefined,
+        ipAddress: ipAddress || existingToken.ipAddress || undefined,
+        mfaVerified: preserveMfa,
+      });
+      await this.authRepository.revokeRefreshToken(existingToken.id, newRecord.id);
+    }
+
+    const accessToken = this.generateAccessToken(
+      user,
+      undefined,
+      existingToken.familyId,
+      preserveMfa,
+    );
 
     return {
-      accessToken: this.generateAccessToken(user, result.activeRole, lookup.familyId, result.preserveMfa),
+      accessToken,
       refreshToken: newRawRefreshToken,
     };
-  }
-
-  listSessions(userId: string, familyId: string, isAdmin: boolean) {
-    return this.sessions.list(userId, familyId, isAdmin);
-  }
-
-  revokeSession(userId: string, familyId: string) {
-    return this.sessions.revokeOwn(userId, familyId);
-  }
-
-  signOutOtherSessions(userId: string, familyId: string) {
-    return this.sessions.revokeOthers(userId, familyId);
-  }
-
-  private notifyAdminSignIn(user: UserWithProfiles) {
-    if (!user.email || !this.mailService) return;
-    void this.mailService.sendSecurityAlertEmail(
-      user.email,
-      user.adminProfile?.fullName || 'Administrator',
-      'Administrator sign-in',
-      'Your HealthDastaan administrator account was signed in after MFA. If this was not you, contact support immediately.',
-    ).catch(() => this.logger.warn('Administrator sign-in notification could not be delivered.'));
   }
 
   // ============================================================================
@@ -2993,7 +2904,11 @@ export class AuthService {
       const existingToken = await this.authRepository.findRefreshTokenByHash(tokenHash);
 
       if (existingToken) {
-        await this.sessions.revokeLogout(existingToken.userId, existingToken.familyId);
+        if (existingToken.familyId && typeof this.authRepository.revokeTokenFamily === 'function') {
+          await this.authRepository.revokeTokenFamily(existingToken.familyId);
+        } else if (!existingToken.revokedAt) {
+          await this.authRepository.revokeRefreshToken(existingToken.id);
+        }
         revokedSomething = true;
         void this.auditService?.log({
           actorUserId: existingToken.userId,
@@ -3026,7 +2941,7 @@ export class AuthService {
               resourceId: decoded.jti,
             });
           } else if (decoded?.fid && !revokedSomething) {
-            await this.sessions.revokeLogout(decoded.sub, decoded.fid);
+            await this.authRepository.revokeTokenFamily(decoded.fid);
             revokedSomething = true;
             void this.auditService?.log({
               actorUserId: decoded.sub,
@@ -3071,92 +2986,6 @@ export class AuthService {
       });
     }
     return this.formatUserProfileSummary(user, activeRole);
-  }
-
-  async revealOwnIdentity(
-    userId: string,
-    activeRole: string | undefined,
-    dto: RevealIdentityDto,
-    ipAddress?: string,
-    userAgent?: string,
-  ): Promise<{ identityType: string; issuingCountry: string | null; value: string }> {
-    const user = await this.authRepository.findUserById(userId);
-    if (!user) {
-      throw new NotFoundException({
-        errorCode: 'NOT_FOUND',
-        message: 'User profile not found',
-      });
-    }
-    if (activeRole && !['patient', 'practitioner'].includes(activeRole)) {
-      throw new ForbiddenException('A patient or practitioner profile is required.');
-    }
-    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
-      throw new UnauthorizedException({
-        errorCode: 'IDENTITY_RECONFIRMATION_REQUIRED',
-        message: 'Current password verification failed.',
-      });
-    }
-
-    let result:
-      | { identityType: string; issuingCountry: string | null; value: string }
-      | undefined;
-    if (activeRole === 'practitioner' && user.practitioner?.nationalIdEncrypted) {
-      const encrypted = user.practitioner.nationalIdEncrypted;
-      const identityType = user.practitioner.nationalIdType || IdentifierType.cnic;
-      const value = identityType === IdentifierType.cnic
-        ? decryptCnic(encrypted, this.getCnicEncryptionKey())
-        : decryptSecret(encrypted, this.getCnicEncryptionKey());
-      result = {
-        identityType,
-        issuingCountry: user.practitioner.nationalIdIssuingCountry || (identityType === IdentifierType.cnic ? 'PK' : null),
-        value: identityType === IdentifierType.cnic ? formatCnic(value) : value,
-      };
-    } else if (activeRole !== 'practitioner') {
-      const identifier = user.patient?.identifiers?.find(
-        (item) =>
-          ['cnic', 'passport', 'foreign_national_id'].includes(item.idType) && item.verifiedStatus === 'verified',
-      );
-      if (identifier) {
-        const isCnic = identifier.idType === IdentifierType.cnic;
-        const value = isCnic
-          ? isEncryptedCnic(identifier.value)
-            ? decryptCnic(identifier.value, this.getCnicEncryptionKey())
-            : identifier.value.replace(/\D/g, '')
-          : isEncryptedCnic(identifier.value)
-            ? decryptSecret(identifier.value, this.getCnicEncryptionKey())
-            : identifier.value;
-        result = {
-          identityType: identifier.idType,
-          issuingCountry: identifier.issuingCountry || (isCnic ? 'PK' : null),
-          value: isCnic ? formatCnic(value) : value,
-        };
-      }
-    }
-
-    if (!result) {
-      throw new NotFoundException({
-        errorCode: 'IDENTITY_NOT_FOUND',
-        message: 'No verified identity number is available for this profile.',
-      });
-    }
-    if (!this.auditService) {
-      throw new ServiceUnavailableException({
-        errorCode: 'SERVICE_UNAVAILABLE',
-        message: 'Identity reveal auditing is unavailable.',
-      });
-    }
-    await this.auditService.log({
-      actorUserId: userId,
-      patientId: user.patient?.id,
-      actionCode: 'IDENTITY_REVEALED',
-      resourceType: 'identity',
-      outcome: AuditOutcome.success,
-      ipAddress,
-      userAgent,
-      metadata: { identityType: result.identityType, issuingCountry: result.issuingCountry },
-      critical: true,
-    });
-    return result;
   }
 
   async assertProfileComplete(userId: string, role: string): Promise<void> {
@@ -3255,27 +3084,20 @@ export class AuthService {
     return user.phone ? VerificationChannel.phone : VerificationChannel.email;
   }
 
-  private validateNationalIdentifier(
-    nationalIdType: string,
-    nationalId?: string | null,
-    issuingCountry?: string,
-  ): void {
+  private validateNationalIdentifier(nationalityCode: string, nationalId?: string | null): void {
     if (!nationalId) return;
     const trimmed = nationalId.trim();
-    if (nationalIdType === 'cnic') {
+    if (nationalityCode === 'PK') {
       if (!CNIC_REGEX.test(trimmed)) {
         throw new BadRequestException({
-          errorCode: 'CNIC_INVALID',
-          field: 'nationalId',
+          errorCode: 'BAD_REQUEST',
           message: 'Invalid Pakistani CNIC format. Expected format: 12345-1234567-1',
         });
       }
-    } else if (!/^[A-Z0-9]{6,9}$/.test(trimmed) || !isValidIsoAlpha2(issuingCountry)) {
-      const countryInvalid = !isValidIsoAlpha2(issuingCountry);
+    } else if (!FOREIGN_ID_REGEX.test(trimmed)) {
       throw new BadRequestException({
-        errorCode: countryInvalid ? 'COUNTRY_CODE_INVALID' : 'PASSPORT_NUMBER_INVALID',
-        field: countryInvalid ? 'nationalIdIssuingCountry' : 'nationalId',
-        message: 'Passport or foreign national ID requires 6–9 letters or digits and an ISO 3166 issuing country.',
+        errorCode: 'BAD_REQUEST',
+        message: 'Invalid national identifier format for selected nationality.',
       });
     }
   }
@@ -3417,7 +3239,10 @@ export class AuthService {
       return (await this.authRepository.findUserByCnicHash?.(cnicHash)) || null;
     }
     const normalizedPhone = this.normalizePhone(trimmed);
-    return normalizedPhone ? this.authRepository.findUserByPhone(normalizedPhone) : null;
+    return (
+      (normalizedPhone ? await this.authRepository.findUserByPhone(normalizedPhone) : null) ||
+      (normalizedPhone !== trimmed ? await this.authRepository.findUserByPhone(trimmed) : null)
+    );
   }
 
   private async findPendingRegistrationByIdentifierString(identifier: string) {
@@ -3425,11 +3250,9 @@ export class AuthService {
     const trimmed = identifier.trim();
     const isEmail = trimmed.includes('@');
     const isCnic = !isEmail && CNIC_REGEX.test(trimmed);
-    const normalizedPhone = !isEmail && !isCnic ? this.normalizePhone(trimmed) : null;
-    if (!isEmail && !isCnic && !normalizedPhone) return null;
     return this.authRepository.findLatestPendingRegistrationByIdentifier({
       email: isEmail ? trimmed.toLowerCase() : null,
-      phone: normalizedPhone,
+      phone: !isEmail && !isCnic ? this.normalizePhone(trimmed) || trimmed : null,
       cnicLookupHash: isCnic ? this.hashNationalId(trimmed) : null,
     });
   }
@@ -3466,26 +3289,59 @@ export class AuthService {
     return { givenName, familyName, fullName };
   }
 
-  private normalizeAndValidatePhone(phone: string, _nationalityCode = 'PK'): string {
-    const normalized = normalizePakistaniPhone(phone);
-    if (typeof normalized !== 'string' || !/^\+923\d{9}$/.test(normalized)) {
-      const message = 'Use 03XX-XXXXXXX, 03XXXXXXXXX, or +923XXXXXXXXX.';
+  private normalizeAndValidatePhone(phone: string, nationalityCode = 'PK'): string {
+    const normalized = this.normalizePhone(phone, nationalityCode);
+    if (!normalized) {
       throw new BadRequestException({
-        errorCode: 'PHONE_NUMBER_INVALID',
-        field: 'phone',
-        message,
-        errors: [{ field: 'phone', errorCode: 'PHONE_NUMBER_INVALID', message }],
+        errorCode: 'BAD_REQUEST',
+        message: 'A valid phone number is required.',
+      });
+    }
+    if (nationalityCode.toUpperCase() === 'PK') {
+      if (!/^\+923\d{9}$/.test(normalized)) {
+        throw new BadRequestException({
+          errorCode: 'BAD_REQUEST',
+          message: 'Invalid Pakistani mobile number. Expected 03XXXXXXXXX, 923XXXXXXXXX, or +923XXXXXXXXX.',
+        });
+      }
+    } else if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
+      throw new BadRequestException({
+        errorCode: 'BAD_REQUEST',
+        message: 'Invalid international E.164 phone number.',
       });
     }
     return normalized;
   }
 
-  private normalizePhone(phone?: string | null, _nationalityCode = 'PK'): string | null {
+  private normalizePhone(phone?: string | null, nationalityCode = 'PK'): string | null {
     if (!phone) return null;
-    const normalized = normalizePakistaniPhone(phone);
-    return typeof normalized === 'string' && /^\+923\d{9}$/.test(normalized)
-      ? normalized
-      : null;
+    const stripped = phone.trim().replace(/[\s()-]/g, '');
+    if (!stripped) return null;
+
+    if (stripped.startsWith('+')) {
+      const clean = '+' + stripped.slice(1).replace(/\D/g, '');
+      return clean.length >= 8 ? clean : stripped;
+    }
+
+    if (stripped.startsWith('00')) {
+      const clean = '+' + stripped.slice(2).replace(/\D/g, '');
+      return clean.length >= 8 ? clean : stripped;
+    }
+
+    const digits = stripped.replace(/\D/g, '');
+    if (nationalityCode.toUpperCase() === 'PK') {
+      if (digits.startsWith('0') && digits.length === 11) {
+        return '+92' + digits.slice(1);
+      }
+      if (digits.startsWith('92') && digits.length === 12) {
+        return '+' + digits;
+      }
+      if (digits.length === 10 && digits.startsWith('3')) {
+        return '+92' + digits;
+      }
+    }
+
+    return '+' + digits;
   }
 
   getCnicEncryptionKey(): string {
@@ -3629,15 +3485,15 @@ export class AuthService {
 
   private async issueTokenPair(
     user: UserWithProfiles,
-    ipAddress: string | undefined,
-    userAgent: string | undefined,
-    options: { activeRole?: string; mfaVerified?: boolean; portal: SessionPortal },
+    ipAddress?: string,
+    userAgent?: string,
+    options?: { activeRole?: string; mfaVerified?: boolean },
   ): Promise<{ accessToken: string; refreshToken: string }> {
     const familyId = uuidv4();
-    const mfaVerified = Boolean(options.mfaVerified);
+    const mfaVerified = Boolean(options?.mfaVerified);
     const accessToken = this.generateAccessToken(
       user,
-      options.activeRole,
+      options?.activeRole,
       familyId,
       mfaVerified,
     );
@@ -3654,7 +3510,6 @@ export class AuthService {
       userAgent,
       ipAddress,
       mfaVerified,
-      sessionPortal: options.portal,
     });
 
     return { accessToken, refreshToken: rawRefreshToken };
@@ -3696,7 +3551,6 @@ export class AuthService {
           category: user.practitioner.category,
         }
       : null;
-    const identityNumberMasked = this.getMaskedIdentityNumber(user, activeRole);
     const profileRoles = [
       ...(user.patient ? ['patient'] : []),
       ...(user.practitioner ? ['practitioner'] : []),
@@ -3721,7 +3575,6 @@ export class AuthService {
       email: user.email,
       phone: user.phone,
       fullName,
-      identityNumberMasked,
       givenName: user.patient?.givenName || user.practitioner?.givenName || undefined,
       familyName: user.patient?.familyName || user.practitioner?.familyName || undefined,
       profileId: user.patient?.id || user.practitioner?.id || user.adminProfile?.id || undefined,
@@ -3735,59 +3588,6 @@ export class AuthService {
       profilesByRole,
       unverifiedChannels: this.getUnverifiedChannels(user),
     };
-  }
-
-  private getMaskedIdentityNumber(
-    user: UserWithProfiles,
-    activeRole?: string,
-  ): string | null {
-    if (activeRole === 'practitioner' && user.practitioner?.nationalIdEncrypted) {
-      return this.maskIdentityValue(
-        user.practitioner.nationalIdEncrypted,
-        user.practitioner.nationalIdType || IdentifierType.cnic,
-      );
-    }
-
-    const patientIdentifier =
-      user.patient?.identifiers?.find(
-        (identifier) =>
-          ['cnic', 'cnic_hash', 'passport', 'foreign_national_id'].includes(identifier.idType) &&
-          identifier.verifiedStatus === 'verified' &&
-          typeof identifier.value === 'string' &&
-          identifier.value.length > 0,
-      ) ||
-      user.patient?.identifiers?.find((identifier) =>
-        ['cnic', 'cnic_hash', 'passport', 'foreign_national_id'].includes(identifier.idType) &&
-        typeof identifier.value === 'string' &&
-        identifier.value.length > 0,
-      );
-    if (patientIdentifier) {
-      return this.maskIdentityValue(patientIdentifier.value, patientIdentifier.idType);
-    }
-
-    if (user.practitioner?.nationalIdEncrypted) {
-      return this.maskIdentityValue(
-        user.practitioner.nationalIdEncrypted,
-        user.practitioner.nationalIdType || IdentifierType.cnic,
-      );
-    }
-    return null;
-  }
-
-  private maskIdentityValue(value: string, identityType: string): string {
-    const plaintext = isEncryptedCnic(value)
-      ? identityType === IdentifierType.cnic
-        ? decryptCnic(value, this.getCnicEncryptionKey())
-        : decryptSecret(value, this.getCnicEncryptionKey())
-      : value;
-    if (identityType === IdentifierType.cnic || identityType === IdentifierType.cnic_hash) {
-      const digits = plaintext.replace(/\D/g, '');
-      return digits.length === 13
-        ? maskCnic(digits)
-        : '*'.repeat(Math.max(1, digits.length - 1)) + digits.slice(-1);
-    }
-    if (plaintext.length < 6) return '*'.repeat(plaintext.length);
-    return '*'.repeat(plaintext.length - 4) + plaintext.slice(-4);
   }
 
   private getUnverifiedChannels(user: Pick<UserWithProfiles, 'emailVerifiedAt' | 'phoneVerifiedAt'>) {
@@ -3813,7 +3613,7 @@ export class AuthService {
       if (
         !patient?.identifiers?.some(
           (identifier) =>
-            ['cnic', 'cnic_hash', 'passport', 'foreign_national_id'].includes(identifier.idType) &&
+            ['cnic', 'passport'].includes(identifier.idType) &&
             identifier.verifiedStatus === 'verified',
         )
       ) {

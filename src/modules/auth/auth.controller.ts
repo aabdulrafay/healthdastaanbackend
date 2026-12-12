@@ -1,5 +1,5 @@
 import { Throttle } from '@nestjs/throttler';
-import { Controller, Post, Get, Delete, Body, Param, Req, Header, HttpCode, HttpStatus, ParseUUIDPipe, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Controller, Post, Get, Body, Req, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
@@ -42,7 +42,6 @@ import { AllowApplicationSession } from 'src/common/decorators/allow-application
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto, RateLimitedResponseDto } from 'src/common/dto/api-response.dto';
 import { FeatureFlagsGuard, RequireFeatureFlag } from 'src/modules/feature-flags';
-import { SessionInfoDto, SessionRevocationDto, SessionStatusDto } from './dto/session.dto';
 import { loginForbiddenSchema, verifyOtpSuccessSchema } from './dto/auth-response.schemas';
 
 const mfaRateLimitedResponse = {
@@ -258,7 +257,6 @@ export class AuthController {
   // POST /v1/auth/verify-otp
   // ============================================================================
   @Post('verify-otp')
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify 6-digit OTP code to activate pending registration or verify account' })
   @ApiResponse({
@@ -307,7 +305,6 @@ export class AuthController {
   // POST /v1/auth/forgot-password
   // ============================================================================
   @Post('forgot-password')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @RequireFeatureFlag('auth.forgot_password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request a password reset OTP code' })
@@ -324,7 +321,6 @@ export class AuthController {
   // POST /v1/auth/reset-password
   // ============================================================================
   @Post('reset-password')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set a new password using verified OTP code' })
   @ApiResponse({
@@ -364,70 +360,6 @@ export class AuthController {
     const ip = req.ip || (req.socket?.remoteAddress as string);
     const userAgent = req.headers['user-agent'];
     return this.authService.refreshTokens(dto, ip, userAgent);
-  }
-
-  @Get('session')
-  @Header('Cache-Control', 'no-store')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('patient', 'practitioner', 'org_staff', 'admin')
-  @ApiBearerAuth('JWT')
-  @ApiOperation({ summary: 'Get remaining session time without renewing activity' })
-  @ApiResponse({ status: HttpStatus.OK, type: SessionStatusDto })
-  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, type: ErrorResponseDto })
-  getSession(@CurrentUser() user: AuthenticatedUser): SessionStatusDto {
-    this.requireSessionFamily(user);
-    return user.sessionStatus!;
-  }
-
-  @Get('sessions')
-  @Header('Cache-Control', 'no-store')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('patient', 'practitioner', 'org_staff', 'admin')
-  @ApiBearerAuth('JWT')
-  @ApiOperation({ summary: 'List own active sessions' })
-  @ApiResponse({ status: HttpStatus.OK, type: [SessionInfoDto] })
-  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, type: ErrorResponseDto })
-  listSessions(@CurrentUser() user: AuthenticatedUser): Promise<SessionInfoDto[]> {
-    return this.authService.listSessions(user.id, this.requireSessionFamily(user), user.roles.includes('admin'));
-  }
-
-  @Delete('sessions/:id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('patient', 'practitioner', 'org_staff', 'admin')
-  @ApiBearerAuth('JWT')
-  @ApiOperation({ summary: 'Revoke an own session by its stable session ID' })
-  @ApiResponse({ status: HttpStatus.OK, type: SessionRevocationDto })
-  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.NOT_FOUND, type: ErrorResponseDto })
-  revokeSession(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
-    this.requireSessionFamily(user);
-    return this.authService.revokeSession(user.id, id);
-  }
-
-  @Post('sessions/sign-out-others')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('patient', 'practitioner', 'org_staff', 'admin')
-  @ApiBearerAuth('JWT')
-  @ApiOperation({ summary: 'Revoke all other sessions for the signed-in user' })
-  @ApiResponse({ status: HttpStatus.OK, type: SessionRevocationDto })
-  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: ErrorResponseDto })
-  @ApiResponse({ status: HttpStatus.FORBIDDEN, type: ErrorResponseDto })
-  signOutOtherSessions(@CurrentUser() user: AuthenticatedUser) {
-    return this.authService.signOutOtherSessions(user.id, this.requireSessionFamily(user));
-  }
-
-  private requireSessionFamily(user: AuthenticatedUser): string {
-    if (user.roles.includes('admin') && !user.mfaVerified) {
-      throw new ForbiddenException({ errorCode: 'MFA_REQUIRED', message: 'Complete MFA to manage sessions.' });
-    }
-    if (!user.fid || !user.sessionStatus) {
-      throw new ForbiddenException('A user session is required.');
-    }
-    return user.fid;
   }
 
   // ============================================================================
@@ -508,8 +440,7 @@ export class AuthController {
   // GET /v1/auth/me
   // ============================================================================
   @Get('me')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('patient', 'practitioner', 'org_staff', 'admin')
+  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Get profile details of the currently authenticated user' })
   @ApiResponse({
@@ -527,8 +458,7 @@ export class AuthController {
   }
 
   @Post('me/verify/start')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('patient', 'practitioner', 'org_staff', 'admin')
+  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -544,8 +474,7 @@ export class AuthController {
   }
 
   @Post('me/verify/confirm')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('patient', 'practitioner', 'org_staff', 'admin')
+  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Confirm verification of a contact or proposed contact change' })

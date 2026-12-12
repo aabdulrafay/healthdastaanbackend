@@ -4,17 +4,16 @@ import {
   IsArray,
   IsEnum,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Max,
   MaxLength,
-  Min,
   MinLength,
-  ValidateIf,
+  Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { PractitionerCategory, ServiceMode } from '@prisma/client';
-import { IsPkrCurrency, IsWholePkrFee } from 'src/common/validators';
 
 export class UpdatePractitionerProfileDto {
   @ApiPropertyOptional({ example: 'Consultant psychiatrist with 10 years of experience.' })
@@ -49,21 +48,22 @@ export class UpdatePractitionerProfileDto {
   serviceMode?: ServiceMode;
 
   @ApiPropertyOptional({ example: 2500 })
-  @ValidateIf((_object, value) => value !== undefined)
-  @IsWholePkrFee()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
   feeAmount?: number;
 
   @ApiPropertyOptional({ example: 3500, description: 'Consultation fee for night slots (22:00-06:00 Asia/Karachi)' })
-  @ValidateIf((_object, value) => value !== undefined)
-  @IsWholePkrFee()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
   feeNightAmount?: number;
 
   @ApiPropertyOptional({ example: 'PKR' })
-  @ValidateIf((_object, value) => value !== undefined)
+  @IsOptional()
   @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
-  @IsPkrCurrency()
-  feeCurrency?: 'PKR';
+  @MaxLength(10)
+  feeCurrency?: string;
 }
 
 export class QueryDirectoryPractitionersDto {

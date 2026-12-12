@@ -145,18 +145,25 @@ export class ConsentService {
 
     const accessType = dto.accessType ?? ConsentAccessType.read;
 
-    const createdConsent = await this.consentRepository.withTransaction(ctx, async (tx) => {
-      const scope = ['consent', patientId, dto.granteeType, dto.granteeId, dto.purpose, accessType].join(':');
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${scope}::text, 442103))`;
-      const existing = await this.consentRepository.findActiveConsentMatch({
-        patientId, granteeType: dto.granteeType, granteeId: dto.granteeId,
-        dataType: dto.dataType, purpose: dto.purpose, accessType,
-        period: { start: periodStartDate, end: periodEndDate },
-      }, tx);
-      if (existing) {
-        throw new ConflictException('An active consent with the same scope already overlaps this period.');
-      }
+    // Duplicate active consent prevention (Finding S-06)
+    const existingActiveConsent = await this.consentRepository.findActiveConsentMatch({
+      patientId,
+      granteeType: dto.granteeType,
+      granteeId: dto.granteeId,
+      dataType: dto.dataType,
+      purpose: dto.purpose,
+      accessType,
+      now,
+      ctx,
+    });
+    if (existingActiveConsent) {
+      throw new ConflictException(
+        `An active consent with the same scope already exists (ID: ${existingActiveConsent.id}). Withdraw it first if you need to modify.`,
+      );
+    }
 
+    // Transactional consent record + audit log creation (Findings S-05, S-07, S-10)
+    const createdConsent = await this.consentRepository.withTransaction(ctx, async (tx) => {
       const consent = await this.consentRepository.createConsentInTransaction(tx, {
         patientId,
         granteeType: dto.granteeType,

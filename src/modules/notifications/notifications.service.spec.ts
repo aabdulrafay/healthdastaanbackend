@@ -6,13 +6,12 @@ import { NotificationsService } from './notifications.service';
 
 describe('NotificationsService', () => {
   const originalFetch = global.fetch;
-  const claimDailyOtpSms = jest.fn();
 
   const buildService = async (envMap: Record<string, unknown>): Promise<NotificationsService> => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         NotificationsService,
-        { provide: NotificationsRepository, useValue: { claimDailyOtpSms } },
+        { provide: NotificationsRepository, useValue: {} },
         {
           provide: ConfigService,
           useValue: {
@@ -26,8 +25,6 @@ describe('NotificationsService', () => {
 
     return module.get<NotificationsService>(NotificationsService);
   };
-
-  beforeEach(() => claimDailyOtpSms.mockReset().mockResolvedValue(true));
 
   afterEach(() => {
     global.fetch = originalFetch;
@@ -136,7 +133,6 @@ describe('NotificationsService', () => {
     const service = await buildService({
       SMS_PROVIDER_URL: 'https://sms-gateway.example.com/otp',
       SMS_PROVIDER_API_KEY: 'sms_secret_token',
-      CNIC_HMAC_SECRET: 'synthetic-otp-quota-key',
       OTP_CONSOLE_ENABLED: 'true',
     });
     logSpy.mockClear();
@@ -149,28 +145,11 @@ describe('NotificationsService', () => {
       'https://sms-gateway.example.com/otp',
       expect.objectContaining({
         method: 'POST',
-        redirect: 'error',
-        signal: expect.any(AbortSignal),
         headers: expect.objectContaining({
           Authorization: 'Bearer sms_secret_token',
         }),
       }),
     );
     expect(logSpy).not.toHaveBeenCalled();
-  });
-
-  it('blocks SMS dispatch after the daily claim limit and shares a quota across local and E.164 numbers', async () => {
-    const fetchMock = jest.fn().mockResolvedValue({ ok: true });
-    global.fetch = fetchMock;
-    claimDailyOtpSms.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    const service = await buildService({
-      SMS_PROVIDER_URL: 'https://sms-gateway.example.test/otp',
-      CNIC_HMAC_SECRET: 'synthetic-otp-quota-key',
-    });
-    await expect(service.sendSmsOtp('03001234567', '123456', 'verify_account')).resolves.toEqual({ success: true });
-    await expect(service.sendSmsOtp('+923001234567', '654321', 'reset_password')).resolves.toEqual({ success: false });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(claimDailyOtpSms.mock.calls[0][0]).toBe(claimDailyOtpSms.mock.calls[1][0]);
-    expect(claimDailyOtpSms.mock.calls[0]).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/), expect.any(Date), 10]);
   });
 });

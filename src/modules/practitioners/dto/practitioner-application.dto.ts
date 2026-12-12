@@ -1,11 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { Transform } from 'class-transformer';
-import {
-  IsPmdcNumberForAuthority,
-  normalizeRegistrationAuthority,
-  normalizeRegistrationNumber,
-} from 'src/common/validators';
 
 export const ALLOWED_PRACTITIONER_CREDENTIAL_DOC_TYPES = [
   'pmdc_license',
@@ -34,8 +28,6 @@ export class ResubmitPractitionerApplicationDto {
   @ApiPropertyOptional({ example: 'PMC-123456-P' })
   @IsOptional()
   @IsString()
-  @Transform(({ value, obj }) => normalizeRegistrationNumber(value, obj))
-  @IsPmdcNumberForAuthority()
   @MinLength(2)
   @MaxLength(64)
   registrationNumber?: string;
@@ -43,7 +35,6 @@ export class ResubmitPractitionerApplicationDto {
   @ApiPropertyOptional({ example: 'PMDC' })
   @IsOptional()
   @IsString()
-  @Transform(({ value }) => normalizeRegistrationAuthority(value))
   @MaxLength(100)
   licensingAuthority?: string;
 
