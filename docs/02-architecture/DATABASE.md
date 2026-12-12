@@ -1,6 +1,6 @@
 # Database Architecture & Row-Level Security (RLS)
 
-> **Status:** Partial · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Existing database architecture plus pending CR-02 schema additions
+> **Status:** Partial · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Existing database architecture plus pending CR-02 schema additions
 
 For column-by-column definitions, foreign keys, and indexes, see [Data Dictionary](../04-data/DATA_DICTIONARY.md).
 
@@ -179,3 +179,7 @@ The payment SELECT policy binds patients to both the patient ID and the owning u
 The SQL requires a pending-payment appointment to have a slot, pending payment status, and a hold deadline no later than its start time. A partial unique index permits one active payment hold per slot. Payment constraints enforce valid mock and clinic references and require `paid_at` for paid and refund states. Cancellation clears the hold in the appointment update and checks the start time after acquiring the row lock. Checkout, webhook, expiry, clinic payment, and cancellation serialize on the appointment row before updating payment state. These SQL and locking checks still require live PostgreSQL verification.
 
 The migration uses one transaction. If it fails, the DDL is rolled back. If application rollout fails after the migration commits, restore the previous application build and keep the additive schema and payment rows. Disable the payments flag to stop new online holds. Resolve outstanding `pending_payment` holds using the B3 service on the approved environment so the prior build will not leave them reserved. Record whether any new rows exist and preserve the audit trail. Confirm the Neon development target and obtain separate approval before running the SQL. The earlier B2 and B6 schema work retains its own deployment gates.
+
+### B6 reference data and record lifecycle
+
+The [B6 migration package](../05-quality/reports/CR-02_MIGRATION_REVIEW.md) contains two ordered additive migrations. The first commits the new identifier enum value. The second installs reference and lifecycle schema, checks, indexes and fail-closed RLS in one transaction. Legacy data must be reviewed with the separate read-only preflight. Clinical mapping activation and migration execution require separate approval.

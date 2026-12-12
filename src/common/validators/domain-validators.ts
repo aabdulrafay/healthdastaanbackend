@@ -281,14 +281,20 @@ export function IsQualificationYearAfterDob(options?: ValidationOptions) {
     (value, args) => {
       const year = typeof value === 'number' ? value : Number(value);
       const person = args.object as { dateOfBirth?: unknown; dob?: unknown };
-      const dateOfBirth = person.dateOfBirth ?? person.dob;
-      if (!Number.isInteger(year) || year > new Date().getUTCFullYear()) return false;
-      if (typeof dateOfBirth !== 'string' || !isValidDateString(dateOfBirth)) return false;
-      const birthYear = new Date(`${dateOfBirth}T00:00:00.000Z`).getUTCFullYear();
-      return year >= birthYear + 16;
+      return isValidQualificationYear(year, person.dateOfBirth ?? person.dob);
     },
     options,
   );
+}
+
+export function isValidQualificationYear(year: number, dateOfBirth: unknown): boolean {
+  if (!Number.isInteger(year) || year > new Date().getUTCFullYear()) return false;
+  const date = dateOfBirth instanceof Date
+    ? dateOfBirth
+    : typeof dateOfBirth === 'string' && isValidDateString(dateOfBirth)
+      ? new Date(`${dateOfBirth}T00:00:00.000Z`)
+      : null;
+  return date !== null && year >= date.getUTCFullYear() + 16;
 }
 
 function isValidDateString(value: string): boolean {

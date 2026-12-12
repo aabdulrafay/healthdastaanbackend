@@ -1,62 +1,22 @@
-# CR-02 Migration Review Package
+# B6 migration review and recovery
 
-> **Status:** Draft only; not approved or executable · **Last updated:** 2026-12-10
+> **Status:** Runnable SQL prepared. Execution awaits approval. · **Last updated:** 2026-12-12
 
-## Scope and provenance
+## Package
 
-[`CR-02_SCHEMA_DIFF_REVIEW.sql`](CR-02_SCHEMA_DIFF_REVIEW.sql) is a Prisma schema-only diff generated from the committed `HEAD` schema to the current uncommitted `prisma/schema.prisma`. It did not connect to a database. The draft contains additive enum, column, table, index, and foreign-key statements and no top-level `DROP`, `DELETE`, or `TRUNCATE` statements.
+- [Identifier enum migration](../../../prisma/migrations/20261212130000_b6_identifier_type/migration.sql) adds `foreign_national_id` in a separate migration. It must commit before the lifecycle migration uses the enum value.
+- [Reference and lifecycle migration](../../../prisma/migrations/20261212130100_b6_reference_and_record_lifecycle/migration.sql) packages the schema, indexes, triggers, and fail-closed RLS from the [original SQL review](CR-02_SCHEMA_DIFF_REVIEW.sql). It uses a single transaction and adds no clinical reference data.
+- [Read-only legacy preflight](B6_LEGACY_PREFLIGHT.sql) checks normalized registration duplicates, fee and date-of-birth bounds, identifier country data, RLS prerequisites, and the application role. It reads the pre-migration schema and avoids returning identifier values.
 
-This is not a migration and must not be copied into an active migration directory or executed yet. The review SQL now includes the safe additive CR-02-09 `CHECK` constraints (fees, identity country, PMDC format, qualification year, change-request storage) and fail-closed PostgreSQL RLS policies with author, consent, reviewer and correction-outbox rules. All application-side CR-02-10 through CR-02-13 behavior is in place; clinical reference mappings remain unseeded proposals. The live Neon development schema and migration history were not inspected.
+## Review before execution
 
-## Data preflight for a later approved development-branch migration
+1. Confirm the exact isolated Neon development branch and approved application role. Record the target and a restore point. The B2 and B3 migrations retain their separate deployment gates.
+2. Obtain explicit approval to run the read-only preflight. Review returned rows with the data owner. Resolve any normalized registration collisions before creating the unique index. Record separately approved remediation for any other legacy findings. An existing passport may have no issuing country because the column is new.
+3. Review and approve the migration files in order. The `NOT VALID` constraints protect new and updated rows without rewriting or automatically validating all legacy rows. Run legacy verification again after any approved remediation and obtain approval before validating them.
+4. Keep practitioner reference mappings unseeded until clinical approval. On the approved target, verify application-role access, zero-context denial, correction transactions, qualification bounds, and outbox processing before enabling affected flows.
 
-Run only after the team lead confirms the exact Neon development branch and approves the query. Review all returned rows; do not delete, merge, or rewrite existing practitioner registrations.
+## Recovery
 
-```sql
-SELECT
-  COALESCE(NULLIF(UPPER(BTRIM(registration_authority)), ''), 'PMDC') AS authority,
-  UPPER(BTRIM(registration_number)) AS registration_number,
-  COUNT(*) AS duplicate_count,
-  ARRAY_AGG(id ORDER BY id) AS practitioner_ids
-FROM practitioners
-WHERE registration_number IS NOT NULL
-  AND BTRIM(registration_number) <> ''
-GROUP BY
-  COALESCE(NULLIF(UPPER(BTRIM(registration_authority)), ''), 'PMDC'),
-  UPPER(BTRIM(registration_number))
-HAVING COUNT(*) > 1
-ORDER BY authority, registration_number;
-```
+If the lifecycle migration fails, its transaction rolls back. The preceding additive enum value remains committed and can be left in place. If application rollout fails after both migrations commit, restore the prior application build and keep the additive tables, columns, and audit records. Record the migration checksums, preflight output and restore-point identifier. If recovery needs schema corrections, review a forward migration or use the approved Neon recovery procedure. Do not reset or push the schema, rewrite clinical records, or remove history as recovery.
 
-The Prisma schema already declares uniqueness on `(registration_authority, registration_number)`, but that does not prove that legacy values differing only by case or whitespace are clean. The query above is a read-only normalized duplicate check; no database result is available yet.
-
-Before adding fee constraints, inspect existing day/night values and currencies:
-
-```sql
-SELECT id, fee_amount, fee_night_amount, fee_currency
-FROM practitioner_roles
-WHERE (fee_amount IS NOT NULL AND
-       (fee_amount < 0 OR fee_amount > 50000 OR fee_amount <> TRUNC(fee_amount)))
-   OR (fee_night_amount IS NOT NULL AND
-       (fee_night_amount < 0 OR fee_night_amount > 50000 OR fee_night_amount <> TRUNC(fee_night_amount)))
-   OR fee_currency <> 'PKR'
-ORDER BY id;
-```
-
-No values may be rewritten to make a constraint pass. Resolve any returned rows with the owner and record the approved remediation separately before proposing the constraint.
-
-## Required additions before review can be requested
-
-1. Confirm the Neon development branch by a non-mutating connection check, create a restore point, and obtain explicit approval before applying any migration or seed.
-2. Run every preflight query in the review SQL; review all returned rows with the data owner, and do not rewrite or delete legacy values to satisfy a constraint.
-3. Verify that the RLS helper functions (`app_user_id`, `app_patient_id`, `app_authorized_patient_ids`, `app_is_admin`, `app_is_system`, and the correction helpers) exist in the target schema and that the application role has no `BYPASSRLS`.
-4. Review the enum additions, foreign-key actions, `NOT VALID` constraints, and qualification-age triggers together with the generated Prisma migration. Apply `VALIDATE CONSTRAINT` only after the preflight is clean.
-5. Keep clinical category, qualification and specialization rows unseeded until the proposed matrix is separately approved; use synthetic fixtures for tests.
-
-## Recovery note
-
-No migration has been applied. Before a future approved run, record the Neon project and development-branch identifiers, migration checksum, restore-point identifier, and preflight output. Prefer a forward-only compensating migration for additive schema changes; do not use `prisma migrate reset`, `prisma db push`, or destructive rollback SQL. If verification fails, stop application rollout, preserve the database and logs, and restore only through the approved Neon recovery procedure. Never target production.
-
-## Current gate
-
-**Blocked pending live development-branch confirmation, preflight review, and explicit approval.** The application and review SQL are drafted; no database connection, preflight query, migration, or seed was run for this draft.
+No preflight query, migration, seed, or database-backed verification was executed in this task.

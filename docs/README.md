@@ -75,7 +75,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
-| [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Existing RLS baseline plus current CR-02 schema draft (`64` models, `60` enums, `26` migrations) | Partial | 2026-12-11 |
+| [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Existing RLS baseline plus current CR-02 schema draft (`64` models, `60` enums, `26` migrations) | Partial | 2026-12-12 |
 | [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-12 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-11 |
@@ -86,13 +86,13 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, validation errors, envelopes, pagination, UTC dates, versioning | Partial | 2026-12-10 |
-| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence, CR-02 session, feature and test payment contracts | Current with historical audit notes | 2026-12-11 |
+| [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, validation errors, envelopes, pagination, UTC dates, versioning | Partial | 2026-12-12 |
+| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence, CR-02 session, feature and test payment contracts | Current with historical audit notes | 2026-12-12 |
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-11 |
 | [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-11 |
 | [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-11 |
-| [03-api/VALIDATION_RULES.md](03-api/VALIDATION_RULES.md) | Shared backend validation contract including qualification year and day/night fee pairs | Current | 2026-12-10 |
-| [03-api/validation-rules.json](03-api/validation-rules.json) | Machine-readable phone, identity, fee, qualification, vital, and measurement-time rules | Current | 2026-12-10 |
+| [03-api/VALIDATION_RULES.md](03-api/VALIDATION_RULES.md) | Shared backend validation contract including qualification year and day/night fee pairs | Current | 2026-12-12 |
+| [03-api/validation-rules.json](03-api/validation-rules.json) | Machine-readable phone, identity, fee, qualification, vital, and measurement-time rules | Current | 2026-12-12 |
 | [03-api/guides/AUTH.md](03-api/guides/AUTH.md) | Authentication, own-profile privacy, dual-channel registration, MFA, refresh, logout, role switching | Current | 2026-12-10 |
 | [03-api/guides/CONSENT.md](03-api/guides/CONSENT.md) | `/v1/consents/*` and `/v1/access-log/me` read/write consent lifecycle | Current | 2026-12-05 |
 | [03-api/guides/PHR.md](03-api/guides/PHR.md) | `/v1/phr/*` patient-owned PHR resources, version-history route, emergency contacts, R2 document uploads | Partial | 2026-12-10 |
@@ -107,7 +107,7 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [04-data/DATA_DICTIONARY.md](04-data/DATA_DICTIONARY.md) | Baseline table-by-table details and pending CR-02 schema additions (`64` Prisma models, `60` enums) | Partial | 2026-12-11 |
+| [04-data/DATA_DICTIONARY.md](04-data/DATA_DICTIONARY.md) | Baseline table-by-table details and pending CR-02 schema additions (`64` Prisma models, `60` enums) | Partial | 2026-12-12 |
 
 ### `05-quality/` — Testing, Validation, Defects & Traceability
 
@@ -116,6 +116,8 @@
 | [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-06 |
 | [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, CR-02 evidence, deferred modules) | Current | 2026-12-12 |
 | [05-quality/SECURITY_REVIEW_2026-12.md](05-quality/SECURITY_REVIEW_2026-12.md) | B4 API security checks, test evidence and remaining risks | Current | 2026-12-12 |
+| [05-quality/reports/B6_CLOSURE_2026-12-12.md](05-quality/reports/B6_CLOSURE_2026-12-12.md) | Targeted B6 regression and migration package verification | Partial verification | 2026-12-12 |
+| [05-quality/reports/B6_LEGACY_PREFLIGHT.sql](05-quality/reports/B6_LEGACY_PREFLIGHT.sql) | Read-only legacy data and role checks for the B6 migration | Approval required | 2026-12-12 |
 | [05-quality/reports/TEST_REPORT_2026-12-12.md](05-quality/reports/TEST_REPORT_2026-12-12.md) | B4 local verification results | Current | 2026-12-12 |
 | [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions and open/closed defects, including CR-02 implementation blockers | Current | 2026-12-12 |
 | [05-quality/REFINEMENT_PLAN_2026-12-18.md](05-quality/REFINEMENT_PLAN_2026-12-18.md) | 2026-12-08 triage snapshot, fix priorities, effort, and disposition of open refinement items | Current | 2026-12-09 |
@@ -128,7 +130,7 @@
 | [05-quality/reports/TEST_REPORT_2026-12-09.md](05-quality/reports/TEST_REPORT_2026-12-09.md) | CR-02 account-rules verification, migration gate, and promotion E2E regression follow-up | Current | 2026-12-09 |
 | [05-quality/reports/TEST_REPORT_2026-12-10.md](05-quality/reports/TEST_REPORT_2026-12-10.md) | CR-02-09..13 local Ready-for-build results and remaining workflow blockers | Partial verification | 2026-12-10 |
 | [05-quality/reports/TEST_REPORT_2026-12-11.md](05-quality/reports/TEST_REPORT_2026-12-11.md) | CR-02-07 payment verification and database readiness | Current | 2026-12-11 |
-| [05-quality/reports/CR-02_MIGRATION_REVIEW.md](05-quality/reports/CR-02_MIGRATION_REVIEW.md) | Unexecuted additive SQL with CHECK constraints, triggers, RLS, preflight queries and recovery gate | Draft; approval required | 2026-12-10 |
+| [05-quality/reports/CR-02_MIGRATION_REVIEW.md](05-quality/reports/CR-02_MIGRATION_REVIEW.md) | Runnable B6 additive migrations, legacy preflight and recovery | Prepared; approval required | 2026-12-12 |
 | [05-quality/reports/TEST_REPORT_2026-12-06.md](05-quality/reports/TEST_REPORT_2026-12-06.md) | S2-6 cross-repo verification, Gate G3 assessment, and S2-2 contract verification | Verification Report | 2026-12-07 |
 | [05-quality/reports/M3_ENGINEERING_AUDIT.md](05-quality/reports/M3_ENGINEERING_AUDIT.md) | M3 Identity audit findings (`M3-AUD-001..015`) | Historical Report | 2026-11-17 |
 | [05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md](05-quality/reports/M3_IMPLEMENTATION_PROGRESS.md) | M3 hardening chronological progress log | Historical Report | 2026-11-17 |

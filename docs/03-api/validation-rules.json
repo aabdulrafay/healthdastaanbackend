@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-10",
+  "lastUpdated": "2026-12-12",
   "status": "current",
   "normalization": {
     "phone": {
@@ -77,7 +77,7 @@
     { "loinc": "8480-6", "name": "systolic blood pressure", "minimum": 50, "maximum": 260, "unitCode": "mm[Hg]", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
     { "loinc": "8462-4", "name": "diastolic blood pressure", "minimum": 30, "maximum": 160, "unitCode": "mm[Hg]", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
     { "loinc": "8867-4", "name": "pulse", "minimum": 25, "maximum": 250, "unitCode": "/min", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
-    { "loinc": "8310-5", "name": "body temperature", "minimumCelsius": 30, "maximumCelsius": 45, "acceptedInputUnitCodes": ["Cel", "[degF]"], "storedUnitCode": "Cel", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
+    { "loinc": "8310-5", "name": "body temperature", "minimumCelsius": 30, "maximumCelsius": 45, "acceptedInputUnitCodes": ["Cel", "[degF]"], "storedUnitCode": "Cel", "acceptedStoredUnitLabel": "Cel", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
     { "loinc": "59408-5", "name": "oxygen saturation", "minimum": 50, "maximum": 100, "unitCode": "%", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
     { "loinc": "2339-0", "name": "glucose", "minimum": 20, "maximum": 600, "unitCode": "mg/dL", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
     { "loinc": "29463-7", "name": "body weight", "minimum": 0.5, "maximum": 400, "unitCode": "kg", "errorCode": "VITAL_VALUE_OUT_OF_RANGE" },
@@ -94,6 +94,6 @@
   },
   "notYetComplete": [
     "Review and seed the proposed category, qualification, and specialization references",
-    "Apply the drafted CHECK constraints and RLS policies in an approved Neon development migration"
+    "Apply the packaged B6 CHECK constraints and RLS policies after Neon development approval"
   ]
 }
