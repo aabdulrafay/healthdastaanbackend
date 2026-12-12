@@ -1,28 +1,29 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsOptional, IsEnum, MaxLength, Matches } from 'class-validator';
+import { IsString, IsOptional, IsEnum, MaxLength, MinLength, Matches } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { Gender } from '@prisma/client';
-import { IsDateOfBirth, IsPersonName, normalizePersonName } from 'src/common/validators';
 
 export class UpdatePatientProfileDto {
   @ApiPropertyOptional({ example: 'Muhammad', description: 'Patient legal given name' })
   @IsOptional()
   @IsString()
-  @Transform(({ value }) => normalizePersonName(value))
-  @IsPersonName()
+  @MinLength(1)
+  @MaxLength(100)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   givenName?: string;
 
   @ApiPropertyOptional({ example: 'Ali', description: 'Patient family or surname' })
   @IsOptional()
   @IsString()
-  @Transform(({ value }) => normalizePersonName(value))
-  @IsPersonName()
+  @MinLength(1)
+  @MaxLength(100)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   familyName?: string;
 
   @ApiPropertyOptional({ example: '1990-05-15', description: 'Date of birth (YYYY-MM-DD)' })
   @IsOptional()
   @IsString()
-  @IsDateOfBirth()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dob must be formatted as YYYY-MM-DD' })
   dob?: string;
 
   @ApiPropertyOptional({

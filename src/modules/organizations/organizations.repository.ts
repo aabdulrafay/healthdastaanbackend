@@ -8,7 +8,6 @@ import {
   ApiClientStatus,
   VerificationPurpose,
 } from '@prisma/client';
-import { lockRefreshSessions } from 'src/database/refresh-session-lock';
 import { PrismaService } from 'src/database/prisma.service';
 import { ListOrganizationsQueryDto } from './dto';
 
@@ -202,14 +201,16 @@ export class OrganizationsRepository {
     const userIds = Array.from(new Set(memberships.map((m) => m.userId)));
     if (userIds.length === 0) return 0;
 
-    return this.prisma.$transaction(async (tx) => {
-      for (const userId of userIds.sort()) await lockRefreshSessions(tx, userId);
-      const result = await tx.refreshToken.updateMany({
-        where: { userId: { in: userIds }, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      return result.count;
+    const result = await this.prisma.refreshToken.updateMany({
+      where: {
+        userId: { in: userIds },
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
     });
+    return result.count;
   }
 
   async findUserMemberships(userId: string) {

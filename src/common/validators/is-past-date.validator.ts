@@ -15,10 +15,6 @@ export function IsPastDate(maxYears: number = 125, validationOptions?: Validatio
           validationOptions?.message ||
           `${propertyName} must be a valid date in the past within the last ${maxYears} years`,
         ...validationOptions,
-        context: {
-          ...(validationOptions?.context || {}),
-          errorCode: 'DATE_OF_BIRTH_INVALID',
-        },
       },
       validator: {
         validate(value: any, _args: ValidationArguments) {

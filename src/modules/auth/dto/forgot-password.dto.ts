@@ -1,10 +1,6 @@
 import { IsNotEmpty, IsString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import {
-  IsEmailOrPakistaniPhone,
-  normalizeEmailOrPakistaniPhone,
-} from 'src/common/validators';
 
 export class ForgotPasswordDto {
   @ApiProperty({
@@ -13,7 +9,6 @@ export class ForgotPasswordDto {
   })
   @IsNotEmpty({ message: 'Email or phone number is required' })
   @IsString()
-  @Transform(({ value }) => normalizeEmailOrPakistaniPhone(value))
-  @IsEmailOrPakistaniPhone()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   identifier: string;
 }

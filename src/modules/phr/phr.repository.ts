@@ -1,26 +1,9 @@
-import { ConflictException, Injectable } from '@nestjs/common';
-import {
-  AllergyVerificationStatus,
-  ConditionVerificationStatus,
-  DocumentStatus,
-  MedicationStatementStatus,
-  Prisma,
-  RecordCorrectionRequestStatus,
-} from '@prisma/client';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 import { DbContext } from 'src/database/db-context';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { queueFhirSyncInTx } from '../fhir/outbox.util';
-import { AuditService } from '../audit/audit.service';
-import { CorrectableRecordType } from './dto/record-correction.dto';
-
-export interface RecordVersionMetadata {
-  actorUserId: string;
-  reason?: string | null;
-  changeStatus: 'edited' | 'amended' | 'entered-in-error';
-  correctionRequestId?: string;
-  expectedUpdatedAt?: Date;
-}
+import { Prisma } from '@prisma/client';
 import { TimelineItemDto, TimelineRecordType } from './dto/timeline.dto';
 import {
   QueryEncountersDto,
@@ -34,49 +17,7 @@ import {
 
 @Injectable()
 export class PhrRepository {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly auditService: AuditService,
-  ) {}
-
-  private async saveRecordVersion(
-    tx: Prisma.TransactionClient,
-    recordType: string,
-    record: { id: string; patientId: string; updatedAt: Date },
-    snapshot: object,
-    metadata: RecordVersionMetadata,
-  ) {
-    if (
-      metadata.expectedUpdatedAt &&
-      record.updatedAt.getTime() !== metadata.expectedUpdatedAt.getTime()
-    ) {
-      throw new ConflictException({
-        errorCode: 'RECORD_CHANGED',
-        message: 'The record changed while you were editing it. Reload and try again.',
-      });
-    }
-    const safeSnapshot = { ...snapshot };
-    if (recordType === CorrectableRecordType.document_reference) {
-      Reflect.deleteProperty(safeSnapshot, 'fileKey');
-    }
-    const latest = await tx.recordVersion.findFirst({
-      where: { recordType, recordId: record.id },
-      orderBy: { version: 'desc' },
-      select: { version: true },
-    });
-    await tx.recordVersion.create({
-      data: {
-        patientId: record.patientId,
-        recordType,
-        recordId: record.id,
-        version: (latest?.version || 0) + 1,
-        snapshot: JSON.parse(JSON.stringify(safeSnapshot)),
-        reason: metadata.reason?.trim() || null,
-        changeStatus: metadata.changeStatus,
-        changedByUserId: metadata.actorUserId,
-      },
-    });
-  }
+  constructor(private readonly prisma: PrismaService) {}
 
   // ============================================================================
   // 1. PATIENT PROFILE & IDENTIFIERS
@@ -193,49 +134,6 @@ export class PhrRepository {
       });
 
     return ctx ? this.prisma.withContext(ctx, (tx) => query(tx)) : query(this.prisma);
-  }
-
-  async isPatientIdentityLocked(patientId: string, ctx: DbContext): Promise<boolean> {
-    return this.prisma.withContext(ctx, async (tx) => {
-      const [
-        consentCount,
-        appointmentCount,
-        verifiedIdentifierCount,
-        resolvedIdentityReviewCount,
-        mergeHistoryCount,
-        encounterCount,
-        observationCount,
-        conditionCount,
-      ] = await Promise.all([
-        tx.consent.count({ where: { patientId } }),
-        tx.appointment.count({ where: { patientId } }),
-        tx.patientIdentifier.count({
-          where: { patientId, verifiedStatus: 'verified' },
-        }),
-        tx.identityReviewTask.count({
-          where: {
-            OR: [{ patientId }, { candidatePatientId: patientId }],
-            status: { not: 'open' },
-          },
-        }),
-        tx.patientMergeHistory.count({
-          where: { OR: [{ patientId }, { otherPatientId: patientId }] },
-        }),
-        tx.encounter.count({ where: { patientId } }),
-        tx.observation.count({ where: { patientId } }),
-        tx.condition.count({ where: { patientId } }),
-      ]);
-      return [
-        consentCount,
-        appointmentCount,
-        verifiedIdentifierCount,
-        resolvedIdentityReviewCount,
-        mergeHistoryCount,
-        encounterCount,
-        observationCount,
-        conditionCount,
-      ].some((count) => count > 0);
-    });
   }
 
   async updatePatient(patientId: string, data: Prisma.PatientUpdateInput, ctx?: DbContext) {
@@ -401,7 +299,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.ceil(total / limit) || 1,
         },
       };
     });
@@ -523,7 +421,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.ceil(total / limit) || 1,
         },
       };
     });
@@ -542,18 +440,8 @@ export class PhrRepository {
     );
   }
 
-  async updateObservation(
-    id: string,
-    data: Prisma.ObservationUpdateInput,
-    ctx: DbContext,
-    version?: RecordVersionMetadata,
-  ) {
+  async updateObservation(id: string, data: Prisma.ObservationUpdateInput, ctx: DbContext) {
     return this.prisma.withContext(ctx, async (tx) => {
-      if (version) {
-        const current = await tx.observation.findUnique({ where: { id } });
-        if (!current) throw new Error('Observation disappeared before update');
-        await this.saveRecordVersion(tx, 'observation', current, current, version);
-      }
       const updated = await tx.observation.update({
         where: { id },
         data,
@@ -564,15 +452,6 @@ export class PhrRepository {
         resourceType: 'Observation',
         resourceId: updated.id,
       });
-      if (version?.correctionRequestId) {
-        await this.resolveCorrectionInTransaction(tx, {
-          id: version.correctionRequestId,
-          authorUserId: version.actorUserId,
-          patientId: updated.patientId,
-          recordType: CorrectableRecordType.observation,
-          recordId: updated.id,
-        }, RecordCorrectionRequestStatus.approved, version.reason || '');
-      }
       return updated;
     });
   }
@@ -607,7 +486,6 @@ export class PhrRepository {
 
     const where: Prisma.ConditionWhereInput = {
       patientId,
-      verificationStatus: { not: ConditionVerificationStatus.entered_in_error },
     };
 
     if (query.clinicalStatus) {
@@ -635,7 +513,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.ceil(total / limit) || 1,
         },
       };
     });
@@ -654,18 +532,8 @@ export class PhrRepository {
     );
   }
 
-  async updateCondition(
-    id: string,
-    data: Prisma.ConditionUpdateInput,
-    ctx: DbContext,
-    version?: RecordVersionMetadata,
-  ) {
+  async updateCondition(id: string, data: Prisma.ConditionUpdateInput, ctx: DbContext) {
     return this.prisma.withContext(ctx, async (tx) => {
-      if (version) {
-        const current = await tx.condition.findUnique({ where: { id } });
-        if (!current) throw new Error('Condition disappeared before update');
-        await this.saveRecordVersion(tx, 'condition', current, current, version);
-      }
       const updated = await tx.condition.update({
         where: { id },
         data,
@@ -676,15 +544,6 @@ export class PhrRepository {
         resourceType: 'Condition',
         resourceId: updated.id,
       });
-      if (version?.correctionRequestId) {
-        await this.resolveCorrectionInTransaction(tx, {
-          id: version.correctionRequestId,
-          authorUserId: version.actorUserId,
-          patientId: updated.patientId,
-          recordType: CorrectableRecordType.condition,
-          recordId: updated.id,
-        }, RecordCorrectionRequestStatus.approved, version.reason || '');
-      }
       return updated;
     });
   }
@@ -751,7 +610,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.ceil(total / limit) || 1,
         },
       };
     });
@@ -821,15 +680,12 @@ export class PhrRepository {
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
 
-    const where: Prisma.MedicationStatementWhereInput = { patientId };
+    const where: Prisma.MedicationStatementWhereInput = {
+      patientId,
+    };
 
     if (query.status) {
-      where.AND = [
-        { status: { not: MedicationStatementStatus.entered_in_error } },
-        { status: query.status },
-      ];
-    } else {
-      where.status = { not: MedicationStatementStatus.entered_in_error };
+      where.status = query.status;
     }
 
     return this.prisma.withContext(ctx, async (tx) => {
@@ -852,7 +708,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.ceil(total / limit) || 1,
         },
       };
     });
@@ -873,14 +729,8 @@ export class PhrRepository {
     id: string,
     data: Prisma.MedicationStatementUpdateInput,
     ctx: DbContext,
-    version?: RecordVersionMetadata,
   ) {
     return this.prisma.withContext(ctx, async (tx) => {
-      if (version) {
-        const current = await tx.medicationStatement.findUnique({ where: { id } });
-        if (!current) throw new Error('Medication statement disappeared before update');
-        await this.saveRecordVersion(tx, 'medication_statement', current, current, version);
-      }
       const updated = await tx.medicationStatement.update({
         where: { id },
         data,
@@ -891,15 +741,6 @@ export class PhrRepository {
         resourceType: 'MedicationStatement',
         resourceId: updated.id,
       });
-      if (version?.correctionRequestId) {
-        await this.resolveCorrectionInTransaction(tx, {
-          id: version.correctionRequestId,
-          authorUserId: version.actorUserId,
-          patientId: updated.patientId,
-          recordType: CorrectableRecordType.medication_statement,
-          recordId: updated.id,
-        }, RecordCorrectionRequestStatus.approved, version.reason || '');
-      }
       return updated;
     });
   }
@@ -933,7 +774,6 @@ export class PhrRepository {
 
     const where: Prisma.AllergyIntoleranceWhereInput = {
       patientId,
-      verificationStatus: { not: AllergyVerificationStatus.entered_in_error },
     };
 
     if (query.clinicalStatus) {
@@ -960,7 +800,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.ceil(total / limit) || 1,
         },
       };
     });
@@ -977,18 +817,8 @@ export class PhrRepository {
     );
   }
 
-  async updateAllergy(
-    id: string,
-    data: Prisma.AllergyIntoleranceUpdateInput,
-    ctx: DbContext,
-    version?: RecordVersionMetadata,
-  ) {
+  async updateAllergy(id: string, data: Prisma.AllergyIntoleranceUpdateInput, ctx: DbContext) {
     return this.prisma.withContext(ctx, async (tx) => {
-      if (version) {
-        const current = await tx.allergyIntolerance.findUnique({ where: { id } });
-        if (!current) throw new Error('Allergy record disappeared before update');
-        await this.saveRecordVersion(tx, 'allergy', current, current, version);
-      }
       const updated = await tx.allergyIntolerance.update({
         where: { id },
         data,
@@ -999,15 +829,6 @@ export class PhrRepository {
         resourceType: 'AllergyIntolerance',
         resourceId: updated.id,
       });
-      if (version?.correctionRequestId) {
-        await this.resolveCorrectionInTransaction(tx, {
-          id: version.correctionRequestId,
-          authorUserId: version.actorUserId,
-          patientId: updated.patientId,
-          recordType: CorrectableRecordType.allergy,
-          recordId: updated.id,
-        }, RecordCorrectionRequestStatus.approved, version.reason || '');
-      }
       return updated;
     });
   }
@@ -1043,21 +864,19 @@ export class PhrRepository {
     const limit = Math.min(100, Math.max(1, query.limit || 20));
     const skip = (page - 1) * limit;
 
-    const where: Prisma.DocumentReferenceWhereInput = { patientId };
+    const where: Prisma.DocumentReferenceWhereInput = {
+      patientId,
+    };
 
     if (query.docType) {
       where.docType = query.docType;
     }
 
-    if (query.status === DocumentStatus.entered_in_error) {
-      where.AND = [
-        { status: { not: DocumentStatus.entered_in_error } },
-        { status: query.status },
-      ];
-    } else if (query.status) {
+    if (query.status) {
       where.status = query.status;
     } else {
-      where.status = DocumentStatus.current;
+      // Default to current unless requested
+      where.status = 'current';
     }
 
     return this.prisma.withContext(ctx, async (tx) => {
@@ -1082,7 +901,7 @@ export class PhrRepository {
           page,
           limit,
           total,
-          totalPages: Math.ceil(total / limit),
+          totalPages: Math.ceil(total / limit) || 1,
         },
       };
     });
@@ -1105,14 +924,8 @@ export class PhrRepository {
     id: string,
     data: Prisma.DocumentReferenceUpdateInput,
     ctx: DbContext,
-    version?: RecordVersionMetadata,
   ) {
     return this.prisma.withContext(ctx, async (tx) => {
-      if (version) {
-        const current = await tx.documentReference.findUnique({ where: { id } });
-        if (!current) throw new Error('Document reference disappeared before update');
-        await this.saveRecordVersion(tx, 'document_reference', current, current, version);
-      }
       const updated = await tx.documentReference.update({
         where: { id },
         data,
@@ -1123,121 +936,8 @@ export class PhrRepository {
         resourceType: 'DocumentReference',
         resourceId: updated.id,
       });
-      if (version?.correctionRequestId) {
-        await this.resolveCorrectionInTransaction(tx, {
-          id: version.correctionRequestId,
-          authorUserId: version.actorUserId,
-          patientId: updated.patientId,
-          recordType: CorrectableRecordType.document_reference,
-          recordId: updated.id,
-        }, RecordCorrectionRequestStatus.approved, version.reason || '');
-      }
       return updated;
     });
-  }
-
-  async createCorrectionRequest(
-    ctx: DbContext,
-    data: Prisma.RecordCorrectionRequestUncheckedCreateInput,
-  ) {
-    return this.prisma.withContext(ctx, async (tx) => {
-      const request = await tx.recordCorrectionRequest.create({ data });
-      await this.auditService.logInTransaction(tx, {
-        actorUserId: data.requestedByUserId,
-        patientId: data.patientId,
-        actionCode: 'RECORD_CORRECTION_REQUESTED',
-        resourceType: 'record_correction_requests',
-        resourceId: request.id,
-        metadata: { recordType: data.recordType, recordId: data.recordId },
-      });
-      return request;
-    });
-  }
-
-  async findCorrectionRequests(ctx: DbContext, userId: string) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.recordCorrectionRequest.findMany({
-        where: { OR: [{ requestedByUserId: userId }, { authorUserId: userId }] },
-        orderBy: { createdAt: 'desc' },
-      }),
-    );
-  }
-
-  async findAuthoredCorrection(ctx: DbContext, id: string, authorUserId: string) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.recordCorrectionRequest.findFirst({ where: { id, authorUserId } }),
-    );
-  }
-
-  async declineCorrection(
-    ctx: DbContext,
-    request: {
-      id: string;
-      authorUserId: string;
-      patientId: string;
-      recordType: string;
-      recordId: string;
-    },
-    note: string,
-  ) {
-    return this.prisma.withContext(ctx, (tx) =>
-      this.resolveCorrectionInTransaction(tx, request, RecordCorrectionRequestStatus.rejected, note),
-    );
-  }
-
-  private async resolveCorrectionInTransaction(
-    tx: Prisma.TransactionClient,
-    request: {
-      id: string;
-      authorUserId: string;
-      patientId: string;
-      recordType: string;
-      recordId: string;
-    },
-    status: 'approved' | 'rejected',
-    note: string,
-  ) {
-    const reviewedAt = new Date();
-    const result = await tx.recordCorrectionRequest.updateMany({
-      where: {
-        id: request.id,
-        authorUserId: request.authorUserId,
-        patientId: request.patientId,
-        recordType: request.recordType,
-        recordId: request.recordId,
-        status: RecordCorrectionRequestStatus.pending,
-      },
-      data: { status, reviewNote: note, reviewedByUserId: request.authorUserId, reviewedAt },
-    });
-    if (result.count !== 1) {
-      throw new ConflictException({
-        errorCode: 'RECORD_CORRECTION_ALREADY_REVIEWED',
-        message: 'The correction request is no longer pending.',
-      });
-    }
-    await this.auditService.logInTransaction(tx, {
-      actorUserId: request.authorUserId,
-      patientId: request.patientId,
-      actionCode: status === 'approved' ? 'RECORD_CORRECTION_AMENDED' : 'RECORD_CORRECTION_DECLINED',
-      resourceType: 'record_correction_requests',
-      resourceId: request.id,
-      metadata: { recordType: request.recordType, recordId: request.recordId },
-    });
-    return { id: request.id, status, reviewedAt };
-  }
-
-  async findRecordVersions(
-    patientId: string,
-    recordType: string,
-    recordId: string,
-    ctx: DbContext,
-  ) {
-    return this.prisma.withContext(ctx, (tx) =>
-      tx.recordVersion.findMany({
-        where: { patientId, recordType, recordId },
-        orderBy: { version: 'desc' },
-      }),
-    );
   }
 
   // ============================================================================

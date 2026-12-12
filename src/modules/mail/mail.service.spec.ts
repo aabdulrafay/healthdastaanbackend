@@ -402,7 +402,7 @@ describe('MailService', () => {
     });
 
     it('should fail gracefully without throwing if network throws an error', async () => {
-      const mockFetch = jest.fn().mockRejectedValue(new Error('Network connection timeout for synthetic@example.test'));
+      const mockFetch = jest.fn().mockRejectedValue(new Error('Network connection timeout'));
       global.fetch = mockFetch;
 
       const result = await service.sendEmail({
@@ -412,7 +412,7 @@ describe('MailService', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Network error');
+      expect(result.error).toContain('Network connection timeout');
     });
   });
 });

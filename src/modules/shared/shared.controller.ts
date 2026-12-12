@@ -25,8 +25,6 @@ import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { envelope } from 'src/common/utils/envelope.util';
 import { pipeSecureDocumentResponse } from 'src/common/utils/document-stream.util';
 import { RequireCompleteProfile } from 'src/common/decorators/require-complete-profile.decorator';
-import { RequireCapability } from 'src/common/decorators/require-capability.decorator';
-import { PractitionerCapabilityGuard } from 'src/common/guards/practitioner-capability.guard';
 
 @ApiTags('Shared Clinical Access (Consent-Gated)')
 @ApiBearerAuth('JWT')
@@ -149,8 +147,6 @@ export class SharedController {
   }
 
   @Post('patients/:patientId/observations')
-  @RequireCapability('order_labs')
-  @UseGuards(PractitionerCapabilityGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiParam({ name: 'patientId', description: 'Patient UUID' })
   @ApiOperation({
@@ -169,8 +165,6 @@ export class SharedController {
   }
 
   @Post('patients/:patientId/conditions')
-  @RequireCapability('diagnose')
-  @UseGuards(PractitionerCapabilityGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiParam({ name: 'patientId', description: 'Patient UUID' })
   @ApiOperation({

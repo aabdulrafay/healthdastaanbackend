@@ -1,5 +1,4 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import type { SessionStatusDto } from 'src/modules/auth/dto/session.dto';
 
 export interface AuthenticatedUser {
   id: string;
@@ -18,7 +17,6 @@ export interface AuthenticatedUser {
   scopes?: string[];
   isApiClient?: boolean;
   fid?: string;
-  sessionStatus?: SessionStatusDto;
   mfaVerified?: boolean;
   isApplicationSession?: boolean;
   applicationSessionId?: string;

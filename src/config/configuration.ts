@@ -6,7 +6,8 @@ export default registerAs('app', () => ({
   appName: process.env.APP_NAME || 'HealthDastaanBackend',
   appVersion: process.env.APP_VERSION || '1.0.0',
   enableSwagger:
-    process.env.NODE_ENV !== 'production' && process.env.ENABLE_SWAGGER !== 'false',
+    process.env.ENABLE_SWAGGER === 'true' ||
+    (process.env.NODE_ENV !== 'production' && process.env.ENABLE_SWAGGER !== 'false'),
   database: {
     url: process.env.DATABASE_URL,
     directUrl: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,
@@ -18,17 +19,12 @@ export default registerAs('app', () => ({
     refreshSecret: process.env.JWT_REFRESH_SECRET,
     refreshExpiration: process.env.JWT_REFRESH_EXPIRATION || '7d',
   },
-  sessions: {
-    adminIdleMinutes: Number(process.env.ADMIN_IDLE_TIMEOUT_MINUTES || 15),
-    adminMaxHours: Number(process.env.ADMIN_SESSION_MAX_HOURS || 8),
-    portalIdleMinutes: Number(process.env.PORTAL_IDLE_TIMEOUT_MINUTES || 30),
-  },
   security: {
     cnicHmacSecret: process.env.CNIC_HMAC_SECRET,
     cnicEncryptionKey: process.env.CNIC_ENCRYPTION_KEY,
-    corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS || '')
+    corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:3000')
       .split(',')
-      .map((o) => o.trim()).filter(Boolean),
+      .map((o) => o.trim()),
     throttleTtl: parseInt(process.env.THROTTLE_TTL || '60', 10),
     throttleLimit: parseInt(process.env.THROTTLE_LIMIT || '100', 10),
   },
@@ -80,5 +76,4 @@ export default registerAs('app', () => ({
     locale: process.env.DEFAULT_LOCALE || 'en-PK',
     timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Karachi',
   },
-  recordEditWindowHours: parseInt(process.env.RECORD_EDIT_WINDOW_HOURS || '24', 10),
 }));

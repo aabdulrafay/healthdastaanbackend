@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { AppointmentStatus, AppointmentType, PaymentMethod } from '@prisma/client';
+import { AppointmentStatus, AppointmentType } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -128,11 +128,6 @@ export class QuerySlotsDto {
 }
 
 export class CreateAppointmentDto {
-  @ApiPropertyOptional({ enum: PaymentMethod, description: 'Online checkout is test mode only.' })
-  @IsOptional()
-  @IsEnum(PaymentMethod)
-  paymentMethod?: PaymentMethod;
-
   @ApiProperty({ format: 'uuid', description: 'Availability slot UUID to book' })
   @IsUUID('4')
   slotId!: string;

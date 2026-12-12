@@ -25,8 +25,8 @@ export class ConditionMapper {
     'http://terminology.hl7.org/CodeSystem/condition-ver-status';
 
   static toFhir(cond: InternalConditionInput): FhirCondition {
-    const clinicalStatusCode = cond.clinicalStatus.toLowerCase().replace(/_/g, '-');
-    const verificationStatusCode = cond.verificationStatus.toLowerCase().replace(/_/g, '-');
+    const clinicalStatusCode = cond.clinicalStatus.toLowerCase().replace('_', '-');
+    const verificationStatusCode = cond.verificationStatus.toLowerCase().replace('_', '-');
 
     const fhirResource: FhirCondition = {
       resourceType: 'Condition',
@@ -38,7 +38,7 @@ export class ConditionMapper {
           value: `urn:uuid:${cond.id}`,
         },
       ],
-      clinicalStatus: verificationStatusCode === 'entered-in-error' ? undefined : {
+      clinicalStatus: {
         coding: [
           {
             system: ConditionMapper.CLINICAL_STATUS_SYSTEM,
@@ -86,7 +86,7 @@ export class ConditionMapper {
       fhirResource.onsetDateTime = cond.onsetDate.toISOString().split('T')[0];
     }
 
-    if (cond.abatementDate && verificationStatusCode !== 'entered-in-error') {
+    if (cond.abatementDate) {
       fhirResource.abatementDateTime = cond.abatementDate.toISOString().split('T')[0];
     }
 

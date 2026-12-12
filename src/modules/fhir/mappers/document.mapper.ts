@@ -14,7 +14,6 @@ export interface InternalDocumentInput {
   sizeBytes: number;
   checksumSha256?: string | null;
   description?: string | null;
-  title?: string | null;
   uploadedAt: Date;
 }
 
@@ -47,7 +46,7 @@ export class DocumentReferenceMapper {
         },
       ],
       status: fhirStatus,
-      docStatus: fhirStatus === 'entered-in-error' ? 'entered-in-error' : 'final',
+      docStatus: 'final',
       type: {
         text: typeText,
       },
@@ -63,7 +62,7 @@ export class DocumentReferenceMapper {
             contentType: doc.contentType,
             url: fileUrl,
             size: doc.sizeBytes,
-            title: doc.title || doc.fileName,
+            title: doc.fileName,
             hash: doc.checksumSha256 || undefined,
             creation: doc.uploadedAt.toISOString(),
           },
