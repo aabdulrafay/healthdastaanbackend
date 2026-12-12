@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto';
 import {
-  Prisma,
   PrismaClient,
   UserRole,
   UserStatus,
@@ -180,25 +179,6 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
     }
     if (appPrisma) {
       await appPrisma.$disconnect();
-    }
-  });
-
-  it('new restricted tables force RLS and expose no rows without a request context', async () => {
-    const tables = [
-      'pending_contact_changes', 'registration_rate_limit_buckets', 'payments',
-      'record_versions', 'record_correction_requests', 'profile_change_requests',
-    ] as const;
-    const rows = await appPrisma.$queryRaw<Array<{ name: string; enabled: boolean; forced: boolean }>>`
-      SELECT c.relname AS name, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = current_schema() AND c.relname IN (${Prisma.join(tables)})
-    `;
-    expect(rows).toEqual(expect.arrayContaining(tables.map((name) => ({ name, enabled: true, forced: true }))));
-    for (const table of tables) {
-      const [result] = await appPrisma.$queryRaw<Array<{ count: bigint }>>(
-        Prisma.sql`SELECT count(*) AS count FROM ${Prisma.raw('"' + table + '"')}`,
-      );
-      expect(result.count).toBe(0n);
     }
   });
 

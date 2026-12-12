@@ -1,12 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsNotEmpty, IsOptional, IsString, Length, Matches } from 'class-validator';
-import {
-  IsEmailForContactChannel,
-  IsPhoneForContactChannel,
-  normalizeEmail,
-  normalizePakistaniPhone,
-} from 'src/common/validators';
+import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, Length, Matches, ValidateIf } from 'class-validator';
 
 export class PractitionerProfileSummaryDto {
   @ApiProperty({ example: 'd0000000-0000-4000-8000-000000000001' })
@@ -77,12 +71,6 @@ export class UserProfileSummaryDto {
 
   @ApiPropertyOptional({ example: 'Fatima Khan' })
   fullName?: string | null;
-
-  @ApiPropertyOptional({
-    example: '*****-*******-1',
-    description: 'Masked identity number for the authenticated user only',
-  })
-  identityNumberMasked?: string | null;
 
   @ApiPropertyOptional({ example: 'Fatima' })
   givenName?: string;
@@ -216,11 +204,11 @@ export class StartContactVerificationDto {
   @ApiPropertyOptional({ example: 'new.address@example.com' })
   @IsOptional()
   @IsString()
-  @Transform(({ value, obj }) =>
-    obj.channel === 'email' ? normalizeEmail(value) : normalizePakistaniPhone(value),
-  )
-  @IsEmailForContactChannel()
-  @IsPhoneForContactChannel()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((dto: StartContactVerificationDto) => dto.channel === 'email' && dto.newValue !== undefined)
+  @IsEmail()
+  @ValidateIf((dto: StartContactVerificationDto) => dto.channel === 'phone' && dto.newValue !== undefined)
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9}|923\d{9})$/)
   newValue?: string;
 }
 

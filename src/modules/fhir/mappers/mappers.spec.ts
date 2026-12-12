@@ -243,25 +243,6 @@ describe('FHIR R4 Core Mappers', () => {
       expect(fhir.subject.reference).toBe('Patient/p-1');
       expect(fhir.encounter?.reference).toBe('Encounter/enc-1');
     });
-
-    it('maps an entered-in-error condition without active clinical status or abatement', () => {
-      const fhir = ConditionMapper.toFhir({
-        id: 'cond-2',
-        patientId: 'p-1',
-        organizationId: 'org-1',
-        code: 'E11.9',
-        codeSystem: ConditionMapper.ICD10_SYSTEM,
-        clinicalStatus: ConditionClinicalStatus.resolved,
-        verificationStatus: ConditionVerificationStatus.entered_in_error,
-        onsetDate: new Date('2025-01-01'),
-        abatementDate: new Date('2025-06-01'),
-        createdAt: new Date('2026-11-17T10:00:00Z'),
-      });
-
-      expect(fhir.verificationStatus?.coding?.[0].code).toBe('entered-in-error');
-      expect(fhir.clinicalStatus).toBeUndefined();
-      expect(fhir.abatementDateTime).toBeUndefined();
-    });
   });
 
   describe('DocumentReferenceMapper', () => {
@@ -293,26 +274,6 @@ describe('FHIR R4 Core Mappers', () => {
         'https://api.healthdastaan.com/v1/phr/documents/doc-1',
       );
       expect(fhir.content[0].attachment.hash).toBe('abc123sha256');
-    });
-
-    it('maps a corrected document title and entered-in-error status to a valid FHIR status', () => {
-      const fhir = DocumentReferenceMapper.toFhir({
-        id: 'doc-2',
-        patientId: 'p-1',
-        organizationId: 'org-1',
-        docType: DocumentType.lab_report,
-        status: DocumentStatus.entered_in_error,
-        fileKey: 'lab-reports/report-124.pdf',
-        fileName: 'Old_Title.pdf',
-        title: 'Corrected lipid panel',
-        contentType: 'application/pdf',
-        sizeBytes: 1024,
-        uploadedAt: new Date('2026-11-17T11:00:00Z'),
-      });
-
-      expect(fhir.status).toBe('entered-in-error');
-      expect(fhir.docStatus).toBe('entered-in-error');
-      expect(fhir.content[0].attachment.title).toBe('Corrected lipid panel');
     });
   });
 
@@ -374,23 +335,6 @@ describe('FHIR R4 Core Mappers', () => {
       expect(fhir.verificationStatus.coding[0].code).toBe('confirmed');
       expect(fhir.code.coding[0].code).toBe('70618');
       expect(fhir.recordedDate).toBe(recordedDate.toISOString());
-    });
-
-    it('maps an entered-in-error allergy without clinical status', () => {
-      const fhir = AllergyIntoleranceMapper.toFhir({
-        id: 'alg-2',
-        patientId: 'pat-1',
-        organizationId: 'org-1',
-        substanceCode: '70618',
-        substanceDisplay: 'Penicillin G',
-        clinicalStatus: 'active',
-        verificationStatus: 'entered_in_error',
-        recordedDate: new Date('2026-11-20T12:00:00Z'),
-        createdAt: new Date('2026-11-20T12:00:00Z'),
-      });
-
-      expect(fhir.verificationStatus.coding[0].code).toBe('entered-in-error');
-      expect(fhir.clinicalStatus).toBeUndefined();
     });
   });
 });

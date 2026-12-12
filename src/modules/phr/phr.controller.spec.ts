@@ -4,7 +4,6 @@ import { PhrController } from './phr.controller';
 import { PhrService } from './phr.service';
 import { FeatureFlagsService } from '../feature-flags';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
-import { PractitionerCapabilityGuard } from 'src/common/guards/practitioner-capability.guard';
 
 describe('PhrController', () => {
   let controller: PhrController;
@@ -56,10 +55,9 @@ describe('PhrController', () => {
       getDocument: jest.fn(),
       downloadDocument: jest.fn(),
       updateDocument: jest.fn(),
-      getRecordHistory: jest.fn(),
     } as any;
 
-    const moduleBuilder = Test.createTestingModule({
+    const module: TestingModule = await Test.createTestingModule({
       controllers: [PhrController],
       providers: [
         { provide: FeatureFlagsService, useValue: { getFlagDetails: jest.fn() } },
@@ -68,11 +66,7 @@ describe('PhrController', () => {
           useValue: service,
         },
       ],
-    });
-    moduleBuilder
-      .overrideGuard(PractitionerCapabilityGuard)
-      .useValue({ canActivate: jest.fn(() => true) });
-    const module: TestingModule = await moduleBuilder.compile();
+    }).compile();
 
     controller = module.get<PhrController>(PhrController);
   });
@@ -138,29 +132,7 @@ describe('PhrController', () => {
         data: created,
         requestId: 'req-123',
       });
-
       expect(service.createObservation).toHaveBeenCalledWith(mockUser, obsDto);
-    });
-  });
-
-  describe('getRecordHistory', () => {
-    it('passes the requested type and UUID to the service and wraps the history', async () => {
-      const history = [{ version: 1, changeStatus: 'edited' }];
-      service.getRecordHistory.mockResolvedValue(history as any);
-
-      const result = await controller.getRecordHistory(
-        mockUser,
-        'observation',
-        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-        mockReq,
-      );
-
-      expect(service.getRecordHistory).toHaveBeenCalledWith(
-        mockUser,
-        'observation',
-        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      );
-      expect(result).toMatchObject({ success: true, data: history, requestId: 'req-123' });
     });
   });
 

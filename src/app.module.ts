@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { safeRequestId } from './common/utils/api-error.util';
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -25,9 +23,7 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { IdentityModule } from './modules/identity/identity.module';
 import { MailModule } from './modules/mail/mail.module';
 import { SharedModule } from './modules/shared/shared.module';
-import { ReferenceModule } from './modules/reference/reference.module';
 import { PractitionersModule } from './modules/practitioners/practitioners.module';
-import { ProfileChangesModule } from './modules/profile-changes/profile-changes.module';
 
 @Module({
   imports: [
@@ -47,7 +43,7 @@ import { ProfileChangesModule } from './modules/profile-changes/profile-changes.
         return {
           pinoHttp: {
             level: isDev ? 'debug' : 'info',
-            genReqId: (req) => safeRequestId(req.headers['x-request-id']) ?? randomUUID(),
+            genReqId: (req: any) => req.requestId || req.id || req.headers['x-request-id'],
             transport: isDev
               ? {
                   target: 'pino-pretty',
@@ -65,7 +61,6 @@ import { ProfileChangesModule } from './modules/profile-changes/profile-changes.
                 'req.headers.cookie',
                 'req.headers["set-cookie"]',
                 'req.headers["x-api-key"]',
-                'req.headers["x-payment-signature"]',
               ],
               remove: true,
             },
@@ -74,7 +69,9 @@ import { ProfileChangesModule } from './modules/profile-changes/profile-changes.
               req: (req: any) => ({
                 id: req.id,
                 method: req.method,
-                route: req.raw?.route?.path,
+                url: req.url,
+                query: req.query,
+                params: req.params,
                 remoteAddress: req.remoteAddress,
               }),
               res: (res: any) => ({
@@ -119,9 +116,7 @@ import { ProfileChangesModule } from './modules/profile-changes/profile-changes.
     IdentityModule,
     MailModule,
     SharedModule,
-    ReferenceModule,
     PractitionersModule,
-    ProfileChangesModule,
   ],
   providers: [
     {

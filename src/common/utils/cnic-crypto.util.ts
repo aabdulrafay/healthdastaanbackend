@@ -141,16 +141,16 @@ export function formatCnic(cnic: string): string {
 
 /**
  * Masks a CNIC for secure logging and authorized API responses:
- * `12345-1234567-1` or `1234512345671` -> `*****-*******-1`.
+ * `12345-1234567-1` or `1234512345671` -> `12345-*******-1`.
  */
 export function maskCnic(cnic: string): string {
   if (!cnic) return '';
   const digits = cnic.replace(/\D/g, '');
   if (digits.length === 13) {
-    return `*****-*******-${digits.slice(12)}`;
+    return `${digits.slice(0, 5)}-*******-${digits.slice(12)}`;
   }
   // Generic fallback if not 13 digits
-  return cnic.replace(/^(\d{5}).*(\d)$/, '*****-*******-$2');
+  return cnic.replace(/^(\d{5}).*(\d)$/, '$1-*******-$2');
 }
 
 /**

@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -8,37 +8,13 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
-### Security
-
-- Restricted CORS to explicitly configured origins, disabled production Swagger, pinned JWT signing and verification to HS256, and added body size limits.
-- Added request and business abuse limits for sensitive operations and serialized overlapping consent checks.
-- Used short-lived backend-only signed object downloads, bounded provider requests and removed sensitive values from affected logs.
-- Recorded isolated verification and the pending PostgreSQL and private bucket checks in the B4 security review.
-
 ### Added
-
-- Added CR-02-07 test-mode appointment checkout, clinic payment recording, expiring slot holds, verified mock webhooks, refunds and audited payment access.
-- Added reviewable payment migration SQL, recovery guidance and ADR-038. Migration execution awaits approval.
-
-- Added server-enforced administrator and portal session limits, audited session controls, an administrator sign-in email after MFA and a public feature availability endpoint.
-- Added the CR-02-04 additive session SQL with a legacy-family backfill and recovery note. The migration awaits approval.
-- Updated the bilingual error catalogue, standardized empty pagination for U-25, preserved existing v1 response shapes and masked all HTTP 500 details behind a request ID.
-
-- Completed the backend CR-02-09..13 work: practitioner DOB and qualification-year validation, registration/approval category and PMDC evidence checks, manual PMDC register-check endpoint, capability enforcement on clinical writes, identity-type masking and audited reveal, provider correction requests with author review and version history, and locked-field change requests with reviewer workflow.
-- Added additive migration review SQL with CHECK constraints, qualification-age triggers, fail-closed RLS policies and preflight queries; no database was changed.
-- Added requirement-specific tests for capability denial/success, super-admin-only capability updates, identity masking/reveal/audit/throttling, entered-in-error FHIR mapping, document-title correction, correction requests, locked fields and zero-trust route samples.
-- Added masked CNIC/passport values to authenticated profile summaries and expanded unit coverage for password-confirmed, audited identity reveal.
-- Added shared validation rules and bilingual error-catalogue entries for implemented identity, contact, fee, vital-sign, and record-lifecycle validation.
-- Added patient-entered document edit-window checks, version snapshots, soft removal as `entered-in-error`, and owner/consent-gated record history groundwork.
-- Kept practitioner-category, qualification, specialization, and capability mappings as unseeded proposals pending review.
-- Recorded the Authorship guidance and standardized pull request template.
 - **CR-02 account rules (approved by the supervisor 2026-12-09)**:
   - Added dual phone/email OTP staging and signed-in contact verification, registration duplicate checks with privacy-safe error codes and hashed rate-limit buckets, role-specific profile status/guards, and administrator full-name storage and audit display.
   - Added four additive Prisma migrations for dual-channel challenges, nullable admin names, registration limits, and pending contact changes. SQL is not applied; review and approve it before any Neon development-branch migration.
   - Updated SRS proposal notes, use cases, auth/API/error contracts, OpenAPI source DTOs, data dictionary, database guide, ADR-033, and traceability documentation.
   - Updated E2E fixtures for channel-specific OTP verification and field-specific duplicate responses. Added a 2026-12-09 verification report; database-backed E2E remains blocked pending confirmation of an isolated database.
   - Fixed OpenAPI export startup so configured test secrets are set before loading the application module; regenerated the OpenAPI contract using an unreachable loopback database endpoint.
-- Added refinement-phase rules, the `CLAUDE.md` pointer, and the 25 December refinement plan; recorded the 2026-12-08 cross-repository lint, type-check, test, analyzer, and build results in the quality reports.
 - **M7-1 Appointments Scheduling & Lifecycle (`feat/m7-1-appointments`, `UC-13..UC-18`)**:
   - Added Prisma migration `20261207191500_m7_1_appointments` (`FeeBand` enum, `practitioner_roles.fee_night_amount`, `availability_slots.slot_type`/`meeting_link` with fail-closed RLS, `appointments` fee snapshot + cancellation/completion columns with `app_practitioner_id()` RLS, and `encounters_appointment_id_uidx`).
   - Implemented `AppointmentsModule` endpoints guarded by `@RequireFeatureFlag('appointments')`: `POST/GET/DELETE /v1/practitioners/me/slots`, `GET /v1/practitioners/me/appointments`, `GET /v1/directory/practitioners/:id/slots`, `POST /v1/appointments`, `GET /v1/appointments/me`, `POST /v1/appointments/:id/cancel`, and `POST /v1/appointments/:id/complete` (creates finished `Encounter` + queues `fhir_sync_outbox`), plus `feeNightAmount` on `PATCH /v1/practitioners/me` and `Asia/Karachi` `22:00–06:00` day/night fee computation.
@@ -46,15 +22,11 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 - **Temporary Console OTP Testing Mode (`ADR-032`, `rafay/otp-console`)**: Added `OTP_CONSOLE_ENABLED` (default `"false"`) and `OTP_CONSOLE_UNTIL` (optional ISO cutoff date) via Zod env validation, `ConfigService`, `NotificationsService`, and `MailService` so simulated SMS/email OTP codes print only to the server console during Gate G3 testing without ever appearing in API responses, DB rows, or audit logs.
 
 ### Changed
-- Recorded the 2026-12-10 consolidated local verification: 46 unit suites / 407 tests PASS; type-check, lint, build, Prisma validation, OpenAPI export, JSON parsing, and the npm high/critical audit threshold PASS. Database-backed E2E, migration, seed, Docker/Trivy, gitleaks, Lychee and hosted checks remain blocked or unverified locally.
-- Updated API catalogue/OpenAPI, validation rules, error catalogue, data dictionary, database guide, use cases, FHIR guide, ADR-034..036, traceability matrix and progress report. Clinical category mappings stay unseeded proposals pending separate approval.
-- Centralized practitioner reference and vital-range proposals in `src/config/domain-proposals.ts`; the configured hard vital rejection bounds remain active, while unapproved category mappings remain unseeded and unenforced.
 - Recorded the 2026-12-08 cross-repo verification and Gate G4 assessment in `docs/05-quality/reports/TEST_REPORT_2026-12-07.md`, updated UC-13..UC-18 RTM statuses to actual appointment DB E2E PASS evidence, and closed the obsolete M7 stub defect. Gate G4 remains NO pending live mobile/web walkthrough, real HAPI R4, real storage, Android/device, live UC-01..UC-12 regression, and host-bound E2E resolution.
 - Recorded the partial U4 browser review and remaining cross-client verification gaps.
 - Reconciled `docs/05-quality/reports/TEST_REPORT_2026-12-06.md`, `TEST_REPORT_2026-12-07.md`, `DEFECTS.md`, `REQUIREMENTS_TRACEABILITY_MATRIX.md`, and `docs/README.md` against the verified `development` commits (`bc2557a`, `0cc71b9`, `3c74ae1`, `d2c8d54`: `883` automated tests, loopback `UC-01..UC-12`, live `TEST_ADMIN_LIVE=1` MFA, and explicit environment/device Gate G3 blockers).
 
 ### Fixed
-- Fixed short passport masking so a malformed identifier is fully masked, and fixed Condition FHIR mapping so `entered_in_error` becomes the valid `entered-in-error` code with clinical status and abatement omitted.
 - Corrected auth verification transactions to use `$executeRaw` for PostgreSQL `pg_advisory_xact_lock` calls. Fixed profile-guard ordering so authentication and role checks run first, and completed profile/outbox test fixtures. CI run `48239769335` passes lint, 38 unit suites / 334 tests, migrations, seed, build, OpenAPI verification, and all 16 E2E suites / 268 tests. The Docker Build Check, Documentation, and AI Service CI workflows also pass.
 - Added the patient-scoped Book of Life timeline across seven clinical record types (DEF-HIGH-14).
 - Protected login and consent withdrawal from disablement, rejected unapproved flags, and documented authoritative flag metadata and audited updates (DEF-MED-15).

@@ -1,6 +1,6 @@
 # API Overview & Standards
 
-> **Status:** Partial update · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** OpenAPI/Swagger usage, standard success and error envelopes, pagination, date/enum/ID conventions, rate limits, and API guides
+> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** OpenAPI/Swagger usage, standard success and error envelopes, pagination, date/enum/ID conventions, rate limits, and API guides
 
 ---
 
@@ -8,7 +8,7 @@
 
 - **Base URL (Local)**: `http://localhost:3000/v1` (global URI prefix `/v1`, configured in `src/main.ts`).
 - **Interactive Swagger UI**: `http://localhost:3000/v1/docs` — enabled when `NODE_ENV !== 'production'` or `ENABLE_SWAGGER=true`.
-- **Machine-Readable Contract**: [openapi.json](openapi.json) (`OpenAPI 3.0.0`, **112 paths**, **137 operations**, **96 schemas**).
+- **Machine-Readable Contract**: [openapi.json](openapi.json) (`OpenAPI 3.0.0`, **82 paths**, **106 operations**, **65 schemas**).
   - Regenerate after any controller/DTO change: `npm run openapi:export` (runs `scripts/export-openapi.ts`).
   - Zero-drift check: `test/zero-trust.e2e-spec.ts` asserts 1:1 parity between live NestJS routes, `docs/03-api/openapi.json`, and [API_CATALOGUE.md](API_CATALOGUE.md).
 
@@ -49,7 +49,7 @@
 | `page` | 1-based page index. |
 | `limit` | Requested maximum items per page, capped by the endpoint. Standard maximum is 100. |
 | `total` | Number of matching items across all pages after filtering. |
-| `totalPages` | Ceiling of `total / limit`. Empty results return `totalPages: 0`. Use `total === 0` to render the empty state. |
+| `totalPages` | Ceiling of `total / limit` in the standard. Existing repositories can report 0 or 1 for an empty result. Use `total === 0` to render the empty state. |
 
 [The envelope helper](../../src/common/utils/envelope.util.ts) wraps data at the controller. Existing auth routes return their documented endpoint-specific DTOs directly. See the [auth guide](guides/AUTH.md) and OpenAPI before decoding existing routes. The raw FHIR success format is described in §2.
 
@@ -65,7 +65,7 @@
 ```
 
 - Prisma errors map uniformly: `P2002` → `409 CONFLICT`, `P2025` → `404 NOT_FOUND`, `P2003` → `400 BAD_REQUEST`, other known Prisma errors → `400 DATABASE_ERROR` (details masked in production).
-- Resolve user-facing copy by `errorCode` from the [error catalogue](ERROR_CATALOGUE.md) or [JSON registry](error-codes.json). Validation failures additionally return field-level `{ field, errorCode, message }` entries in `errors`; see [validation rules](VALIDATION_RULES.md) and [validation-rules.json](validation-rules.json). Keep raw `message` out of UI and use `requestId` as the support reference.
+- Resolve user-facing copy by `errorCode` from the [error catalogue](ERROR_CATALOGUE.md) or [JSON registry](error-codes.json). Keep raw `message` out of UI and use `requestId` as the support reference.
 
 ---
 
@@ -101,20 +101,3 @@
 | [ORGANIZATIONS.md](guides/ORGANIZATIONS.md) | `/v1/organizations/*`, `/v1/practitioners/me`, `/v1/directory/practitioners*` | Facility onboarding, M2M API clients, practitioner profile & public directory |
 | [ADMIN.md](guides/ADMIN.md) | `/v1/admin/*` | Users, sub-admins, practitioner/org approvals, feature flags, audit logs |
 | `guides/APPOINTMENTS.md` | `/v1/appointments/*` | **Planned (not implemented)** — scheduled for `M7-1` |
-
-## U-25 client call inventory
-
-Existing v1 direct DTOs stay direct. Success-envelope endpoints continue to return `{ success, data, meta?, requestId }` and list DTO endpoints continue to return `{ items, meta }`. Clients should use each endpoint’s OpenAPI shape and render empty lists from `total === 0`. Changing an existing response shape requires an explicit versioned client rollout.
-
-| Client area | Calls | Handling |
-|---|---|---|
-| Mobile, Web and Admin auth | `POST /v1/auth/login`, `/refresh`, `/logout`, and `GET /v1/auth/me` | Consume the direct response DTOs. Treat session expiry codes as terminal. |
-| Mobile and Web onboarding, verification and recovery | `POST /v1/auth/register/patient`, `/register/practitioner`, `/roles/practitioner`, `/verify-otp`, `/resend-otp`, `/forgot-password`, `/reset-password`, `/switch-role`, `/me/verify/start`, `/me/verify/confirm` | Consume direct DTOs. Preserve documented top-level fields on practitioner application and validation errors. |
-| Admin MFA | `POST /v1/auth/mfa/setup`, `/mfa/setup/verify`, `/mfa/challenge`, `/mfa/recovery-codes/regenerate` | Consume direct DTOs. Relay status, error code and request ID when the BFF handles the response. |
-| Organization integrations | `POST /v1/auth/client-credentials` | Consume the direct OAuth response. Map `403 API_CLIENT_DISABLED` to the support action. |
-| Mobile patient records | `GET /v1/phr/encounters`, `/observations`, `/conditions`, `/medication-requests`, `/medication-statements`, `/allergies`, `/documents` and `/me/timeline` | Keep the documented list shape. Empty results have zero total pages. Timeline already used zero. |
-| Web doctor/organization shared records | `GET /v1/shared/patients/:patientId/observations`, `/conditions`, `/allergies`, `/medications` and `/documents` | The same PHR repository pagination applies. Keep the existing success envelope or DTO documented for the call. |
-| Consent screens | `GET /v1/consents/me` and `/received` | Keep the existing list envelope. These already reported zero total pages. |
-| Web and Mobile practitioner directory and appointments | `GET /v1/directory/practitioners` and `/:id/slots`, `GET /v1/appointments/me`, `GET /v1/practitioners/me/slots` and `/appointments` | Empty results now have zero total pages. Existing response fields stay in place. |
-
-For any disabled-feature envelope, preserve `feature`, `errorCode` and `requestId` through the BFF. Use the [English and Urdu catalogue](ERROR_CATALOGUE.md) when displaying errors. Use `NETWORK_UNAVAILABLE`, `REQUEST_TIMEOUT` or `SERVER_UNREACHABLE` for client-side transport failures without an HTTP response. The API sends a generic message and request ID for every HTTP 500.

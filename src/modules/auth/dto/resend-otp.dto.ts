@@ -3,7 +3,6 @@ import { Transform } from 'class-transformer';
 import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { OtpPurpose } from './verify-otp.dto';
 import { VerificationChannel } from '@prisma/client';
-import { IsEmailPhoneOrCnic, normalizeLoginIdentifier } from 'src/common/validators';
 
 export class ResendOtpDto {
   @ApiProperty({
@@ -12,8 +11,7 @@ export class ResendOtpDto {
   })
   @IsNotEmpty({ message: 'identifier is required' })
   @IsString()
-  @Transform(({ value }) => normalizeLoginIdentifier(value))
-  @IsEmailPhoneOrCnic()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   identifier: string;
 
   @ApiProperty({ enum: ['phone', 'email'], example: 'email' })

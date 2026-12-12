@@ -1,6 +1,6 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
+> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
@@ -25,20 +25,14 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 
 | ID | Severity | Repo | File | Use Case | Status | Summary |
 |---|---|---|---|---|---|---|
-| **`DEF-CR02-09-13-MIGRATION`** | **High** | `healthdastaanbackend` | `prisma/schema.prisma`, migrations and RLS | CR-02-09..13 | **Blocked pending SQL review and approval** | The additive SQL, CHECK constraints, triggers and fail-closed RLS are drafted in `CR-02_SCHEMA_DIFF_REVIEW.sql`; no migration was run. Confirm the Neon development branch, review preflight rows and obtain explicit approval before applying. |
-| **`DEF-CR02-12-CORRECTION`** | **High** | `healthdastaanbackend` | `src/modules/phr/`, notifications | CR-02-12 | **Backend closed; E2E blocked** | Provider correction requests, author inbox, amend/decline with consent, audit and zero-trust route samples are implemented and unit-tested. Author notification is the in-app author inbox plus audit event. Database-backed E2E remains blocked locally. |
-| **`DEF-CR02-13-LOCKS`** | **High** | `healthdastaanbackend` | `src/modules/profile-changes/`, `src/modules/phr/`, `src/modules/practitioners/` | CR-02-13 | **Backend closed; E2E blocked** | `FIELD_LOCKED` rejection, encrypted create/list/cancel, admin review, transactional application with MPI recheck and FHIR queue, and professional `pending_review` are implemented and unit-tested. |
-| **`DEF-CR02-10-REFERENCE`** | **High** | `healthdastaanbackend` | `src/modules/reference/`, `src/modules/practitioners/`, `src/modules/admin/` | CR-02-10 | **Backend closed; clinical approval pending** | Registration/approval category integration, manual PMDC evidence, capability guards and focused role tests are present. Category/qualification mappings remain unseeded proposals awaiting clinical review and an approved migration. |
-| **`DEF-CR02-11-MASK`** | **Medium** | `healthdastaanbackend` | `src/modules/auth/auth.service.ts` | CR-02-11 | **Fixed** | A malformed short passport was rendered with a fixed star count; now each character is masked with a star and the test asserts no plain value leaks. |
-| **`DEF-CR02-12-FHIR-STATUS`** | **Medium** | `healthdastaanbackend` | `src/modules/fhir/mappers/condition.mapper.ts` | CR-02-12 | **Fixed** | Condition `entered_in_error` mapped to the invalid FHIR code `entered-in_error` and retained clinical status; now converted to `entered-in-error` with clinical status and abatement omitted. |
 | **`DEF-CR02-CI-01`** | **High** | `healthdastaanbackend` | `src/modules/auth/auth.service.ts`, `auth.repository.ts` | `UC-01`, CR-02-01 | **Closed in `ef97131`; CI verified in `48239769335`** | Promotion E2E run 164 failed OTP finalization because Prisma attempted to deserialize PostgreSQL `void` from an advisory-lock query. Auth verification now uses `$executeRaw`; the successful follow-up CI run passed all 16 E2E suites. |
 | **`DEF-CR02-CI-02`** | **High** | `healthdastaanbackend` | `src/common/decorators/require-complete-profile.decorator.ts`, guarded controllers | CR-02-03 | **Closed in `e582332`; CI verified in `48239769335`** | The decorator registered `ProfileCompletionGuard` before JWT authentication, causing protected requests to return 401 instead of profile/role results. The metadata-only decorator and explicit guard order now allow authentication and role checks to run first; the successful CI E2E run validates the fix. |
 | **`DEF-CR02-CI-03`** | **Medium** | `healthdastaanbackend` | `test/approval-bypass.e2e-spec.ts`, `test/use-cases.e2e-spec.ts`, `test/uc07-uc12.e2e-spec.ts` | E2E fixtures | **Closed in `c9443f5`; CI verified in `48239769335`** | Completed the synthetic patient, practitioner and clinic profile fixtures and isolated the outbox retry test. The successful run passed all 16 E2E suites / 268 tests. |
 | **`CI-02`** | **High** | `healthdastaanbackend` | `ai-service/Dockerfile`, `.github/workflows/container-scan.yml` | Container security gate | **Open; PR #41 checks pass, awaiting merge** | Main run `48270051976` found HIGH `CVE-2026-136270` in Debian `libc-bin` and `libc6` (`2.41-12+deb13u5`); fixed packages are available in `2.41-12+deb13u6`. PR run `48271152949` passed both Trivy image scans. |
 | **`DEF-M5-ING`** | **Medium** | `healthdastaanbackend` | `src/modules/fhir/` | `UC-M5-01`..`09` | **Deferred (FYP-II)** | Inbound external FHIR Bundle ingestion (`POST /v1/fhir`) and `IdempotencyKey` middleware are not yet implemented. |
 | **`DEF-M7-00`** | **Medium** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `src/modules/appointments/appointments.controller.ts` | `UC-M7-01`..`16` | **Closed (`2026-12-08`)** | M7-1 lean appointments implementation is present; slot, booking, cancellation, completion, and Encounter/outbox unit + DB E2E coverage passed. Manual mobile/web walkthrough, real HAPI, and Android-device evidence remain Gate G4 blockers. |
-| **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 and [refinement triage](REFINEMENT_PLAN_2026-12-18.md) | Cross-cutting | **Mixed; see §2.4** | Several implementation findings are resolved in code; residual cross-client items and High U4 findings remain open. |
-| **`CI-01`, `CI-04`, `CI-05`** | **Medium** | All / `web`, `admin`, `mobile` | See §2.3 and [refinement triage](REFINEMENT_PLAN_2026-12-18.md) | CI/CD hygiene | **Open (`CI-01`, `CI-04`); `CI-05` no longer applicable** | Staging branch mismatch (`CI-01`) and Docker build-context exclusions (`CI-04`) remain open; current main runs the regular synthetic E2E suite and excludes live-admin by default (`CI-05` closed). |
+| **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 below | Cross-cutting | **Open (Cross-client / U4 pending)** | Single-repo UI passes (`S2-5`, `U2`, `U3`) resolved individual items; cross-client consistency, Admin English-only `app/layout.tsx` (`U-21`), and physical-device U4 verification remain Open. |
+| **`CI-01`, `CI-04`, `CI-05`** | **Medium** | All / `web`, `admin`, `mobile` | See §2.3 below | CI/CD hygiene | **Open** | Stale `origin/stagging` branch vs `staging` (`CI-01`), Web/Admin `.dockerignore` omitting `env`/`.env` (`CI-04`), and env-gated synthetic E2E branches (`CI-05`). |
 | **`G4-INFRA-01`** | **High** | Cross-stack | Live web/mobile/HAPI/test environment | `UC-13`..`UC-18`, Gate G4 | **Open** | No Android SDK/`adb`/emulator or physical-device evidence on this host; no live HAPI R4 or real R2/MinIO verification; web and backend live browser/E2E cannot be counted as passed until isolated services and manual walkthrough execute. |
 
 *(Previously tracked coding defects `S2-05`–`S2-11`, `DEF-HIGH-05`, `DEF-HIGH-14`, `DEF-HIGH-31`, `DEF-MED-15`, and `CI-03` are resolved in code/automated suites and recorded in Section 3 / §2.3 below; `CI-02` has reopened for the main-branch AI-service container finding. Physical Android device, real MinIO, real HAPI R4, and live comms remain pending external/device infrastructure.)*
@@ -98,7 +92,7 @@ S2-01 contract follow-up (`fix/s2-2-mfa-replay`): made the TOTP step claim condi
 
 ### 2.2 Cross-client UI audit
 
-This table preserves the original audit findings and descriptions. Its initial Open dispositions are superseded by the current-code status review in §2.4 and the [refinement plan](REFINEMENT_PLAN_2026-12-18.md). Paths are relative to the named sibling repositories. See the [design system](../02-architecture/DESIGN_SYSTEM.md), [UX standards](../01-requirements/UX_STANDARDS.md) and [error catalogue](../03-api/ERROR_CATALOGUE.md) for the shared standards.
+All findings are **Open**, based on static inspection. Paths are relative to the named sibling repositories. See the [design system](../02-architecture/DESIGN_SYSTEM.md), [UX standards](../01-requirements/UX_STANDARDS.md) and [error catalogue](../03-api/ERROR_CATALOGUE.md) for the shared standards.
 
 | ID | Severity | Area | Evidence | Current inconsistency |
 |---|---|---|---|---|
@@ -126,7 +120,7 @@ This table preserves the original audit findings and descriptions. Its initial O
 | U-22 | Medium | Date and number presentation | Web `src/app/doctor/patients/page.tsx`, admin `components/identity/MoveRecordModal.tsx`, mobile `lib/core/utils/auth_validator.dart` | Browser screens use default toLocaleDateString without explicit locale, timezone or format. Mobile and web use different phone entry rules (S2-17). Use standard formats and locale-aware display. |
 | U-23 | Medium | Unfinished features and figures | Web `src/app/org/reports/page.tsx`, `src/app/org/settings/page.tsx`, `src/app/doctor/page.tsx`, admin `app/page.tsx`, mobile `lib/features/phr/presentation/documents/upload_document_screen.dart` | Web uses “Coming Soon” and static dashboard figures, admin derives counts from first-page data, and the mobile sample upload payload was replaced in S2-3. Mobile U2 removes invented overview values and labels mental health persistence as planned. The mobile implementation of this item is closed, with live verification tracked separately (S2-09, S2-11, S2-12). |
 | U-24 | High | Keyboard and focus treatment | Web `src/components/ui/input.tsx` and `src/app/globals.css`, admin `components/ui/Button.tsx` and `app/globals.css`, mobile `lib/app/theme/app_theme.dart` | Web uses a translucent teal outline and separate input rings. Admin buttons remove the native outline and use different semi-transparent rings. Mobile applies independent focus borders. Indicators need approved contrast on their adjacent surfaces. |
-| U-25 | Medium | Response contract drift | Backend `src/modules/auth/auth.controller.ts`, `src/common/utils/envelope.util.ts`, `src/modules/consent/consent.repository.ts` and `src/modules/phr/phr.repository.ts` | Auth returns direct DTOs while standard lists use the envelope helper. Empty lists vary between zero and one total pages. Backend now returns zero total pages consistently and documents retained direct DTOs and affected v1 calls. Client contract verification remains open. |
+| U-25 | Medium | Response contract drift | Backend `src/modules/auth/auth.controller.ts`, `src/common/utils/envelope.util.ts`, `src/modules/consent/consent.repository.ts` and `src/modules/phr/phr.repository.ts` | Auth returns direct DTOs while standard lists use the envelope helper. Empty lists vary between zero and one total pages. Preserve current endpoint contracts while documenting the standard shape. |
 
 ### Admin client design implementation (S2-5)
 
@@ -168,7 +162,7 @@ U-21 and U-24 remain open for current-build localization, RTL, contrast and keyb
 
 ---
 
-### 2.3 CI/CD & Dependency Audit Findings (2026-12-06; current dispositions in §2.4)
+### 2.3 CI/CD & Dependency Audit Findings (2026-12-06)
 
 Recorded during the Phase 2 cross-repo CI/CD readiness audit (`fix/s2-2-ci`); **not implemented** in this branch unless noted.
 
@@ -178,18 +172,7 @@ Recorded during the Phase 2 cross-repo CI/CD readiness audit (`fix/s2-2-ci`); **
 | **`CI-02`** | **High** | `healthdastaanbackend` | `.github/workflows/container-scan.yml`, `dependency-audit.yml`, `package.json`, `Dockerfile`, `ai-service/Dockerfile` | **Fix verified in PR #41; merge pending** | Prior controls remain: pinned `trivy-action` (`v0.36.0` SHA), blocking `exit-code: '1'`, AI image scan, `npm audit --audit-level=high`, dependency overrides and `0` High/Critical npm advisories. Main run `48270051976` found HIGH `CVE-2026-136270` in Debian `libc-bin`/`libc6` (`2.41-12+deb13u5`, fixed in `2.41-12+deb13u6`). PR run `48271152949` passed both the AI service and backend Trivy scans; main remains affected until merge. |
 | **`CI-03`** | **High** | `healthdastaanweb`, `healthdastaanadmin` | `package-lock.json`, `Dockerfile`, `.github/workflows/` | **Resolved** | Resolved `cross-spawn` (Web/Admin) and `zod` + `@hookform/resolvers` (Web) CVEs (`0` npm vulnerabilities in both), hardened Web/Admin runtime `Dockerfile`s, and added `dependency-audit.yml`, `secret-scan.yml`, `codeql.yml`, and Trivy `container-scan.yml` workflows (all green in CI). |
 | **`CI-04`** | **Medium** | `healthdastaanweb`, `healthdastaanadmin` | `healthdastaanweb/.dockerignore`, `healthdastaanadmin/.dockerignore` | **Open** | `healthdastaanweb/.dockerignore` omits `.env` and `env`; `healthdastaanadmin/.dockerignore` omits `env` (untracked `env` files exist locally in both repos). |
-| **`CI-05`** | **Medium** | `healthdastaanadmin`, `all` | `playwright.config.ts`, `e2e/identity.spec.ts`, `e2e/smoke.spec.ts`, `.github/workflows/ci.yml` | **Closed / no longer applicable on current main** | The regular configuration runs the synthetic smoke and identity tests and excludes `live-admin.spec.ts` unless `TEST_ADMIN_LIVE=1`; CI runs the regular E2E suite. The original missing-credentials skip finding is not present in the current configuration. Other local environment checks listed in the historical audit remain separate. |
-
-### 2.4 Current triage dispositions (2026-12-08)
-
-The [refinement plan](REFINEMENT_PLAN_2026-12-18.md) is the current item-by-item disposition and priority list. It records current-code status, commit evidence for resolved UI items, effort, files, and the MUST FIX / SHOULD FIX / FYP-II buckets.
-
-- **Resolved in code:** `U-07`, `U-09`, `U-10`, `U-12`, `U-16`, `U-19`, `U-22`, and `U-23`. `U-12`'s placeholder upload payload was replaced by the selected clinical file in `healthdastaanmobileapp@5c146ed`; real storage verification remains separate under `G4-INFRA-01`.
-- **Still open — MUST FIX by Friday 18 December 2026:** `CI-04`, `G4-INFRA-01`, `S2-05`, `S2-06`, `S2-11`, `U-17`, `U-24`, `U-25`, `U-26`, and `U-27`. S2-05, S2-06, and S2-11 are implemented in code; their live verification remains open. Full locale coverage (`U-21`) and the obsolete staging trigger (`CI-01`) are SHOULD FIX for the shortened phase.
-- **Still open — SHOULD FIX:** `U-01`–`U-06`, `U-08`, `U-11`, `U-13`–`U-15`, `U-18`, and `U-20`.
-- **FYP-II:** `DEF-M5-ING`.
-- **No longer applicable:** `CI-05`; current main runs synthetic E2E tests and excludes the isolated live-admin test by default.
-- **Other S2 items:** `S2-01`–`S2-04`, `S2-07`–`S2-10`, and `S2-12`–`S2-22` remain code/automated-test closed as recorded in §§2.1 and 3. Live device, storage, HAPI, and communication gates remain separately tracked under `G4-INFRA-01`.
+| **`CI-05`** | **Medium** | `healthdastaanadmin`, `all` | `e2e/identity.spec.ts:70-73`, `e2e/smoke.spec.ts:102-105`, `.github/workflows/ci.yml` | **Open** | `8` of `14` Admin Playwright E2E tests silently skip when `TEST_ADMIN_EMAIL`/`TEST_ADMIN_PASSWORD` are unset (as in `ci.yml`), leaving synthetic mocks in `identity.spec.ts:76-262` unreachable. Live GitHub Actions runs (`gh` unavailable), local Docker builds (`docker` unavailable), `lychee` anchor checks, `ai-service` (`ruff`/`pytest`), and local Android APK builds (`No Android SDK found`) also remain unverified locally. |
 
 
 ---
@@ -237,14 +220,3 @@ The [refinement plan](REFINEMENT_PLAN_2026-12-18.md) is the current item-by-item
 | `DOC-01` | All four | Repaired broken links caused by moved documentation, workstation-local file paths and invalid module heading anchors. Added an offline CI link gate. |
 | `DOC-02` | Backend | Restored eight missing SRS figures from the matching v6 review document, preserving their existing paths and captions. |
 | `DOC-03` | Backend, Web, Admin, Mobile | Isolated CI API endpoints, corrected client formatting failures and aligned the Android and staging workflow checks. |
-
-## B4 API security verification
-
-| ID | Severity | Status | Summary |
-|---|---|---|---|
-| B4-DB | High | BLOCKED | Live application-role privileges, fail-closed RLS and transaction race tests require an approved, isolated PostgreSQL target. Existing B1, B2, B3 and B6 schema and migration gates still apply. |
-| B4-STORAGE | Medium | BLOCKED | Synthetic tests can verify signed GET construction and authorized streaming. The actual bucket's public-access and listing restrictions require an isolated storage target. |
-| B4-SECRET-HISTORY | Unclassified | Open | Gitleaks reported three generic-api-key matches in local Git history and zero findings in the working-tree snapshot. Credential validity was not tested. Scan results are redacted and history is preserved. |
-| B4-AUDIT | Moderate | Open | npm audit found 13 Moderate and 1 Low advisory instances and exited 1. The High and Critical counts were zero. The security review lists suggested major-version remediations separately. |
-
-See the [B4 security review](SECURITY_REVIEW_2026-12.md) for evidence, status and ownership of the remaining checks.

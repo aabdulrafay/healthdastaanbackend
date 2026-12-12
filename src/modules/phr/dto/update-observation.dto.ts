@@ -76,12 +76,6 @@ export class UpdateObservationDto {
   @IsBoolean()
   isActive?: boolean;
 
-  @ApiPropertyOptional({ example: 'Corrected after reviewing the home monitor reading' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(1000)
-  reason?: string;
-
   @ApiPropertyOptional({
     example: '2026-11-10T09:15:00.000Z',
     description: 'Updated effective date/time',
