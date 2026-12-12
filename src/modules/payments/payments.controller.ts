@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query,
   RawBodyRequest, Req, Type, UseGuards,
@@ -42,6 +43,7 @@ export class PaymentsController {
   constructor(private readonly payments: PaymentsService) {}
 
   @Post()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('patient')
   @ApiBearerAuth('JWT')

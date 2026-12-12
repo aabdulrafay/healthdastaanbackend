@@ -9,7 +9,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client } from '@aws-sdk/client-s3';
+import { streamPrivateObject } from '../../common/utils/private-object-stream';
 import * as bcrypt from 'bcrypt';
 import { Readable } from 'stream';
 import { ApprovalStatus, UserStatus, AdminRole, Prisma } from '@prisma/client';
@@ -308,26 +309,12 @@ export class AdminService {
       throw new ServiceUnavailableException('Object storage is not configured in this environment');
     }
 
-    try {
-      const response = await this.s3Client.send(
-        new GetObjectCommand({
-          Bucket: this.bucketName,
-          Key: credential.fileKey,
-        }),
-      );
-      if (!response.Body) {
-        throw new NotFoundException('Credential object is empty or missing in storage');
-      }
-      return {
-        stream: response.Body as Readable,
-        contentType: credential.contentType || 'application/octet-stream',
-        fileName: credential.fileName || 'credential',
-      };
-    } catch (err: any) {
-      if (err instanceof NotFoundException) throw err;
-      this.logger.error(`Failed retrieving practitioner credential ${credentialId}: ${err?.message || err}`);
-      throw new NotFoundException('Credential document could not be retrieved from storage');
-    }
+    const stream = await streamPrivateObject(this.s3Client, this.bucketName, credential.fileKey);
+    return {
+      stream,
+      contentType: credential.contentType || 'application/octet-stream',
+      fileName: credential.fileName || 'credential',
+    };
   }
 
   async approvePractitioner(

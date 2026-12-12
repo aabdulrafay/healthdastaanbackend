@@ -46,6 +46,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       ignoreExpiration: true,
       passReqToCallback: true,
       secretOrKey: secret,
+      algorithms: ['HS256'],
     });
   }
 

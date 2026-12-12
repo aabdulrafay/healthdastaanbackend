@@ -146,6 +146,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ) {
         errorCode = 'RATE_LIMITED';
       }
+    } else if (exception instanceof Error && 'type' in exception &&
+      (exception.type === 'entity.too.large' || exception.type === 'parameters.too.many')) {
+      statusCode = HttpStatus.PAYLOAD_TOO_LARGE;
+      errorCode = 'PAYLOAD_TOO_LARGE';
+      message = errorEntry(errorCode)!.messageEn;
+    } else if (exception instanceof Error && 'type' in exception && exception.type === 'entity.parse.failed') {
+      statusCode = HttpStatus.BAD_REQUEST;
+      errorCode = 'BAD_REQUEST';
+      message = errorEntry(errorCode)!.messageEn;
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       // ADR-BE-004: Anti-Enumeration & database error mapping
       switch (exception.code) {

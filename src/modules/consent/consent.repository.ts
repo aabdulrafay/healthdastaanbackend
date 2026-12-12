@@ -342,7 +342,8 @@ export class ConsentRepository {
     accessType?: ConsentAccessType;
     now?: Date;
     ctx?: DbContext;
-  }) {
+    period?: { start: Date; end: Date };
+  }, transaction?: Prisma.TransactionClient) {
     const now = params.now || new Date();
 
     const allowedDataTypes = [params.dataType];
@@ -358,7 +359,7 @@ export class ConsentRepository {
           : { organizationId: params.granteeId }),
       };
 
-    return this.prisma.withContext(effectiveCtx, (tx) =>
+    const lookup = (tx: Prisma.TransactionClient) =>
       tx.consent.findFirst({
         where: {
           patientId: params.patientId,
@@ -368,11 +369,11 @@ export class ConsentRepository {
           purpose: params.purpose,
           ...(params.accessType ? { accessType: params.accessType } : {}),
           dataType: { in: allowedDataTypes },
-          periodStart: { lte: now },
-          periodEnd: { gte: now },
+          periodStart: { lte: params.period?.end ?? now },
+          periodEnd: { gte: params.period?.start ?? now },
         },
-      }),
-    );
+      });
+    return transaction ? lookup(transaction) : this.prisma.withContext(effectiveCtx, lookup);
   }
 
   /**

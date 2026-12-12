@@ -35,13 +35,15 @@ export interface SendEmailResult {
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
-  private readonly resendApiUrl = 'https://api.resend.com/emails';
+  private readonly resendApiUrl: string;
   private readonly apiKey: string | undefined;
   private readonly defaultFrom: string;
   private readonly frontendUrl: string;
 
   constructor(private readonly configService: ConfigService) {
     this.apiKey = getConfigString(this.configService, 'app.email.apiKey', 'EMAIL_API_KEY');
+    this.resendApiUrl = getConfigString(this.configService, 'app.email.apiUrl', 'EMAIL_API_URL') ||
+      'https://api.resend.com/emails';
 
     this.defaultFrom =
       getConfigString(this.configService, 'app.email.from', 'EMAIL_FROM') ||
@@ -56,7 +58,7 @@ export class MailService {
         'EMAIL_API_KEY is not configured. Outgoing emails will be simulated and logged in development mode.',
       );
     } else {
-      this.logger.log(`MailService initialized with Resend provider (Sender: ${this.defaultFrom})`);
+      this.logger.log('MailService initialized with Resend provider.');
     }
   }
 
@@ -86,7 +88,7 @@ export class MailService {
         );
       } else {
         this.logger.log(
-          `[SIMULATED EMAIL] To: ${this.maskEmail(recipient)} | From: ${this.defaultFrom} | Subject: "HealthDastaan: ${purpose} code (redacted)"`,
+          `[SIMULATED EMAIL] To: ${this.maskEmail(recipient)} | Subject: "HealthDastaan: ${purpose} code (redacted)"`,
         );
       }
       return { success: true, simulated: true };
@@ -218,8 +220,7 @@ export class MailService {
    * Guarantees fail-safe execution (ADR-025, ADR-032): will not crash database transactions.
    */
   async sendEmail(options: SendEmailOptions): Promise<SendEmailResult> {
-    const { to, subject, logSubject, html, text, from = this.defaultFrom, replyTo } = options;
-    const safeSubjectForLog = logSubject || subject;
+    const { to, subject, html, text, from = this.defaultFrom, replyTo } = options;
 
     const recipients = Array.isArray(to) ? to : [to];
     const validRecipients = recipients
@@ -227,17 +228,13 @@ export class MailService {
       .filter((r) => r.includes('@'));
 
     if (validRecipients.length === 0) {
-      this.logger.warn(
-        `Email delivery skipped: No valid recipients provided (Subject: "${safeSubjectForLog}")`,
-      );
+      this.logger.warn('Email delivery skipped because no valid recipient was provided.');
       return { success: false, error: 'No valid recipient email addresses' };
     }
 
     // Fallback mode if no API key configured (e.g., local developer without credentials or unit tests)
     if (!this.apiKey) {
-      this.logger.log(
-        `[SIMULATED EMAIL] To: ${validRecipients.join(', ')} | From: ${from} | Subject: "${safeSubjectForLog}"`,
-      );
+      this.logger.log('[SIMULATED EMAIL] Delivery simulated.');
       return { success: true, simulated: true };
     }
 
@@ -254,9 +251,6 @@ export class MailService {
     const maxAttempts = 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s timeout
-
         const response = await fetch(this.resendApiUrl, {
           method: 'POST',
           headers: {
@@ -264,35 +258,32 @@ export class MailService {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(payload),
-          signal: controller.signal,
+          redirect: 'error',
+          signal: AbortSignal.timeout(6000),
         });
 
-        clearTimeout(timeoutId);
-
         if (!response.ok) {
-          const errorBody = await response.text();
+          await response.body?.cancel();
           if (attempt < maxAttempts && (response.status >= 500 || response.status === 429)) {
             this.logger.warn(
-              `Resend API attempt ${attempt} returned status ${response.status}. Retrying... (${errorBody})`,
+              `Resend API attempt ${attempt} returned status ${response.status}. Retrying...`,
             );
             await new Promise((res) => setTimeout(res, 500));
             continue;
           }
 
           this.logger.warn(
-            `Resend API rejected email delivery (HTTP ${response.status}): ${errorBody}`,
+            `Resend API rejected email delivery (HTTP ${response.status}).`,
           );
-          return { success: false, error: `Resend HTTP ${response.status}: ${errorBody}` };
+          return { success: false, error: `Resend HTTP ${response.status}` };
         }
 
         const data = (await response.json()) as { id?: string };
-        this.logger.log(
-          `Email delivered successfully via Resend [ID: ${data.id || 'ok'}] to: ${validRecipients.join(', ')} | Subject: "${safeSubjectForLog}"`,
-        );
+        this.logger.log('Email delivered via Resend.');
         return { success: true, messageId: data.id };
       } catch (err: any) {
-        const isAbort = err?.name === 'AbortError' || err?.code === 'UND_ERR_CONNECT_TIMEOUT';
-        const errorMsg = isAbort ? 'Request timed out' : err?.message || 'Unknown network error';
+        const isAbort = ['AbortError', 'TimeoutError'].includes(err?.name) || err?.code === 'UND_ERR_CONNECT_TIMEOUT';
+        const errorMsg = isAbort ? 'Request timed out' : 'Network error';
 
         if (attempt < maxAttempts) {
           this.logger.warn(
