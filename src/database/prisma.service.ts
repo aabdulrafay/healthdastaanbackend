@@ -148,9 +148,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     if (ctx.organizationId) validateUuid(ctx.organizationId, 'organizationId');
     if (ctx.patientId) validateUuid(ctx.patientId, 'patientId');
     if (ctx.practitionerId) validateUuid(ctx.practitionerId, 'practitionerId');
-    if (ctx.recordCorrectionRequestId) {
-      validateUuid(ctx.recordCorrectionRequestId, 'recordCorrectionRequestId');
-    }
     if (ctx.authorizedPatientIds && ctx.authorizedPatientIds.length > 0) {
       for (const authId of ctx.authorizedPatientIds) {
         validateUuid(authId, 'authorizedPatientId');
@@ -174,9 +171,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       }
       if (ctx.practitionerId) {
         await tx.$executeRaw`SELECT set_config('app.current_practitioner_id', ${ctx.practitionerId}, true)`;
-      }
-      if (ctx.recordCorrectionRequestId) {
-        await tx.$executeRaw`SELECT set_config('app.record_correction_request_id', ${ctx.recordCorrectionRequestId}, true)`;
       }
       if (ctx.authorizedPatientIds && ctx.authorizedPatientIds.length > 0) {
         const joined = ctx.authorizedPatientIds.join(',');

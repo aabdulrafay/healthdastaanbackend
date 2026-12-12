@@ -1,25 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsEmail,
   IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
   Length,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
-import {
-  IsNormalizedEmail,
-  IsPakistaniMobileNumber,
-  IsPersonName,
-  IsStrongPassword,
-  IsIsoCountryCode,
-  normalizeEmail,
-  normalizeCountryCode,
-  normalizePakistaniPhone,
-  normalizePersonName,
-} from 'src/common/validators';
+import { IsStrongPassword } from 'src/common/validators';
 
 export class RegisterOrganizationDto {
   @ApiProperty({
@@ -48,17 +39,18 @@ export class RegisterOrganizationDto {
     description: 'Official contact email of the organization',
   })
   @IsNotEmpty({ message: 'Official email is required' })
-  @Transform(({ value }) => normalizeEmail(value))
-  @IsNormalizedEmail()
+  @IsEmail({}, { message: 'Official email must be a valid email address' })
+  @MaxLength(255, { message: 'Official email must not exceed 255 characters' })
   official_email: string;
 
   @ApiProperty({
-    example: '0300-1234567',
-    description: 'Pakistani mobile number; stored in E.164 format',
+    example: '+92518463000',
+    description: 'Official telephone / UAN of the organization',
   })
   @IsNotEmpty({ message: 'Phone number is required' })
-  @Transform(({ value }) => normalizePakistaniPhone(value))
-  @IsPakistaniMobileNumber()
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
+    message: 'Official phone must be in valid E.164 format (e.g. +92518463000)',
+  })
   phone: string;
 
   @ApiPropertyOptional({
@@ -85,8 +77,8 @@ export class RegisterOrganizationDto {
   })
   @IsNotEmpty({ message: 'Admin full name is required' })
   @IsString({ message: 'Admin full name must be a string' })
-  @Transform(({ value }) => normalizePersonName(value))
-  @IsPersonName()
+  @MinLength(2, { message: 'Admin full name must be at least 2 characters' })
+  @MaxLength(100, { message: 'Admin full name must not exceed 100 characters' })
   admin_full_name: string;
 
   @ApiProperty({
@@ -94,18 +86,19 @@ export class RegisterOrganizationDto {
     description: 'Email address of the organization admin',
   })
   @IsNotEmpty({ message: 'Admin email is required' })
-  @Transform(({ value }) => normalizeEmail(value))
-  @IsNormalizedEmail()
+  @IsEmail({}, { message: 'Admin email must be a valid email address' })
+  @MaxLength(255, { message: 'Admin email must not exceed 255 characters' })
   admin_email: string;
 
   @ApiProperty({
-    example: '03001234567',
-    description: 'Pakistani mobile number; stored in E.164 format',
+    example: '+923001234567',
+    description: 'Direct mobile phone of the organization admin',
   })
   @IsNotEmpty({ message: 'Admin phone is required' })
   @IsString()
-  @Transform(({ value }) => normalizePakistaniPhone(value))
-  @IsPakistaniMobileNumber()
+  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9})$/, {
+    message: 'Admin phone must be in valid E.164 format (e.g. +923001234567)',
+  })
   admin_phone: string;
 
   @ApiProperty({
@@ -123,7 +116,6 @@ export class RegisterOrganizationDto {
   })
   @IsNotEmpty({ message: 'Nationality code is required' })
   @IsString({ message: 'Nationality code must be a string' })
-  @Transform(({ value }) => normalizeCountryCode(value))
-  @IsIsoCountryCode()
+  @Length(2, 2, { message: 'Nationality code must be exactly 2 uppercase letters (e.g. PK)' })
   nationality_code: string;
 }

@@ -6,8 +6,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { FEATURE_FLAG_KEY } from './feature-flag.decorator';
-import { errorEntry } from 'src/common/utils/api-error.util';
-import { DEFAULT_FEATURE_FLAGS, FeatureFlagsService } from './feature-flags.service';
+import { FeatureFlagsService } from './feature-flags.service';
 
 @Injectable()
 export class FeatureFlagsGuard implements CanActivate {
@@ -28,13 +27,11 @@ export class FeatureFlagsGuard implements CanActivate {
 
     const flagDetails = await this.featureFlagsService.getFlagDetails(requiredFlag);
     if (!flagDetails.isEnabled) {
-      const group = DEFAULT_FEATURE_FLAGS.find(({ key }) => key === requiredFlag)?.serviceGroup;
-      const errorCode = group ? 'SERVICE_TEMPORARILY_DISABLED' : 'FEATURE_DISABLED';
-      throw new ServiceUnavailableException({
-        errorCode,
-        feature: requiredFlag,
-        message: errorEntry(errorCode)!.messageEn,
-      });
+      throw new ServiceUnavailableException(
+        flagDetails.disabledReason
+          ? `Feature '${requiredFlag}' is temporarily disabled: ${flagDetails.disabledReason}`
+          : `Feature '${requiredFlag}' is temporarily disabled for maintenance. Please try again later.`,
+      );
     }
 
     return true;

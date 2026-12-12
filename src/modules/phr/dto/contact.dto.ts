@@ -1,19 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import { Transform } from 'class-transformer';
-import {
-  IsPakistaniMobileNumber,
-  IsPersonName,
-  normalizePakistaniPhone,
-  normalizePersonName,
-} from 'src/common/validators';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 export class CreateContactDto {
   @ApiProperty({ example: 'Fatima Raza', description: 'Contact full name' })
   @IsString()
   @IsNotEmpty()
-  @Transform(({ value }) => normalizePersonName(value))
-  @IsPersonName()
+  @MaxLength(120)
   name: string;
 
   @ApiProperty({ example: 'spouse', description: 'Relationship to patient' })
@@ -22,11 +14,12 @@ export class CreateContactDto {
   @MaxLength(60)
   relationship: string;
 
-  @ApiProperty({ example: '0300-9998877', description: 'Pakistani mobile number; stored in E.164 format' })
+  @ApiProperty({ example: '+923009998877', description: 'Valid E.164 or 7-15 digit phone number' })
   @IsString()
   @IsNotEmpty()
-  @Transform(({ value }) => normalizePakistaniPhone(value))
-  @IsPakistaniMobileNumber()
+  @Matches(/^\+?[1-9]\d{6,14}$/, {
+    message: 'phone must be a valid phone number (7 to 15 digits, optional leading +)',
+  })
   phone: string;
 
   @ApiPropertyOptional({ example: true, default: true })
@@ -40,8 +33,7 @@ export class UpdateContactDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @Transform(({ value }) => normalizePersonName(value))
-  @IsPersonName()
+  @MaxLength(120)
   name?: string;
 
   @ApiPropertyOptional({ example: 'mother' })
@@ -55,8 +47,9 @@ export class UpdateContactDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @Transform(({ value }) => normalizePakistaniPhone(value))
-  @IsPakistaniMobileNumber()
+  @Matches(/^\+?[1-9]\d{6,14}$/, {
+    message: 'phone must be a valid phone number (7 to 15 digits, optional leading +)',
+  })
   phone?: string;
 
   @ApiPropertyOptional({ example: true })

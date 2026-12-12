@@ -38,7 +38,6 @@ import {
   UpdateAdminNameDto,
   UpdateFeatureFlagDto,
   ListAuditLogsQueryDto,
-  RecordPmdcCheckDto,
 } from './dto';
 import { ListOrganizationsQueryDto, UpdateOrganizationStatusDto } from '../organizations/dto';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -323,28 +322,6 @@ export class AdminController {
     file.stream.pipe(res);
   }
 
-  @Post('practitioners/:id/pmdc-register-check')
-  @HttpCode(HttpStatus.OK)
-  @Roles('super_admin', 'verification_admin')
-  @ApiOperation({
-    summary: 'Record a manual PMDC public-register check; no automated lookup is performed',
-  })
-  @ApiParam({ name: 'id', description: 'Practitioner UUID' })
-  @ApiResponse({ status: HttpStatus.OK, description: 'Manual PMDC check recorded' })
-  async recordPmdcRegisterCheck(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: RecordPmdcCheckDto,
-    @CurrentUser() admin: AuthenticatedUser,
-    @Req() req: Request,
-  ) {
-    return this.adminService.recordPmdcRegisterCheck(
-      id,
-      admin.id,
-      dto.reason,
-      this.getClientIp(req),
-    );
-  }
-
   @Post('practitioners/:id/approve')
   @HttpCode(HttpStatus.OK)
   @Roles('super_admin', 'verification_admin')
@@ -375,13 +352,7 @@ export class AdminController {
     @CurrentUser() admin: AuthenticatedUser,
     @Req() req: Request,
   ): Promise<PractitionerDecisionResponseDto> {
-    return this.adminService.approvePractitioner(
-      id,
-      admin.id,
-      dto?.reason,
-      this.getClientIp(req),
-      dto?.acceptOtherQualification,
-    );
+    return this.adminService.approvePractitioner(id, admin.id, dto?.reason, this.getClientIp(req));
   }
 
   @Post('practitioners/:id/reject')

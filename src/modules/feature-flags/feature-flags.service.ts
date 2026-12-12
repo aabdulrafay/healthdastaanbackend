@@ -5,7 +5,6 @@ import {
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
-import { errorEntry } from 'src/common/utils/api-error.util';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditOutcome, SystemFeatureFlag } from '@prisma/client';
@@ -19,8 +18,6 @@ export interface FeatureFlagDescriptor {
   isProtected: boolean;
   protectedReason: string | null;
   affectedApis: string[];
-  internal?: boolean;
-  serviceGroup?: boolean;
 }
 
 export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
@@ -46,7 +43,6 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
   },
   {
     key: 'auth.login',
-    internal: true,
     name: 'User Login Authentication',
     description:
       'Core credential authentication across patient, doctor, organization, and admin portals',
@@ -69,7 +65,6 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
   },
   {
     key: 'appointments',
-    serviceGroup: true,
     name: 'Appointments Scheduling & Lifecycle',
     description:
       'Doctor availability slots, directory slot browsing, atomic appointment booking, cancellation, and consultation completion',
@@ -88,18 +83,7 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
     ],
   },
   {
-    key: 'payments',
-    name: 'Test-mode appointment payments',
-    description: 'Allow patients to start a mock checkout for appointments',
-    category: 'telehealth',
-    criticality: 'medium',
-    isProtected: false,
-    protectedReason: null,
-    affectedApis: ['/v1/appointments', '/v1/payments'],
-  },
-  {
     key: 'appointments.create',
-    internal: true,
     name: 'Appointment Booking Creation',
     description: 'Legacy alias reserved for consultation appointment booking',
     category: 'telehealth',
@@ -140,7 +124,6 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
   },
   {
     key: 'consents.withdraw',
-    internal: true,
     name: 'Patient Consent Withdrawal',
     description:
       'Mandatory patient privacy safeguard for immediate consent revocation and embedding purge',
@@ -311,32 +294,6 @@ export class FeatureFlagsService implements OnModuleInit {
     return flags.map((flag) => this.enrichFlagRecord(flag));
   }
 
-  private publicCatalogue?: Awaited<ReturnType<FeatureFlagsService['loadPublicCatalogue']>>;
-  private publicCatalogueUntil = 0;
-
-  private async loadPublicCatalogue() {
-    const entries = DEFAULT_FEATURE_FLAGS.filter((flag) => !flag.internal);
-    const flags = await this.prisma.systemFeatureFlag.findMany({
-      where: { key: { in: entries.map((entry) => entry.key) } },
-      select: { key: true, isEnabled: true },
-    });
-    const effective = new Map(flags.map((flag) => [flag.key, flag.isEnabled]));
-    return entries.map(({ key, serviceGroup }) => {
-      const enabled = effective.get(key) ?? false;
-      const code = serviceGroup ? 'SERVICE_TEMPORARILY_DISABLED' : 'FEATURE_DISABLED';
-      return { key, enabled, message: enabled ? null : errorEntry(code)!.messageEn };
-    });
-  }
-
-  async getPublicCatalogue() {
-    const now = Date.now();
-    if (!this.publicCatalogue || now >= this.publicCatalogueUntil) {
-      this.publicCatalogue = await this.loadPublicCatalogue();
-      this.publicCatalogueUntil = now + 60_000;
-    }
-    return this.publicCatalogue;
-  }
-
   async setFlagStatus(
     key: string,
     isEnabled: boolean,
@@ -417,7 +374,6 @@ export class FeatureFlagsService implements OnModuleInit {
 
     this.lastRefreshedAt = 0;
     this.cache.delete(key);
-    this.publicCatalogueUntil = 0;
 
     this.logger.log(
       `[Feature Flag] Flag '${key}' ${isEnabled ? 'ENABLED' : 'DISABLED'} by admin ${adminUserId || 'system'}`,

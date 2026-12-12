@@ -1,7 +1,6 @@
 import { IsNotEmpty, IsString, IsOptional, IsEnum, MinLength, IsIn } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsLoginIdentifier, normalizeLoginIdentifier } from 'src/common/validators';
 
 export class LoginDto {
   @ApiProperty({
@@ -10,8 +9,7 @@ export class LoginDto {
   })
   @IsNotEmpty({ message: 'Email, phone number, or CNIC is required' })
   @IsString()
-  @Transform(({ value }) => normalizeLoginIdentifier(value))
-  @IsLoginIdentifier()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   identifier: string;
 
   @ApiProperty({ example: 'SecurePassword123!', description: 'Account password' })

@@ -37,13 +37,6 @@ export class HapiFhirClient {
     return headers;
   }
 
-  private resourceUrl(resourceType: string, id: string): string {
-    if (!/^[A-Z][A-Za-z0-9]*$/.test(resourceType) || !/^[A-Za-z0-9.-]{1,64}$/.test(id) || id === '.' || id === '..') {
-      throw new Error('Invalid FHIR resource reference.');
-    }
-    return this.baseUrl + '/' + resourceType + '/' + id;
-  }
-
   /**
    * Health check / ping against HAPI FHIR CapabilityStatement (GET /metadata)
    */
@@ -53,7 +46,6 @@ export class HapiFhirClient {
       const response = await fetch(`${this.baseUrl}/metadata`, {
         method: 'GET',
         headers: this.getHeaders(),
-        redirect: 'error',
         signal: AbortSignal.timeout(5000),
       });
 
@@ -62,8 +54,8 @@ export class HapiFhirClient {
         return { status: 'up', latencyMs };
       }
       return { status: 'down', latencyMs, error: `HAPI FHIR responded with ${response.status}` };
-    } catch {
-      return { status: 'down', latencyMs: Date.now() - start, error: 'FHIR server connection failed' };
+    } catch (err: any) {
+      return { status: 'down', latencyMs: Date.now() - start, error: err.message };
     }
   }
 
@@ -75,25 +67,26 @@ export class HapiFhirClient {
       throw new Error(`Cannot PUT FHIR resource without an id: ${resource.resourceType}`);
     }
 
-    const url = this.resourceUrl(resource.resourceType, resource.id);
+    const url = `${this.baseUrl}/${resource.resourceType}/${resource.id}`;
+    this.logger.debug(`Sending ${resource.resourceType}/${resource.id} to HAPI FHIR: ${url}`);
 
     try {
       const response = await fetch(url, {
         method: 'PUT',
         headers: this.getHeaders(),
         body: JSON.stringify(resource),
-        redirect: 'error',
         signal: AbortSignal.timeout(10000),
       });
 
       if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`HAPI FHIR PUT failed (HTTP ${response.status})`);
+        const errorText = await response.text();
+        this.logger.error(`Failed to PUT to HAPI FHIR (${response.status}): ${errorText}`);
+        throw new Error(`HAPI FHIR PUT failed (${response.status}): ${errorText}`);
       }
 
       return (await response.json()) as T;
     } catch (error: any) {
-      this.logger.error('HAPI FHIR PUT request failed.');
+      this.logger.error(`HAPI FHIR communication failure on PUT ${url}: ${error.message}`);
       throw error;
     }
   }
@@ -105,12 +98,11 @@ export class HapiFhirClient {
     resourceType: string,
     id: string,
   ): Promise<T | null> {
-    const url = this.resourceUrl(resourceType, id);
+    const url = `${this.baseUrl}/${resourceType}/${id}`;
     try {
       const response = await fetch(url, {
         method: 'GET',
         headers: this.getHeaders(),
-        redirect: 'error',
         signal: AbortSignal.timeout(10000),
       });
 
@@ -119,13 +111,13 @@ export class HapiFhirClient {
       }
 
       if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`HAPI FHIR GET failed (HTTP ${response.status})`);
+        const errorText = await response.text();
+        throw new Error(`HAPI FHIR GET failed (${response.status}): ${errorText}`);
       }
 
       return (await response.json()) as T;
     } catch (error: any) {
-      this.logger.error('HAPI FHIR GET request failed.');
+      this.logger.error(`HAPI FHIR communication failure on GET ${url}: ${error.message}`);
       throw error;
     }
   }
@@ -134,18 +126,17 @@ export class HapiFhirClient {
    * Soft-delete or remove a resource on HAPI FHIR via DELETE /<resourceType>/<id>
    */
   async deleteResource(resourceType: string, id: string): Promise<boolean> {
-    const url = this.resourceUrl(resourceType, id);
+    const url = `${this.baseUrl}/${resourceType}/${id}`;
     try {
       const response = await fetch(url, {
         method: 'DELETE',
         headers: this.getHeaders(),
-        redirect: 'error',
         signal: AbortSignal.timeout(10000),
       });
 
       return response.ok || response.status === 204;
     } catch (error: any) {
-      this.logger.error('HAPI FHIR DELETE request failed.');
+      this.logger.error(`HAPI FHIR communication failure on DELETE ${url}: ${error.message}`);
       return false;
     }
   }

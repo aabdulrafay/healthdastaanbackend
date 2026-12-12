@@ -1,6 +1,6 @@
 # Appointments & Scheduling API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/practitioners/me/slots*`, `/v1/practitioners/me/appointments`, `/v1/directory/practitioners/:id/slots`, and `/v1/appointments/*`
+> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/practitioners/me/slots*`, `/v1/practitioners/me/appointments`, `/v1/directory/practitioners/:id/slots`, and `/v1/appointments/*`
 
 Controllers: `src/modules/appointments/appointments.controller.ts` · Guards: `JwtAuthGuard`, `RolesGuard`, `FeatureFlagsGuard` (`appointments`) · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -38,19 +38,3 @@ Controllers: `src/modules/appointments/appointments.controller.ts` · Guards: `J
 - `409 SLOT_ALREADY_BOOKED`: Slot is already reserved (booking race or attempting to delete a booked slot).
 - `400 APPOINTMENT_NOT_CANCELLABLE`: Cancellation attempted at/after `startTime` or on an already closed appointment.
 - `400 APPOINTMENT_NOT_COMPLETABLE`: Completion attempted before `startTime` or on an inactive/cancelled/fulfilled appointment.
-
-## Test-mode appointment payments (CR-02-07)
-
-Payment endpoints use the v1 success envelope. Patients can send `paymentMethod` on `POST /v1/appointments`. Omission preserves legacy booking and leaves payment untracked. `pay_at_clinic` keeps the appointment booked and creates a pending clinic payment. `online_test` reserves a slot as `pending_payment` until the hold deadline or the appointment start time, whichever is earlier. It requires a valid PKR fee. An online booking request falls back to the clinic when `payments` is disabled. Payment-specific appointment responses include `paymentStatus` and patient responses during a hold include `paymentHoldUntil`.
-
-| Request | Access | Result |
-|---|---|---|
-| `POST /v1/payments` | Owning patient | Submit `{ appointmentId, idempotencyKey }` for an active hold. Returns a mock checkout reference and payment summary. Reuse the original 1–128 character letters, digits, underscore or hyphen key to retry. |
-| `POST /v1/payments/:id/test-result` | Owning patient | TEST MODE. Submit `{ outcome: 'success' \| 'failure' \| 'cancel' }`. Simulates a signed webhook. Returns `404` for a non-mock provider. |
-| `POST /v1/payments/webhook/mock` | Mock provider HMAC | Send the raw JSON `{ reference, outcome }` with the hex HMAC-SHA256 in `X-Payment-Signature`. Returns `{ received: true }` within the success envelope. Invalid signatures or signed events that fail validation return `401 PAYMENT_WEBHOOK_INVALID`. |
-| `GET /v1/payments/:id` | Owning patient | Returns id, appointment ID, amount in paisa, currency, method, status, checkout reference and paid time. |
-| `GET /v1/payments/appointments/:id/status` | Owning patient, assigned doctor or appointment organization staff | Returns only `{ status }` within the envelope. Status can be null for a legacy appointment. |
-| `POST /v1/payments/appointments/:id/paid-at-clinic` | Assigned doctor or appointment organization staff | Records clinic payment and returns status only. Repeating the request does not generate another audit event. |
-| `GET /v1/admin/payments` | MFA-verified support, compliance or super admin | Read-only payment summaries with pagination. |
-
-Online checkout and test simulation return `503 FEATURE_DISABLED` with `feature: payments` when disabled. The verified webhook can still settle existing payment attempts. A repeated verified result leaves the stored state unchanged. Cancellation of a recorded clinic payment records a refund pending manual handling. Existing booked and fulfilled appointment flows retain the original completion and encounter behavior.

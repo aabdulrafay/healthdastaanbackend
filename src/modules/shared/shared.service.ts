@@ -23,7 +23,6 @@ import { PhrRepository } from '../phr/phr.repository';
 import { PhrService } from '../phr/phr.service';
 import { AuditService } from '../audit/audit.service';
 import { queueFhirSyncInTx } from '../fhir/outbox.util';
-import { normalizeVitalObservation } from 'src/common/validators/vital-observation.util';
 import { SharedCreateConditionDto, SharedCreateObservationDto } from './dto/shared.dto';
 
 @Injectable()
@@ -566,12 +565,11 @@ export class SharedService {
       async (tx) => {
         const patientExists = await tx.patient.findUnique({
           where: { id: patientId },
-          select: { id: true, dob: true },
+          select: { id: true },
         });
         if (!patientExists) {
           throw new NotFoundException(`Patient with ID '${patientId}' not found`);
         }
-        const normalized = normalizeVitalObservation(dto, patientExists.dob);
 
         const obs = await tx.observation.create({
           data: {
@@ -582,15 +580,15 @@ export class SharedService {
             code: dto.code.trim(),
             codeSystem: dto.codeSystem?.trim() || null,
             codeDisplay: dto.codeDisplay?.trim() || null,
-            valueNumeric: normalized.valueNumeric,
+            valueNumeric: dto.valueNumeric ?? null,
             valueString: dto.valueString?.trim() || null,
-            unit: normalized.unit,
-            unitCode: normalized.unitCode,
+            unit: dto.unit?.trim() || null,
+            unitCode: dto.unitCode?.trim() || null,
             status: dto.status || ObservationStatus.final,
-            components: normalized.components || undefined,
+            components: dto.components || undefined,
             referenceLow: dto.referenceLow ?? null,
             referenceHigh: dto.referenceHigh ?? null,
-            effectiveTime: normalized.effectiveTime,
+            effectiveTime: dto.effectiveTime ? new Date(dto.effectiveTime) : new Date(),
             isActive: true,
           },
         });

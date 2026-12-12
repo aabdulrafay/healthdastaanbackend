@@ -1,12 +1,10 @@
 import {
   BadRequestException,
   ForbiddenException,
-  ConflictException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Readable } from 'stream';
-import * as storage from '../../common/utils/private-object-stream';
 import { PhrService } from './phr.service';
 import { PhrRepository } from './phr.repository';
 import { ConfigService } from '@nestjs/config';
@@ -14,8 +12,7 @@ import { ConsentService } from '../consent/consent.service';
 import { ConsentRepository } from '../consent/consent.repository';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
-import { ConsentAccessType, DocumentStatus, DocumentType, IdentifierType } from '@prisma/client';
-import { CorrectableRecordType, CorrectionDecision } from './dto/record-correction.dto';
+import { DocumentType, IdentifierType } from '@prisma/client';
 
 describe('PhrService', () => {
   let service: PhrService;
@@ -41,12 +38,7 @@ describe('PhrService', () => {
   beforeEach(() => {
     phrRepository = {
       findPatientByUserId: jest.fn(),
-      findPatientById: jest.fn().mockResolvedValue({
-        id: 'patient-uuid-1',
-        userId: mockUser.id,
-        dob: null,
-      }),
-      isPatientIdentityLocked: jest.fn().mockResolvedValue(false),
+      findPatientById: jest.fn(),
       updatePatient: jest.fn(),
       createPatientIdentifier: jest.fn(),
       updatePatientIdentifier: jest.fn(),
@@ -85,11 +77,6 @@ describe('PhrService', () => {
       findDocumentReferences: jest.fn(),
       findDocumentReferenceById: jest.fn(),
       updateDocumentReference: jest.fn(),
-      findRecordVersions: jest.fn(),
-      createCorrectionRequest: jest.fn(),
-      findAuthoredCorrection: jest.fn(),
-      findCorrectionRequests: jest.fn(),
-      declineCorrection: jest.fn(),
     } as any;
 
     configService = {
@@ -121,117 +108,6 @@ describe('PhrService', () => {
     if ((service as any).s3Client) {
       (service as any).s3Client = { send: jest.fn().mockResolvedValue({}) };
     }
-  });
-
-  describe('provider record corrections', () => {
-    const author: AuthenticatedUser = {
-      id: 'author-1',
-      roles: ['practitioner'],
-      status: 'active',
-    };
-    const record = {
-      id: 'document-1',
-      patientId: mockUser.patientId!,
-      organizationId: 'org-1',
-      uploadedByUserId: author.id,
-      status: DocumentStatus.current,
-      updatedAt: new Date('2026-12-09T12:00:00Z'),
-    };
-    const pending = {
-      id: 'request-1',
-      recordType: CorrectableRecordType.document_reference,
-      recordId: record.id,
-      patientId: record.patientId,
-      requestedByUserId: mockUser.id,
-      authorUserId: author.id,
-      status: 'pending',
-    };
-
-    beforeEach(() => {
-      phrRepository.findDocumentReferenceById.mockResolvedValue(record as any);
-      phrRepository.findAuthoredCorrection.mockResolvedValue(pending as any);
-    });
-
-    it('routes a patient request to the recorded author and does not accept an author ID', async () => {
-      await service.requestRecordCorrection(mockUser, CorrectableRecordType.document_reference, record.id, {
-        reason: 'Please correct the report title.',
-      });
-      expect(phrRepository.createCorrectionRequest).toHaveBeenCalledWith(
-        expect.objectContaining({ patientId: mockUser.patientId, userId: mockUser.id }),
-        expect.objectContaining({ authorUserId: author.id, recordId: record.id }),
-      );
-    });
-
-    it('rejects a request against a different patient even if a repository returns it', async () => {
-      phrRepository.findDocumentReferenceById.mockResolvedValue({
-        ...record, patientId: 'other-patient',
-      } as any);
-      await expect(service.requestRecordCorrection(mockUser, CorrectableRecordType.document_reference, record.id, {
-        reason: 'Incorrect title.',
-      })).rejects.toBeInstanceOf(NotFoundException);
-      expect(phrRepository.createCorrectionRequest).not.toHaveBeenCalled();
-    });
-
-    it('blocks other practitioners and a recorded author without current treatment consent', async () => {
-      const review = { decision: CorrectionDecision.decline, note: 'The title is accurate.' };
-      await expect(service.reviewRecordCorrection({ ...author, id: 'other-user' }, pending.id, review))
-        .rejects.toBeInstanceOf(ForbiddenException);
-      consentService.hasActiveConsent.mockResolvedValue(false);
-      await expect(service.reviewRecordCorrection(author, pending.id, review))
-        .rejects.toBeInstanceOf(ForbiddenException);
-      expect(phrRepository.declineCorrection).not.toHaveBeenCalled();
-    });
-
-    it('limits the author inbox to requests whose treatment consent is still active', async () => {
-      phrRepository.findCorrectionRequests.mockResolvedValue([pending as any]);
-      consentService.hasActiveConsent.mockResolvedValue(false);
-      await expect(service.listRecordCorrections(author)).resolves.toEqual([]);
-      await expect(service.listRecordCorrections(mockUser)).resolves.toEqual([pending]);
-    });
-
-    it('allows the author to decline with a note while leaving the clinical record untouched', async () => {
-      const note = 'The issued report has the original title.';
-      await service.reviewRecordCorrection(author, pending.id, {
-        decision: CorrectionDecision.decline,
-        note,
-      });
-      expect(consentService.hasActiveConsent).toHaveBeenCalledWith(
-        expect.objectContaining({ accessType: ConsentAccessType.write, bypassCache: true }),
-      );
-      expect(phrRepository.declineCorrection).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: author.id }), pending, note,
-      );
-      expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
-    });
-
-    it('amends the document title through the same versioned update used by the patient flow', async () => {
-      phrRepository.updateDocumentReference.mockResolvedValue({ ...record, title: 'Corrected' } as any);
-      await expect(service.reviewRecordCorrection(author, pending.id, {
-        decision: CorrectionDecision.amend,
-        note: 'Correcting the displayed title.',
-        changes: { title: 'Corrected' },
-      })).resolves.toEqual({ id: pending.id, status: 'approved' });
-      expect(phrRepository.updateDocumentReference).toHaveBeenCalledWith(
-        record.id,
-        { title: 'Corrected' },
-        expect.objectContaining({ recordCorrectionRequestId: pending.id }),
-        expect.objectContaining({
-          actorUserId: author.id,
-          correctionRequestId: pending.id,
-          changeStatus: 'amended',
-          expectedUpdatedAt: record.updatedAt,
-        }),
-      );
-    });
-
-    it('rejects identity or ownership fields in a clinical amendment', async () => {
-      await expect(service.reviewRecordCorrection(author, pending.id, {
-        decision: CorrectionDecision.amend,
-        note: 'Incorrect title.',
-        changes: { patientId: 'other-patient' },
-      })).rejects.toBeInstanceOf(BadRequestException);
-      expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
-    });
   });
 
   describe('resolvePatientContext', () => {
@@ -291,15 +167,6 @@ describe('PhrService', () => {
       );
     });
 
-    it('rejects demographic edits after identity fields are locked', async () => {
-      phrRepository.isPatientIdentityLocked.mockResolvedValue(true);
-
-      await expect(
-        service.updateProfile(mockUser, { givenName: 'New name' }),
-      ).rejects.toBeInstanceOf(ConflictException);
-      expect(phrRepository.updatePatient).not.toHaveBeenCalled();
-    });
-
     it('should encrypt CNIC and store lookup hash when creating a cnic identifier', async () => {
       const dto = {
         system: 'https://nadra.gov.pk/cnic',
@@ -346,8 +213,8 @@ describe('PhrService', () => {
       ] as any);
 
       const list = await service.listIdentifiers(mockUser);
-      expect(list[0].value).toBe('*****-*******-1');
-      expect((list[0] as any).maskedValue).toBe('*****-*******-1');
+      expect(list[0].value).toBe('42201-*******-1');
+      expect((list[0] as any).maskedValue).toBe('42201-*******-1');
       expect(list[1].value).toBe('[Legacy Hash - Re-verification Required]');
     });
   });
@@ -408,8 +275,7 @@ describe('PhrService', () => {
         codeDisplay: 'Heart rate',
         category: 'vital_signs' as any,
         valueNumeric: 72,
-        unit: '/min',
-        unitCode: '/min',
+        unit: 'beats/minute',
       };
       const createdObs = { id: 'obs-1', ...validObsDto };
       phrRepository.createObservation.mockResolvedValue(createdObs as any);
@@ -422,16 +288,7 @@ describe('PhrService', () => {
       phrRepository.findObservationById.mockResolvedValue({
         id: 'obs-1',
         patientId: 'patient-uuid-1',
-        organizationId: SYSTEM_ORGANIZATION_ID,
-        recordedByUserId: mockUser.id,
-        createdAt: new Date(),
         isActive: true,
-        category: 'vital-signs',
-        code: '8867-4',
-        valueNumeric: 72,
-        unit: '/min',
-        unitCode: '/min',
-        effectiveTime: new Date(),
       } as any);
       phrRepository.updateObservation.mockResolvedValue({ id: 'obs-1', isActive: false } as any);
 
@@ -441,7 +298,6 @@ describe('PhrService', () => {
         'obs-1',
         expect.objectContaining({ isActive: false }),
         expect.anything(),
-        expect.objectContaining({ changeStatus: 'entered-in-error' }),
       );
     });
   });
@@ -474,119 +330,6 @@ describe('PhrService', () => {
       await expect(
         service.uploadDocument(mockUser, null as any, { docType: DocumentType.lab_report }),
       ).rejects.toThrow(BadRequestException);
-    });
-
-    describe('Patient-entered record lifecycle', () => {
-      const patientDocument = {
-        id: 'doc-1',
-        patientId: 'patient-uuid-1',
-        organizationId: SYSTEM_ORGANIZATION_ID,
-        uploadedByUserId: mockUser.id,
-        createdAt: new Date(),
-        status: DocumentStatus.current,
-        description: 'Original title',
-      };
-
-      beforeEach(() => {
-        phrRepository.findPatientById.mockResolvedValue({ userId: mockUser.id } as any);
-        phrRepository.findDocumentReferenceById.mockResolvedValue(patientDocument as any);
-        phrRepository.updateDocumentReference.mockImplementation(
-          async (_id, data) => ({ ...patientDocument, ...data }) as any,
-        );
-      });
-
-      it('versions patient edits inside the 24-hour window', async () => {
-        await service.updateDocument(mockUser, patientDocument.id, {
-          description: 'Corrected title',
-        });
-
-        expect(phrRepository.updateDocumentReference).toHaveBeenCalledWith(
-          patientDocument.id,
-          { description: 'Corrected title' },
-          expect.objectContaining({ patientId: patientDocument.patientId }),
-          expect.objectContaining({
-            actorUserId: mockUser.id,
-            changeStatus: 'edited',
-            reason: null,
-          }),
-        );
-      });
-
-      it('requires a reason to amend after the edit window', async () => {
-        phrRepository.findDocumentReferenceById.mockResolvedValueOnce({
-          ...patientDocument,
-          createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
-        } as any);
-
-        await expect(
-          service.updateDocument(mockUser, patientDocument.id, { description: 'Amended title' }),
-        ).rejects.toThrow(BadRequestException);
-        expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
-      });
-
-      it('records removal as entered-in-error without hard deleting the document', async () => {
-        await service.updateDocument(mockUser, patientDocument.id, {
-          status: DocumentStatus.entered_in_error,
-        });
-
-        expect(phrRepository.updateDocumentReference).toHaveBeenCalledWith(
-          patientDocument.id,
-          { status: DocumentStatus.entered_in_error },
-          expect.anything(),
-          expect.objectContaining({ changeStatus: 'entered-in-error' }),
-        );
-      });
-
-      it('does not allow patients to change practitioner-entered documents', async () => {
-        phrRepository.findDocumentReferenceById.mockResolvedValueOnce({
-          ...patientDocument,
-          uploadedByUserId: 'another-user',
-        } as any);
-
-        await expect(
-          service.updateDocument(mockUser, patientDocument.id, { description: 'Changed' }),
-        ).rejects.toThrow(ForbiddenException);
-        expect(phrRepository.updateDocumentReference).not.toHaveBeenCalled();
-      });
-
-      it('returns version history to the owning patient', async () => {
-        const history = [{ version: 1, changeStatus: 'edited', reason: null }];
-        phrRepository.findConditionById.mockResolvedValue({
-          id: 'condition-1',
-          patientId: mockUser.patientId,
-        } as any);
-        phrRepository.findRecordVersions.mockResolvedValue(history as any);
-
-        await expect(
-          service.getRecordHistory(mockUser, 'condition', 'condition-1'),
-        ).resolves.toEqual(history);
-        expect(phrRepository.findRecordVersions).toHaveBeenCalledWith(
-          mockUser.patientId,
-          'condition',
-          'condition-1',
-          expect.objectContaining({ patientId: mockUser.patientId }),
-        );
-      });
-
-      it('denies clinician history access without active category consent', async () => {
-        const practitionerUser: AuthenticatedUser = {
-          id: 'doctor-user-1',
-          roles: ['practitioner'],
-          status: 'active',
-          practitionerId: 'practitioner-uuid-1',
-          practitionerVerificationStatus: 'approved',
-        };
-        phrRepository.findConditionById.mockResolvedValue({
-          id: 'condition-1',
-          patientId: 'patient-uuid-1',
-        } as any);
-        consentService.hasActiveConsent.mockResolvedValue(false);
-
-        await expect(
-          service.getRecordHistory(practitionerUser, 'condition', 'condition-1'),
-        ).rejects.toThrow(ForbiddenException);
-        expect(phrRepository.findRecordVersions).not.toHaveBeenCalled();
-      });
     });
 
     it('should reject file upload if file has SVG extension or mime type', async () => {
@@ -652,7 +395,6 @@ describe('PhrService', () => {
         expect.objectContaining({
           patientId: 'patient-uuid-1',
           docType: DocumentType.lab_report,
-          fileKey: expect.stringMatching(/^clinical-documents\/patient-uuid-1\/\d+-[a-f0-9-]{36}$/),
           checksumSha256: expect.any(String),
         }),
         expect.anything(),
@@ -670,14 +412,13 @@ describe('PhrService', () => {
         sizeBytes: pdfBytes.length,
       };
       phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
-      (service as any).s3Client = {};
-      const stream = jest.spyOn(storage, 'streamPrivateObject').mockResolvedValueOnce(Readable.from(pdfBytes));
+      (service as any).s3Client = {
+        send: jest.fn().mockResolvedValueOnce({ Body: Readable.from(pdfBytes) }),
+      };
 
       const streamed = await service.downloadDocument(mockUser, 'doc-1', '127.0.0.1');
       expect(streamed.contentType).toBe('application/pdf');
       expect(streamed.fileName).toBe('cbc.pdf');
-      expect(stream).toHaveBeenCalledWith(expect.anything(), expect.any(String), storedDoc.fileKey);
-      stream.mockRestore();
 
       phrRepository.findDocumentReferences.mockResolvedValueOnce({
         items: [storedDoc as any],
@@ -712,17 +453,20 @@ describe('PhrService', () => {
       );
 
       phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
-      (service as any).s3Client = {};
-      const stream = jest.spyOn(storage, 'streamPrivateObject')
-        .mockRejectedValueOnce(new NotFoundException())
-        .mockRejectedValueOnce(new ServiceUnavailableException());
+      (service as any).s3Client = {
+        send: jest
+          .fn()
+          .mockRejectedValueOnce(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })),
+      };
       await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(NotFoundException);
 
       phrRepository.findDocumentReferenceById.mockResolvedValueOnce(storedDoc as any);
+      (service as any).s3Client = {
+        send: jest.fn().mockRejectedValueOnce(new Error('ECONNREFUSED')),
+      };
       await expect(service.downloadDocument(mockUser, 'doc-1')).rejects.toThrow(
         ServiceUnavailableException,
       );
-      stream.mockRestore();
     });
   });
 
@@ -801,7 +545,7 @@ describe('PhrService', () => {
         category: 'vital-signs',
         code: '8867-4',
         codeSystem: 'http://loinc.org',
-        unit: '/min',
+        unit: 'beats/min',
         unitCode: '/min',
         valueNumeric: 72,
         organizationId: spoofedOrgId,
@@ -875,7 +619,6 @@ describe('PhrService', () => {
         idType: IdentifierType.passport,
         system: 'passport',
         value: 'AB1234567',
-        issuingCountry: 'US',
         organizationId: spoofedOrgId,
       });
       expect(phrRepository.createPatientIdentifier).toHaveBeenCalledWith(

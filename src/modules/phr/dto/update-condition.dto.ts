@@ -1,14 +1,8 @@
-import { IsOptional, IsEnum, IsDateString, IsString, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsOptional, IsEnum, IsDateString, IsString, MaxLength } from 'class-validator';
 import { ConditionClinicalStatus, ConditionVerificationStatus } from '@prisma/client';
 
 export class UpdateConditionDto {
-  @ApiPropertyOptional({ example: 'Corrected following a new assessment' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(1000)
-  reason?: string;
-
   @ApiPropertyOptional({
     enum: ConditionClinicalStatus,
     example: ConditionClinicalStatus.resolved,

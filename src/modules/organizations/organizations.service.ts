@@ -10,7 +10,6 @@ import {
   Logger,
   Optional,
   ServiceUnavailableException,
-  InternalServerErrorException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
@@ -74,7 +73,10 @@ export class OrganizationsService {
     const country = dto.nationality_code.toUpperCase().slice(0, 2);
 
     if (!this.authService) {
-      throw new InternalServerErrorException('Registration security service is unavailable');
+      throw new BadRequestException({
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        message: 'Registration security service is unavailable',
+      });
     }
     await this.authService.assertRegistrationContactsAvailable(
       'organization',
@@ -107,7 +109,10 @@ export class OrganizationsService {
     const challengeTtlSeconds = 600;
 
     if (!this.authRepository) {
-      throw new InternalServerErrorException('Pending registration repository is unavailable');
+      throw new BadRequestException({
+        errorCode: 'INTERNAL_SERVER_ERROR',
+        message: 'Pending registration repository is unavailable',
+      });
     }
 
     await this.authRepository.cleanupExpiredPendingRegistrations();
@@ -394,8 +399,8 @@ export class OrganizationsService {
 
   async authenticateClientCredentials(clientId: string, clientSecret: string, ipAddress?: string) {
     const client = await this.orgRepository.findApiClientByClientId(clientId);
-    if (!client) {
-      throw new UnauthorizedException('Invalid client credentials');
+    if (!client || client.status !== 'active') {
+      throw new UnauthorizedException('Invalid client credentials or inactive API client');
     }
 
     const isMatch = await bcrypt.compare(clientSecret, client.secretHash);
@@ -403,11 +408,10 @@ export class OrganizationsService {
       throw new UnauthorizedException('Invalid client credentials');
     }
 
-    if (client.status !== 'active' || client.organization.status !== OrganizationStatus.verified) {
-      throw new ForbiddenException({
-        errorCode: 'API_CLIENT_DISABLED',
-        message: 'Your API client is disabled. Contact support for assistance.',
-      });
+    if (client.organization.status !== OrganizationStatus.verified) {
+      throw new ForbiddenException(
+        `Organization '${client.organization.name}' is not in verified status (current status: ${client.organization.status})`,
+      );
     }
 
     await this.orgRepository.updateApiClientLastUsed(client.id);
