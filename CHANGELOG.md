@@ -8,6 +8,12 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Accepted stored UCUM Celsius when editing or soft-removing a temperature observation.
+- Enforced mapped practitioner reference completeness, preserved recorded qualification years on profile changes, and returned the shared PMDC validation error for invalid registration changes.
+- Corrected the correction-request API inventory and packaged the additive B6 migrations, legacy preflight and recovery notes for approval.
+
 ### Security
 
 - Restricted CORS to explicitly configured origins, disabled production Swagger, pinned JWT signing and verification to HS256, and added body size limits.

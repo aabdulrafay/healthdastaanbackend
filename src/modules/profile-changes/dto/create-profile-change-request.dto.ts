@@ -31,7 +31,9 @@ export class CreateProfileChangeRequestDto {
   ])
   field: string;
 
-  @ApiProperty({ description: 'Requested value; identity_number is encrypted before storage.' })
+  @ApiProperty({
+    description: 'Requested value. Identity numbers are encrypted before storage. For qualifications, send an array of qualification codes or objects with qualificationCode and qualificationYear. Omitting the year on a retained code preserves its recorded year.',
+  })
   @Allow()
   newValue: unknown;
 

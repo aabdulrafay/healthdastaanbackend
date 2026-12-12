@@ -995,6 +995,61 @@ describe('AuthService', () => {
     });
   });
 
+  describe('practitioner reference profile completion', () => {
+    const category = {
+      active: true,
+      qualifications: [{ qualificationCode: 'approved-qualification' }],
+      specializations: [{ specializationCode: 'approved-specialization' }],
+    };
+    const legacy = {
+      ...mockPractitionerUser.practitioner,
+      category: 'legacy-category',
+      categoryReferenceCode: null,
+      qualification: 'Legacy qualification',
+      registrationAuthority: 'PMDC',
+      registrationNumber: '1234-P',
+      verificationStatus: 'approved',
+      credentials: [{ id: 'credential-1' }],
+      roles: [{ isActive: true, feeAmount: 0, specialtyCode: 'legacy-specialty', organization: { address: 'Clinic' } }],
+    };
+    const mapped = {
+      ...legacy,
+      category: null,
+      qualification: null,
+      categoryReferenceCode: 'mapped-category',
+      categoryReference: category,
+      qualifications: category.qualifications,
+      specializations: category.specializations,
+      roles: [{ ...legacy.roles[0], specialtyCode: null }],
+    };
+
+    it.each([
+      ['unmapped legacy data', legacy, []],
+      ['active and compatible reference data', mapped, []],
+      ['an inactive category', { ...mapped, categoryReference: { ...category, active: false } }, ['category']],
+      ['incompatible references despite valid legacy fields', {
+        ...mapped,
+        category: legacy.category,
+        qualification: legacy.qualification,
+        roles: legacy.roles,
+        qualifications: [{ qualificationCode: 'different' }],
+        specializations: [{ specializationCode: 'different' }],
+      }, ['qualification', 'specialization']],
+    ] as const)('checks %s without changing profile response fields', async (_label, practitioner, missingFields) => {
+      repository.findUserById.mockResolvedValueOnce({
+        ...mockPractitionerUser,
+        phoneVerifiedAt: new Date(),
+        emailVerifiedAt: new Date(),
+        practitioner,
+      } as any);
+      const result = await service.getProfile(mockPractitionerUser.id, 'practitioner');
+      expect(result.profile).toEqual({
+        status: missingFields.length ? 'incomplete' : 'complete',
+        missingFields,
+      });
+    });
+  });
+
   describe('login & switchRole', () => {
     it('allows an active legacy account to sign in and verify its missing email', async () => {
       const legacyUser = {

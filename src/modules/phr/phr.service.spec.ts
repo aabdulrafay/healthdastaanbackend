@@ -418,6 +418,38 @@ describe('PhrService', () => {
       expect(result).toEqual(createdObs);
     });
 
+    it.each([
+      ['editing', { valueNumeric: 37.4 }, { valueNumeric: 37.4, unit: 'Cel', unitCode: 'Cel' }, 'edited'],
+      ['soft removal', { isActive: false }, { isActive: false, status: 'entered_in_error' }, 'entered-in-error'],
+    ] as const)('accepts a stored UCUM Celsius observation during %s', async (_case, changes, expected, changeStatus) => {
+      const temperature = {
+        id: 'obs-1',
+        patientId: mockUser.patientId,
+        organizationId: SYSTEM_ORGANIZATION_ID,
+        recordedByUserId: mockUser.id,
+        createdAt: new Date(),
+        effectiveTime: new Date(),
+        isActive: true,
+        category: 'vital-signs',
+        code: '8310-5',
+        valueNumeric: 37,
+        unit: 'Cel',
+        unitCode: 'Cel',
+      };
+      phrRepository.findObservationById.mockResolvedValue(temperature as any);
+      phrRepository.updateObservation.mockImplementation(
+        async (_id, data) => ({ ...temperature, ...data }) as any,
+      );
+
+      await expect(service.updateObservation(mockUser, temperature.id, changes)).resolves.toMatchObject(expected);
+      expect(phrRepository.updateObservation).toHaveBeenCalledWith(
+        temperature.id,
+        expect.objectContaining(expected),
+        expect.anything(),
+        expect.objectContaining({ changeStatus }),
+      );
+    });
+
     it('should soft-delete observation by updating isActive to false', async () => {
       phrRepository.findObservationById.mockResolvedValue({
         id: 'obs-1',

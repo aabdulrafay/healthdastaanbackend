@@ -1,6 +1,6 @@
 # API Overview & Standards
 
-> **Status:** Partial update · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** OpenAPI/Swagger usage, standard success and error envelopes, pagination, date/enum/ID conventions, rate limits, and API guides
+> **Status:** Partial update · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** OpenAPI/Swagger usage, standard success and error envelopes, pagination, date/enum/ID conventions, rate limits, and API guides
 
 ---
 
@@ -100,11 +100,11 @@
 | [IDENTITY.md](guides/IDENTITY.md) | `/v1/identity/*` | MPI duplicate scoring, review tasks, patient merge, undo, record move |
 | [ORGANIZATIONS.md](guides/ORGANIZATIONS.md) | `/v1/organizations/*`, `/v1/practitioners/me`, `/v1/directory/practitioners*` | Facility onboarding, M2M API clients, practitioner profile & public directory |
 | [ADMIN.md](guides/ADMIN.md) | `/v1/admin/*` | Users, sub-admins, practitioner/org approvals, feature flags, audit logs |
-| `guides/APPOINTMENTS.md` | `/v1/appointments/*` | **Planned (not implemented)** — scheduled for `M7-1` |
+| [APPOINTMENTS.md](guides/APPOINTMENTS.md) | `/v1/appointments/*`, `/v1/payments/*` | Booking, schedule, cancellation and test-mode checkout |
 
 ## U-25 client call inventory
 
-Existing v1 direct DTOs stay direct. Success-envelope endpoints continue to return `{ success, data, meta?, requestId }` and list DTO endpoints continue to return `{ items, meta }`. Clients should use each endpoint’s OpenAPI shape and render empty lists from `total === 0`. Changing an existing response shape requires an explicit versioned client rollout.
+Existing v1 direct DTOs stay direct. Success-envelope endpoints continue to return `{ success, data, meta?, requestId }` and list DTO endpoints continue to return `{ items, meta }`. Clients should use each endpoint’s OpenAPI shape and render empty lists from `total === 0`. Changing an existing response shape requires an explicit versioned client rollout. Empty-list producers use zero total pages in the audited consumers. The pending client work is to verify each direct DTO and envelope adapter, including BFF forwarding and mobile recovery messages.
 
 | Client area | Calls | Handling |
 |---|---|---|

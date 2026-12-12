@@ -23,6 +23,20 @@ import {
 } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 
+const practitionerProfileCategory = {
+  select: {
+    active: true,
+    qualifications: {
+      where: { qualification: { active: true } },
+      select: { qualificationCode: true },
+    },
+    specializations: {
+      where: { specialization: { active: true } },
+      select: { specializationCode: true },
+    },
+  },
+} as const;
+
 export type UserWithProfiles = Prisma.UserGetPayload<{
   include: {
     patient: { include: { identifiers: true } };
@@ -32,6 +46,7 @@ export type UserWithProfiles = Prisma.UserGetPayload<{
         roles: { include: { organization: true } };
         qualifications: true;
         specializations: true;
+        categoryReference: typeof practitionerProfileCategory;
       };
     };
     adminProfile: true;
@@ -78,6 +93,7 @@ export class AuthRepository {
               roles: { include: { organization: true } },
               qualifications: true,
               specializations: true,
+              categoryReference: practitionerProfileCategory,
             },
           },
           adminProfile: true,
@@ -108,6 +124,7 @@ export class AuthRepository {
               roles: { include: { organization: true } },
               qualifications: true,
               specializations: true,
+              categoryReference: practitionerProfileCategory,
             },
           },
           adminProfile: true,
@@ -136,6 +153,7 @@ export class AuthRepository {
               roles: { include: { organization: true } },
               qualifications: true,
               specializations: true,
+              categoryReference: practitionerProfileCategory,
             },
           },
           adminProfile: true,

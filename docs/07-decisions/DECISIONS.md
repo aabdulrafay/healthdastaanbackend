@@ -909,3 +909,7 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-BE-015** | FHIR R4 Repository, Mappers & Central HAPI FHIR Server Integration | **P0** | `src/modules/fhir/` | **Complete** | `mappers.spec.ts`, `fhir.*.spec.ts` & `fhir.e2e-spec.ts` |
 | **ADR-031** | Client Portals, Application Ecosystem & Target User Boundaries | **P0** | Platform Architecture, Nginx Routing, CORS | **Complete** | Cross-origin guards & domain specifications |
 | **ADR-032** | Temporary Console OTP for Testing | **P1** | `src/modules/notifications/`, `src/modules/mail/`, `src/config/` | **Accepted (Temporary)** | `notifications.service.spec.ts`, `mail.service.spec.ts`, `auth.e2e-spec.ts` |
+
+### B6 closure notes for ADR-035 and ADR-036
+
+Mapped profiles check active category, qualification and specialization relationships. Unmapped legacy profiles retain the documented compatibility path. Approval keeps the dates of retained qualifications and validates a supplied new or changed year against the practitioner's date of birth. The clinician's correction inbox remains the notification channel for record corrections. Reference activation and migration execution require separate approval.
