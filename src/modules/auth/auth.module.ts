@@ -37,7 +37,9 @@ import { NotificationsModule } from '../notifications/notifications.module';
         }
         return {
           secret,
+          verifyOptions: { algorithms: ['HS256' as const] },
           signOptions: {
+            algorithm: 'HS256' as const,
             expiresIn:
               configService.get<string>('app.jwt.accessExpiration') ||
               process.env.JWT_ACCESS_EXPIRATION ||

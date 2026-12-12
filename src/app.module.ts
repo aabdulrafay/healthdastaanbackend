@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { safeRequestId } from './common/utils/api-error.util';
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -45,7 +47,7 @@ import { ProfileChangesModule } from './modules/profile-changes/profile-changes.
         return {
           pinoHttp: {
             level: isDev ? 'debug' : 'info',
-            genReqId: (req: any) => req.requestId || req.id || req.headers['x-request-id'],
+            genReqId: (req) => safeRequestId(req.headers['x-request-id']) ?? randomUUID(),
             transport: isDev
               ? {
                   target: 'pino-pretty',
@@ -72,9 +74,7 @@ import { ProfileChangesModule } from './modules/profile-changes/profile-changes.
               req: (req: any) => ({
                 id: req.id,
                 method: req.method,
-                url: req.url,
-                query: req.query,
-                params: req.params,
+                route: req.raw?.route?.path,
                 remoteAddress: req.remoteAddress,
               }),
               res: (res: any) => ({

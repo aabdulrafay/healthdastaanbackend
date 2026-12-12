@@ -1,6 +1,6 @@
 # HealthDastaan Documentation Hub
 
-> **Status:** Current · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
+> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
 
 `healthdastaanbackend/docs/` is the **single documentation hub** for the HealthDastaan platform. Client repositories (`healthdastaanweb`, `healthdastaanadmin`, `healthdastaanmobileapp`) maintain concise repository-specific architecture, design-implementation, decision, and deployment docs and link back here for requirements, standards, API contracts, data dictionary, and quality tracking.
 
@@ -65,8 +65,8 @@
 | [01-requirements/UNIFIED_SRS_v6.md](01-requirements/UNIFIED_SRS_v6.md) | Master SRS (`FR-001..178`, `NFR-01..30`, scenarios) with CR-02-01 proposal note; baseline amendment awaits approval | Current (Canonical) | 2026-12-08 |
 | [01-requirements/CR-02_REFINEMENT_RULES.md](01-requirements/CR-02_REFINEMENT_RULES.md) | Approved CR-02-01..13 requirements, reasons, affected modules and acceptance criteria | Approved | 2026-12-09 |
 | [01-requirements/M1-M10_TEAM_REVIEW.md](01-requirements/M1-M10_TEAM_REVIEW.md) | Module specifications & acceptance criteria (`146` UCs, `918` scenarios) | Current (Canonical) | 2026-12-05 |
-| [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization & M7 workflows `UC-01..UC-18`, including CR-02 validation, capability, identity, correction and locked-field scenarios | Current | 2026-12-11 |
-| [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, dual-channel signup, profile completion, practitioner application sessions, admin MFA and server session expiry | Current standard | 2026-12-08 |
+| [01-requirements/USE_CASES.md](01-requirements/USE_CASES.md) | Priority stabilization & M7 workflows `UC-01..UC-18`, including CR-02 validation, capability, identity, correction and locked-field scenarios | Current | 2026-12-12 |
+| [01-requirements/AUTH_FLOWS.md](01-requirements/AUTH_FLOWS.md) | Cross-app authentication, dual-channel signup, profile completion, practitioner application sessions, admin MFA and server session expiry | Current standard | 2026-12-12 |
 | [01-requirements/UX_STANDARDS.md](01-requirements/UX_STANDARDS.md) | Cross-app voice/tone, formats, forms, states, accessibility, RTL, UI privacy | Current | 2026-12-05 |
 | [01-requirements/CR-02_REFINEMENT_RULES.md](01-requirements/CR-02_REFINEMENT_RULES.md) | Proposed refinement requirements CR-02-01 through CR-02-13, awaiting supervisor approval | Proposed | 2026-12-08 |
 
@@ -76,7 +76,7 @@
 |---|---|---|---|
 | [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
 | [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Existing RLS baseline plus current CR-02 schema draft (`64` models, `60` enums, `26` migrations) | Partial | 2026-12-11 |
-| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-11 |
+| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-12 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-11 |
 | [02-architecture/DESIGN_SYSTEM.md](02-architecture/DESIGN_SYSTEM.md) | Shared Clinical Vitality light/dark palette, WCAG ratios, typography, components | Current | 2026-12-05 |
@@ -114,8 +114,10 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-06 |
-| [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, CR-02 evidence, deferred modules) | Current | 2026-12-11 |
-| [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions and open/closed defects, including CR-02 implementation blockers | Current | 2026-12-10 |
+| [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, CR-02 evidence, deferred modules) | Current | 2026-12-12 |
+| [05-quality/SECURITY_REVIEW_2026-12.md](05-quality/SECURITY_REVIEW_2026-12.md) | B4 API security checks, test evidence and remaining risks | Current | 2026-12-12 |
+| [05-quality/reports/TEST_REPORT_2026-12-12.md](05-quality/reports/TEST_REPORT_2026-12-12.md) | B4 local verification results | Current | 2026-12-12 |
+| [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions and open/closed defects, including CR-02 implementation blockers | Current | 2026-12-12 |
 | [05-quality/REFINEMENT_PLAN_2026-12-18.md](05-quality/REFINEMENT_PLAN_2026-12-18.md) | 2026-12-08 triage snapshot, fix priorities, effort, and disposition of open refinement items | Current | 2026-12-09 |
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, clinical enums, files) from source code | Current | 2026-12-06 |
 | [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |
@@ -136,15 +138,15 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows, Docker builds and Trivy container scans, Neon deploy, pre-release gates | Current | 2026-12-11 |
-| [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-11 |
+| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows, Docker builds and Trivy container scans, Neon deploy, pre-release gates | Current | 2026-12-12 |
+| [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-12 |
 | [06-operations/RUNBOOK.md](06-operations/RUNBOOK.md) | `create_app_role.sql` `NOBYPASSRLS` setup, Prisma migrate/seed, Super Admin MFA enrollment, production RLS startup gate | Current | 2026-12-06 |
 
 ### `07-decisions/` — Architecture Decision Records
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..038` & `ADR-BE-001..015`), newest-first; includes server session expiry and test-mode payment decisions | Current | 2026-12-11 |
+| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..039` & `ADR-BE-001..015`), newest-first; includes server session expiry, test-mode payment and API hardening decisions | Current | 2026-12-12 |
 
 ### `08-fyp/` — FYP Deliverables *(Planned)*
 

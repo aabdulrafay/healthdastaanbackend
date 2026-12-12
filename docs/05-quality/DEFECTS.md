@@ -1,6 +1,6 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
+> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
@@ -237,3 +237,14 @@ The [refinement plan](REFINEMENT_PLAN_2026-12-18.md) is the current item-by-item
 | `DOC-01` | All four | Repaired broken links caused by moved documentation, workstation-local file paths and invalid module heading anchors. Added an offline CI link gate. |
 | `DOC-02` | Backend | Restored eight missing SRS figures from the matching v6 review document, preserving their existing paths and captions. |
 | `DOC-03` | Backend, Web, Admin, Mobile | Isolated CI API endpoints, corrected client formatting failures and aligned the Android and staging workflow checks. |
+
+## B4 API security verification
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| B4-DB | High | BLOCKED | Live application-role privileges, fail-closed RLS and transaction race tests require an approved, isolated PostgreSQL target. Existing B1, B2, B3 and B6 schema and migration gates still apply. |
+| B4-STORAGE | Medium | BLOCKED | Synthetic tests can verify signed GET construction and authorized streaming. The actual bucket's public-access and listing restrictions require an isolated storage target. |
+| B4-SECRET-HISTORY | Unclassified | Open | Gitleaks reported three generic-api-key matches in local Git history and zero findings in the working-tree snapshot. Credential validity was not tested. Scan results are redacted and history is preserved. |
+| B4-AUDIT | Moderate | Open | npm audit found 13 Moderate and 1 Low advisory instances and exited 1. The High and Critical counts were zero. The security review lists suggested major-version remediations separately. |
+
+See the [B4 security review](SECURITY_REVIEW_2026-12.md) for evidence, status and ownership of the remaining checks.

@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -134,6 +136,12 @@ export class ProfileChangesService {
     }
 
     return this.prisma.withContext(this.context(user), async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${user.id}::text, 442105))`;
+      const threshold = new Date(Date.now() - 86_400_000);
+      const count = await tx.profileChangeRequest.count({ where: { userId: user.id, createdAt: { gte: threshold } } });
+      if (count >= 5) {
+        throw new HttpException('Try submitting another profile change tomorrow.', HttpStatus.TOO_MANY_REQUESTS);
+      }
       const target = await this.resolveTarget(tx, user, role);
       if (dto.supportingDocumentId) {
         let documentExists: { id: string } | null;

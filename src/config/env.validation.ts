@@ -39,7 +39,15 @@ export const envSchema = z.object({
     ),
 
   // CORS & Throttler
-  CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
+  CORS_ALLOWED_ORIGINS: z.string().default('').refine((value) =>
+    value.split(',').map((origin) => origin.trim()).filter(Boolean).every((origin) => {
+      try {
+        const url = new URL(origin);
+        return ['http:', 'https:'].includes(url.protocol) && url.origin === origin && !url.hostname.includes('*');
+      } catch {
+        return false;
+      }
+    }), 'CORS_ALLOWED_ORIGINS must contain exact HTTP or HTTPS origins'),
   THROTTLE_TTL: z.coerce.number().default(60),
   THROTTLE_LIMIT: z.coerce.number().default(100),
 
@@ -76,6 +84,7 @@ export const envSchema = z.object({
 
   // Transactional Email Service (Resend)
   EMAIL_API_KEY: z.string().optional(),
+  EMAIL_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.resend.com/emails'),
   EMAIL_FROM: z.string().default('HealthDastaan <noreply@healthdastaan.com>'),
   FRONTEND_URL: z.string().default('https://healthdastaan.com'),
 

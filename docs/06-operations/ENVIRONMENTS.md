@@ -1,6 +1,6 @@
 # Environment Configuration Reference
 
-> **Status:** Partial · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
+> **Status:** Partial · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
 
 Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.validation.ts`). Missing required keys or key reuse (`CNIC_ENCRYPTION_KEY === CNIC_HMAC_SECRET`) prevents the application from booting.
 
@@ -16,7 +16,7 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | `PORT` | No | `3000` | HTTP listen port |
 | `APP_NAME` | No | `HealthDastaanBackend` | Service identifier |
 | `APP_VERSION` | No | `1.0.0` | Application version |
-| `ENABLE_SWAGGER` | No | `true` in non-prod; `false` in prod | Explicitly enable/disable `/v1/docs` Swagger UI |
+| `ENABLE_SWAGGER` | No | `true` in non-prod; `false` in prod | Toggle Swagger in non-production only |
 | `DEFAULT_LOCALE` | No | `en-PK` | Regional default locale |
 | `DEFAULT_TIMEZONE` | No | `Asia/Karachi` | Default timezone |
 | `RECORD_EDIT_WINDOW_HOURS` | No | `24` | Maximum age in hours for directly editing a patient-entered record; older changes require a reason and are recorded as amendments. |
@@ -43,7 +43,8 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | `JWT_REFRESH_EXPIRATION` | No | `7d` | Refresh token TTL |
 | `CNIC_HMAC_SECRET` | **Yes** (min 16 chars) | — | Keyed HMAC-SHA256 secret for `patient_identifiers.lookup_hash` (must differ from `CNIC_ENCRYPTION_KEY`) |
 | `CNIC_ENCRYPTION_KEY` | **Yes** (exactly 32 bytes UTF-8 or 64 hex chars) | — | AES-256-GCM encryption key for `patient_identifiers.value` and `pending_registrations` |
-| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:3000` | Comma-separated allowed origins (plus `localhost`, `127.0.0.1`, and `*.healthdastaan.com` regex in `main.ts`) |
+| `EMAIL_API_URL` | No | `https://api.resend.com/emails` | Trusted outbound mail provider URL. Redirects are refused. |
+| `CORS_ALLOWED_ORIGINS` | No | Empty | Comma-separated exact HTTP(S) origins for web, admin and approved local browser clients |
 | `THROTTLE_TTL` | No | `60` | Rate-limit window in seconds |
 | `THROTTLE_LIMIT` | No | `100` | Max requests per IP per window (stricter overrides on auth/consent routes) |
 

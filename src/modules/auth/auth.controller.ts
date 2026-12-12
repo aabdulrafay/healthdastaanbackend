@@ -258,6 +258,7 @@ export class AuthController {
   // POST /v1/auth/verify-otp
   // ============================================================================
   @Post('verify-otp')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify 6-digit OTP code to activate pending registration or verify account' })
   @ApiResponse({
@@ -306,6 +307,7 @@ export class AuthController {
   // POST /v1/auth/forgot-password
   // ============================================================================
   @Post('forgot-password')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @RequireFeatureFlag('auth.forgot_password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request a password reset OTP code' })
@@ -322,6 +324,7 @@ export class AuthController {
   // POST /v1/auth/reset-password
   // ============================================================================
   @Post('reset-password')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set a new password using verified OTP code' })
   @ApiResponse({
@@ -505,7 +508,8 @@ export class AuthController {
   // GET /v1/auth/me
   // ============================================================================
   @Get('me')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('patient', 'practitioner', 'org_staff', 'admin')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Get profile details of the currently authenticated user' })
   @ApiResponse({
@@ -523,7 +527,8 @@ export class AuthController {
   }
 
   @Post('me/verify/start')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('patient', 'practitioner', 'org_staff', 'admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -539,7 +544,8 @@ export class AuthController {
   }
 
   @Post('me/verify/confirm')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('patient', 'practitioner', 'org_staff', 'admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Confirm verification of a contact or proposed contact change' })
