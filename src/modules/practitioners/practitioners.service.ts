@@ -480,7 +480,7 @@ export class PractitionersService {
       /[^a-zA-Z0-9._-]/g,
       '_',
     );
-    const fileKey = `practitioner-credentials/${practitioner.id}/${Date.now()}-${crypto.randomUUID()}-${safeOriginalName}`;
+    const fileKey = `practitioner-credentials/${practitioner.id}/${Date.now()}-${crypto.randomUUID()}`;
     const docType = dto.docType?.trim() || 'pmdc_license';
 
     if (this.s3Client) {

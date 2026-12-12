@@ -319,22 +319,17 @@ export class AuthRepository {
    * Handle failed login attempt: increment counter and optionally lock account
    */
   async incrementFailedLogin(id: string, lockDurationMinutes = 15): Promise<User> {
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      select: { failedLoginCount: true },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id },
+        data: { failedLoginCount: { increment: 1 } },
+      });
+      if (user.failedLoginCount < 5) return user;
 
-    const newCount = (user?.failedLoginCount ?? 0) + 1;
-    const shouldLock = newCount >= 5;
-
-    return this.prisma.user.update({
-      where: { id },
-      data: {
-        failedLoginCount: newCount,
-        lockedUntil: shouldLock
-          ? new Date(Date.now() + lockDurationMinutes * 60 * 1000)
-          : undefined,
-      },
+      return tx.user.update({
+        where: { id },
+        data: { lockedUntil: new Date(Date.now() + lockDurationMinutes * 60 * 1000) },
+      });
     });
   }
 

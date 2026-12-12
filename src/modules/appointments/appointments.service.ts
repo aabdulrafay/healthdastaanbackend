@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   Optional,
@@ -651,6 +653,15 @@ export class AppointmentsService {
       return await this.appointmentsRepository.withContext(
         { userId: user.id, patientId: patient.id },
         async (tx) => {
+          if (isHeld) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${patient.id}::text, 442104))`;
+            const activeHolds = await tx.appointment.count({ where: {
+              patientId: patient.id, status: AppointmentStatus.pending_payment, paymentHoldUntil: { gt: new Date() },
+            } });
+            if (activeHolds >= 3) {
+              throw new HttpException('Finish or cancel an existing payment hold before booking again.', HttpStatus.TOO_MANY_REQUESTS);
+            }
+          }
           const claimed = await tx.availabilitySlot.updateMany({
             where: {
               id: slot.id, isBooked: false,

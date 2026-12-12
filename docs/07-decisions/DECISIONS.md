@@ -1,8 +1,16 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Partial · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..038 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Partial · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..039 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-038 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-039 to ADR-001, Newest First)
+
+### ADR-039: Restrict browser access and sensitive API operations
+
+**Status:** Implemented in the backend B4 working tree. Live database and bucket verification remain outstanding.
+
+Use an explicit origin allowlist, disable Swagger in production, limit standard request bodies to 100 KiB, and pin JWT verification to HS256. Increment failed login attempts atomically so concurrent requests cannot overwrite the counter before applying the existing five-attempt lock policy. Protected file routes keep the existing authorization and streaming contract. After authorization, the backend signs a 60-second storage GET and consumes it directly. Provider destinations come from deployment configuration, and sensitive provider failures return generic messages.
+
+Limit patients to three live mock checkout holds, users to five profile change requests in a rolling 24 hours, and each phone number to ten provider OTP attempts per Pakistan day. Serialize consent duplicate checks and quota-sensitive database writes with transaction-scoped locks or atomic updates.
 
 ### ADR-038: Use a test-mode appointment payment provider
 

@@ -11,6 +11,14 @@ describe('validateEnv', () => {
     AI_SERVICE_URL: 'http://localhost:8000',
   };
 
+  it('rejects wildcard CORS and fails production validation when a required key is missing', () => {
+    expect(() => validateEnv({ ...baseValidEnv, CORS_ALLOWED_ORIGINS: '*' })).toThrow(/CORS_ALLOWED_ORIGINS/);
+    for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'CNIC_HMAC_SECRET', 'CNIC_ENCRYPTION_KEY']) {
+      expect(() => validateEnv({ ...baseValidEnv, NODE_ENV: 'production', DATABASE_URL_APP: 'synthetic', [key]: undefined }))
+        .toThrow(new RegExp(key));
+    }
+  });
+
   it('defaults test payments to mock and rejects unsupported providers and invalid settings', () => {
     expect(validateEnv(baseValidEnv)).toMatchObject({ PAYMENT_PROVIDER: 'mock', PAYMENT_HOLD_MINUTES: 10 });
     expect(() => validateEnv({ ...baseValidEnv, PAYMENT_PROVIDER: 'live' })).toThrow(/PAYMENT_PROVIDER/);

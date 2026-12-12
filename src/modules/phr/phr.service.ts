@@ -20,7 +20,8 @@ import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator'
 import { SYSTEM_ORGANIZATION_ID } from 'src/database/constants';
 import { DbContext } from 'src/database/db-context';
 import { FileUploadValidator } from 'src/common/validators/file-upload.validator';
-import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { streamPrivateObject } from '../../common/utils/private-object-stream';
 import { Readable } from 'stream';
 import * as crypto from 'crypto';
 import {
@@ -1374,7 +1375,7 @@ export class PhrService {
 
     const checksumSha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
     const safeOriginalName = (file.originalname || 'document.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const fileKey = `clinical-documents/${patientId}/${Date.now()}-${crypto.randomUUID()}-${safeOriginalName}`;
+    const fileKey = `clinical-documents/${patientId}/${Date.now()}-${crypto.randomUUID()}`;
 
     // Upload to Cloudflare R2 / S3 if client is configured; fail closed on storage error
     if (this.s3Client) {
@@ -1387,9 +1388,8 @@ export class PhrService {
             ContentType: file.mimetype || 'application/octet-stream',
           }),
         );
-        this.logger.log(`Uploaded document to S3/R2 with key: ${fileKey}`);
-      } catch (err: any) {
-        this.logger.error(`Failed to upload clinical document to S3/R2: ${err?.message || err}`);
+      } catch {
+        this.logger.error('Failed to upload clinical document to object storage');
         throw new ServiceUnavailableException(
           'Document storage upload failed. Please try again later.',
         );
@@ -1470,29 +1470,7 @@ export class PhrService {
       throw new NotFoundException(`Document binary key is missing for '${doc.id}'`);
     }
 
-    let responseBody: unknown;
-    try {
-      const response = await this.s3Client.send(
-        new GetObjectCommand({
-          Bucket: this.bucketName,
-          Key: doc.fileKey,
-        }),
-      );
-      responseBody = response?.Body;
-    } catch (err: any) {
-      const statusCode = err?.$metadata?.httpStatusCode;
-      if (err?.name === 'NoSuchKey' || err?.Code === 'NoSuchKey' || statusCode === 404) {
-        throw new NotFoundException('Document binary is missing in storage');
-      }
-      this.logger.error(`Failed retrieving clinical document ${doc.id}: ${err?.message || err}`);
-      throw new ServiceUnavailableException(
-        'Document storage retrieval failed. Please try again later.',
-      );
-    }
-
-    if (!responseBody) {
-      throw new NotFoundException('Document object is empty or missing in storage');
-    }
+    const stream = await streamPrivateObject(this.s3Client, this.bucketName, doc.fileKey);
 
     void this.auditService?.log({
       actorUserId,
@@ -1508,7 +1486,7 @@ export class PhrService {
     });
 
     return {
-      stream: responseBody as Readable,
+      stream,
       contentType,
       fileName: doc.fileName || 'document',
       sizeBytes: doc.sizeBytes ?? undefined,

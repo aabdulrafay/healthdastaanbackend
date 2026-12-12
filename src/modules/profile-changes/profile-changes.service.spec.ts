@@ -24,6 +24,7 @@ describe('ProfileChangesService', () => {
     tx = {
       patient: { findUnique: jest.fn().mockResolvedValue({ id: 'patient-1' }) },
       profileChangeRequest: {
+        count: jest.fn().mockResolvedValue(0),
         create: jest.fn().mockImplementation(({ data }) =>
           Promise.resolve({ id: 'request-1', ...data, status: 'pending', createdAt: new Date() }),
         ),
@@ -73,6 +74,16 @@ describe('ProfileChangesService', () => {
       }),
     );
     expect(JSON.stringify(auditService.logInTransaction.mock.calls)).not.toContain('1234567');
+  });
+
+  it('rejects a sixth change request in 24 hours before creating a row', async () => {
+    tx.profileChangeRequest.count.mockResolvedValue(5);
+    await expect(service.create(user, {
+      field: 'identity_number', newValue: { idType: 'cnic', value: '12345-1234567-1' },
+      reason: 'Synthetic profile correction',
+    })).rejects.toMatchObject({ status: 429 });
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect(tx.profileChangeRequest.create).not.toHaveBeenCalled();
   });
 
   it('rejects a practitioner-only field from a patient role', async () => {

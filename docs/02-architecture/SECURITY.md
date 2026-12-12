@@ -1,8 +1,17 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
+> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
+
+## December 2026 API hardening
+
+- Browser requests receive credentialed CORS headers only for exact origins in CORS_ALLOWED_ORIGINS. An empty list grants no cross-origin browser access. Helmet sets HSTS, CSP and nosniff, and the server disables X-Powered-By. Production disables Swagger UI and its JSON route even if ENABLE_SWAGGER is true.
+- JSON and URL-encoded bodies are limited to 100 KiB. The shared validation pipe rejects undeclared DTO properties. Multipart uploads use separate size and byte-signature checks.
+- HS256 is the only accepted JWT signing algorithm. Existing access-token, refresh-token and session deadlines still apply. Rate limits apply before authentication where appropriate. The SMS provider path also claims a durable maximum of ten OTP dispatch attempts per number per Pakistan calendar day.
+- The backend authorizes document and credential access before signing an internal object GET for 60 seconds. The existing authenticated routes stream the binary. Storage URLs, keys and filenames stay out of request and provider logs. Bucket public access and listing require separate environment verification.
+- SMS and email requests use environment-controlled destinations, bounded timeouts and refused redirects. HAPI requests reject invalid FHIR resource references before dispatch and discard upstream error bodies.
+- See the [B4 security review](../05-quality/SECURITY_REVIEW_2026-12.md) for execution evidence and remaining gates.
 
 ## 1. Zero-Trust Security Posture
 
@@ -91,7 +100,7 @@ Per `ADR-030` / `ADR-BE-013`, CNIC values are never stored in plaintext:
 | Control | Implementation | Protection |
 |---|---|---|
 | **DTO Whitelisting** | Global `ValidationPipe` (`whitelist: true`, `forbidNonWhitelisted: true`, `enableImplicitConversion: false`) | Rejects mass assignment & unexpected payload keys |
-| **HTTP Headers & CORS** | `helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })` + explicit origin allowlist | Clickjacking, MIME sniffing, origin isolation |
+| **HTTP Headers & CORS** | Strict Helmet defaults, public-asset-only cross-origin resource policy and exact CORS origin allowlist | Clickjacking, MIME sniffing, origin isolation |
 | **Rate Limiting** | `ThrottlerGuard` (`100` req / `60s` default) + tighter `@Throttle` on login, resend-otp, org registration | Brute-force & OTP abuse prevention |
 | **File Uploads** | `FileUploadValidator` (`src/common/validators/file-upload.validator.ts`) | Max `5 MB`, MIME allowlist (`application/pdf`, `image/jpeg`, `image/png`), SVG rejected unconditionally, magic-byte header verification |
 | **Outbound SSRF Filter** | `SsrfFilterService` (`src/common/services/ssrf-filter.service.ts`) | Blocks `localhost`, `127.0.0.1`, `::1`, RFC 1918 private ranges, and `169.254.169.254` cloud metadata on DNS resolution |
