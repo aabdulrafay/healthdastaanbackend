@@ -1,8 +1,46 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..033 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Partial · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..039 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-032 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-039 to ADR-001, Newest First)
+
+### ADR-039: Restrict browser access and sensitive API operations
+
+**Status:** Implemented in the backend B4 working tree. Live database and bucket verification remain outstanding.
+
+Use an explicit origin allowlist, disable Swagger in production, limit standard request bodies to 100 KiB, and pin JWT verification to HS256. Increment failed login attempts atomically so concurrent requests cannot overwrite the counter before applying the existing five-attempt lock policy. Protected file routes keep the existing authorization and streaming contract. After authorization, the backend signs a 60-second storage GET and consumes it directly. Provider destinations come from deployment configuration, and sensitive provider failures return generic messages.
+
+Limit patients to three live mock checkout holds, users to five profile change requests in a rolling 24 hours, and each phone number to ten provider OTP attempts per Pakistan day. Serialize consent duplicate checks and quota-sensitive database writes with transaction-scoped locks or atomic updates.
+
+### ADR-038: Use a test-mode appointment payment provider
+
+**Status:** Implemented in the backend. Migration execution awaits approval.
+
+Appointments own slot claims, fee snapshots, cancellation, and completion. Checkout, status lookup, refunds, and webhook verification sit behind a provider interface. The mock verifies signed events before the database changes online payment state. The same appointment lock coordinates webhooks, cancellation and hold expiry. A patient can choose pay at clinic. Older callers can omit the new field and use the prior booking behavior. This release handles no payment-card fields or real funds.
+
+### ADR-037: Enforce session expiry at the server
+
+**Status:** Implemented in the backend. The additive database migration awaits approval.
+
+Track original creation and latest qualifying activity on each refresh-family member. Persist portal intent at sign-in. Check deadlines on access and refresh, including background traffic. Background polling, status polling and rotating refresh tokens preserve the activity timestamp. Revoke an expired family in the same transaction as its audit entry. Use existing access-token and mobile patient refresh lifetimes. Legacy refresh rows use the oldest stored family timestamp because the previous schema recorded no foreground activity.
+
+### ADR-036: Capability-Based Practitioner Writes
+- **Status**: Approved requirement; backend enforcement implemented, clinical mapping approval pending
+- **Context**: Clinical write permissions must follow an approved practitioner category rather than client-supplied role or category claims.
+- **Decision**: Enforce named capabilities on protected writes (`prescribe`, `order_labs`, `diagnose`, `clinical_notes`) and fail closed when no approved category mapping exists. Only `super_admin` may change capability flags, with a reason and before/after audit record. Proposed category and qualification mappings remain unseeded until clinical review; all flags other than the proposed doctor/dental prescribing set stay inactive.
+- **Consequences**: Guards cover medication statements/requests, encounters, shared lab orders and shared diagnoses. Psychologist prescribing is denied and authorized-doctor prescribing succeeds in synthetic-fixture tests. The remaining gate is clinical approval and seeding of the reference matrix through an approved migration; no capability is a client-granted permission.
+
+### ADR-035: Locked Identity and Professional Fields
+- **Status**: Approved requirement; backend implemented, migration pending
+- **Context**: Identity and professional-registration changes can affect MPI matching, verification, consent, and clinical attribution.
+- **Decision**: Lock patient identity fields after the first consent, appointment, verification, or record link; lock practitioner and organization registration fields after approval. Route permitted changes through an auditable, reviewed change request, with identity encryption, supporting evidence, a previous-value snapshot, and an atomic MPI/FHIR update. Professional approval changes set `pending_review`, suspend prescribing through the capability guard, and leave existing appointments untouched.
+- **Consequences**: Direct patch attempts return `409 FIELD_LOCKED` with the field name and a change-request corrective message. Create/list/cancel and admin review routes are in place with `FIELD_CHANGE_REQUESTED/APPROVED/REJECTED` audit events. Migration and RLS policy approval remain release gates.
+
+### ADR-034: Amend Clinical Records Instead of Deleting
+- **Status**: Approved requirement; backend implemented, migration pending
+- **Context**: Patient corrections must preserve the prior clinical record and provenance.
+- **Decision**: Allow the patient to edit self-entered records during the 24-hour `RECORD_EDIT_WINDOW_HOURS` window. After the window, require a reason and preserve a version as an amendment; removals use `entered-in-error` rather than hard deletion. Provider-authored records require a correction request routed to the recorded author, who may amend or decline with a note under current treatment consent. No endpoint physically deletes a clinical record.
+- **Consequences**: Version snapshots, author checks, history endpoints, edited markers, correction inbox, and transactional FHIR outbox updates are implemented with unit tests. Migration/RLS approval and database-backed E2E runs remain release gates.
 
 ### ADR-033: Registration Duplicate Feedback Without Account Enumeration
 - **Status**: Approved with CR-02 — 2026-12-09

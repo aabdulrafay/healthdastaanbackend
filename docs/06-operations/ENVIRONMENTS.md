@@ -1,6 +1,6 @@
 # Environment Configuration Reference
 
-> **Status:** Current · **Last updated:** 2026-12-07 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
+> **Status:** Partial · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Required and optional environment variables from `.env.example`, `src/config/env.validation.ts`, and `src/config/configuration.ts`
 
 Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.validation.ts`). Missing required keys or key reuse (`CNIC_ENCRYPTION_KEY === CNIC_HMAC_SECRET`) prevents the application from booting.
 
@@ -16,9 +16,10 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | `PORT` | No | `3000` | HTTP listen port |
 | `APP_NAME` | No | `HealthDastaanBackend` | Service identifier |
 | `APP_VERSION` | No | `1.0.0` | Application version |
-| `ENABLE_SWAGGER` | No | `true` in non-prod; `false` in prod | Explicitly enable/disable `/v1/docs` Swagger UI |
+| `ENABLE_SWAGGER` | No | `true` in non-prod; `false` in prod | Toggle Swagger in non-production only |
 | `DEFAULT_LOCALE` | No | `en-PK` | Regional default locale |
 | `DEFAULT_TIMEZONE` | No | `Asia/Karachi` | Default timezone |
+| `RECORD_EDIT_WINDOW_HOURS` | No | `24` | Maximum age in hours for directly editing a patient-entered record; older changes require a reason and are recorded as amendments. |
 
 ---
 
@@ -42,7 +43,8 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | `JWT_REFRESH_EXPIRATION` | No | `7d` | Refresh token TTL |
 | `CNIC_HMAC_SECRET` | **Yes** (min 16 chars) | — | Keyed HMAC-SHA256 secret for `patient_identifiers.lookup_hash` (must differ from `CNIC_ENCRYPTION_KEY`) |
 | `CNIC_ENCRYPTION_KEY` | **Yes** (exactly 32 bytes UTF-8 or 64 hex chars) | — | AES-256-GCM encryption key for `patient_identifiers.value` and `pending_registrations` |
-| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:3000` | Comma-separated allowed origins (plus `localhost`, `127.0.0.1`, and `*.healthdastaan.com` regex in `main.ts`) |
+| `EMAIL_API_URL` | No | `https://api.resend.com/emails` | Trusted outbound mail provider URL. Redirects are refused. |
+| `CORS_ALLOWED_ORIGINS` | No | Empty | Comma-separated exact HTTP(S) origins for web, admin and approved local browser clients |
 | `THROTTLE_TTL` | No | `60` | Rate-limit window in seconds |
 | `THROTTLE_LIMIT` | No | `100` | Max requests per IP per window (stricter overrides on auth/consent routes) |
 
@@ -92,3 +94,23 @@ Startup enforces fail-fast Zod validation (`validateEnv()` in `src/config/env.va
 | **Email (`EMAIL_API_KEY`)** | Empty (simulation mode) | Empty or sandbox domain | Verified Resend API key |
 | **Console OTP (`OTP_CONSOLE_ENABLED` / `OTP_CONSOLE_UNTIL`)** | Optional (`false` by default) | Temporary `true` until Gate G3 with `OTP_CONSOLE_UNTIL` set | **Must be `false` (OFF)** before real users |
 | **Swagger (`/v1/docs`)** | Enabled | Optional (`ENABLE_SWAGGER=false` recommended) | Disabled (`NODE_ENV=production`) |
+
+### B2 session defaults
+
+| Variable | Default | Effect |
+|---|---:|---|
+| `ADMIN_IDLE_TIMEOUT_MINUTES` | 15 | Administrator inactivity limit |
+| `ADMIN_SESSION_MAX_HOURS` | 8 | Administrator session lifetime from its original sign-in |
+| `PORTAL_IDLE_TIMEOUT_MINUTES` | 30 | Doctor and organization portal inactivity limit |
+
+Each setting takes a positive integer. Apply reviewed session SQL to the confirmed Neon development branch before restarting the backend with session enforcement.
+
+### B3 payment settings
+
+| Variable | Default | Effect |
+|---|---|---|
+| `PAYMENT_PROVIDER` | `mock` | Only the mock provider is configured. Other values prevent startup. |
+| `PAYMENT_HOLD_MINUTES` | `10` | A hold lasts the configured positive whole number of minutes and cannot extend beyond the appointment start. |
+| `PAYMENT_WEBHOOK_SECRET` | Random per process | Supply a shared test secret of at least 32 characters if mock notifications must cross processes. Keep it in environment configuration. |
+
+The in-process cleanup job runs every 15 seconds. It rechecks state after locking each candidate, so multiple workers can safely encounter the same hold.

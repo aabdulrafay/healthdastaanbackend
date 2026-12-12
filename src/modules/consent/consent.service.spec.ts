@@ -38,6 +38,7 @@ describe('ConsentService (Unit Tests)', () => {
     const mockRepo = {
       withTransaction: jest.fn().mockImplementation((_ctx, fn) => {
         const tx = {
+          $executeRaw: jest.fn(),
           consent: {
             findUnique: jest.fn().mockResolvedValue({ status: ConsentStatus.active }),
           },
@@ -134,6 +135,25 @@ describe('ConsentService (Unit Tests)', () => {
           patientId: 'patient-1',
         }),
       );
+    });
+
+    it('rejects an overlapping active grant inside the transaction', async () => {
+      repository.findPractitionerById.mockResolvedValue({ verificationStatus: 'approved' } as any);
+      repository.findActiveConsentMatch.mockResolvedValue({ id: 'existing-consent' } as any);
+
+      await expect(service.grantConsent(mockUser, {
+        granteeType: ConsentGranteeType.practitioner,
+        granteeId: 'practitioner-1',
+        dataType: ConsentDataType.all,
+        purpose: ConsentPurpose.treatment,
+        periodEnd: validFutureEnd,
+      })).rejects.toMatchObject({ status: 409 });
+
+      expect(repository.findActiveConsentMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ period: { start: expect.any(Date), end: new Date(validFutureEnd) } }),
+        expect.objectContaining({ $executeRaw: expect.any(Function) }),
+      );
+      expect(repository.createConsentInTransaction).not.toHaveBeenCalled();
     });
 
     it('should successfully grant consent to an organization', async () => {

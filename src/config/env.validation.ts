@@ -39,7 +39,15 @@ export const envSchema = z.object({
     ),
 
   // CORS & Throttler
-  CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000'),
+  CORS_ALLOWED_ORIGINS: z.string().default('').refine((value) =>
+    value.split(',').map((origin) => origin.trim()).filter(Boolean).every((origin) => {
+      try {
+        const url = new URL(origin);
+        return ['http:', 'https:'].includes(url.protocol) && url.origin === origin && !url.hostname.includes('*');
+      } catch {
+        return false;
+      }
+    }), 'CORS_ALLOWED_ORIGINS must contain exact HTTP or HTTPS origins'),
   THROTTLE_TTL: z.coerce.number().default(60),
   THROTTLE_LIMIT: z.coerce.number().default(100),
 
@@ -76,6 +84,7 @@ export const envSchema = z.object({
 
   // Transactional Email Service (Resend)
   EMAIL_API_KEY: z.string().optional(),
+  EMAIL_API_URL: z.url({ protocol: /^https?$/ }).default('https://api.resend.com/emails'),
   EMAIL_FROM: z.string().default('HealthDastaan <noreply@healthdastaan.com>'),
   FRONTEND_URL: z.string().default('https://healthdastaan.com'),
 
@@ -101,9 +110,22 @@ export const envSchema = z.object({
       .optional(),
   ),
 
+  // Idle Session & Portal Timeout (B2 / CR-02-04)
+  ADMIN_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).default(15),
+  ADMIN_SESSION_MAX_HOURS: z.coerce.number().int().min(1).default(8),
+  PORTAL_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(1).default(30),
+
+  PAYMENT_PROVIDER: z.enum(['mock']).default('mock'),
+  PAYMENT_HOLD_MINUTES: z.coerce.number().int().min(1).default(10),
+  PAYMENT_WEBHOOK_SECRET: z.preprocess(
+    (value) => typeof value === 'string' && !value.trim() ? undefined : value,
+    z.string().min(32).optional(),
+  ),
+
   // Regional Defaults
   DEFAULT_LOCALE: z.string().default('en-PK'),
   DEFAULT_TIMEZONE: z.string().default('Asia/Karachi'),
+  RECORD_EDIT_WINDOW_HOURS: z.coerce.number().int().min(0).default(24),
 }).refine((data) => data.CNIC_ENCRYPTION_KEY !== data.CNIC_HMAC_SECRET, {
   message: 'CNIC_ENCRYPTION_KEY and CNIC_HMAC_SECRET must not reuse the same key',
   path: ['CNIC_ENCRYPTION_KEY'],

@@ -1,8 +1,8 @@
-# HealthDastaan Database Data Dictionary (`53` Models — CR-02 Schema Updated)
+# HealthDastaan Database Data Dictionary (`64` Prisma Models — CR-02 Schema Draft)
 
-- **Last Updated:** 2026-12-09 (`feat/b1-account-rules`)
-- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`53` models, `56` enums), `prisma/migrations/*` (`24` migrations), `prisma/sql/create_app_role.sql`
-- **Migration status:** Four additive CR-02 migrations are pending SQL review and approval; no database has been migrated by this task.
+- **Last Updated:** 2026-12-10
+- **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`63` models, `58` enums), `prisma/migrations/*` (`24` migrations), `prisma/sql/create_app_role.sql`
+- **Migration status:** The additional CR-02 schema draft is not represented by a migration; no database has been migrated by this task. Existing RLS counts below describe the migrated baseline, not the current schema draft.
 
 > **P3 Database Hardening Summary (`fix/p3-db-hardening`):**
 > - **Fail-Closed RLS (`consents`, `audit_log`) & Forced Patient RLS (`patients`, `patient_identifiers`):** Replaced `ELSE true` / `WITH CHECK (true)` fallbacks with `app_is_admin()` (`app.is_admin`) and `app_is_system()` (`app.system_context`); enabled and forced RLS on `patients`, `patient_identifiers`, `patient_contacts`, and `medication_dose_logs`.
@@ -10,6 +10,20 @@
 > - **Read/Write Consent Split (`consents`):** Added `ConsentAccessType` (`read`, `write`), `consents.access_type` (`DEFAULT 'read'`), and updated `consents_active_unique_idx` & `idx_consents_check_perf` to keep read and write grants independent.
 > - **Clinical Terminology, Contacts, Allergies & Dose Logs:** Added `patient_contacts` (RLS), `code_system` across 7 clinical tables + `observations.unit_code`, `conditions.verification_status` default `'unconfirmed'`, `AllergyCategory`/`AllergyType`/`AllergyCriticality`/`AllergyVerificationStatus` on `allergy_intolerances`, and `medication_dose_logs` (`MedicationDoseStatus`, RLS).
 > - **Practitioner License Uniqueness & Cleanup (`practitioners`):** Added `(registration_authority, registration_number)` unique constraint + normalized case-insensitive functional index `practitioners_normalized_authority_number_uidx`; dropped duplicate `practitioners.verified` column.
+
+### CR-02-09..13 additive schema draft (uncommitted; no migration applied)
+
+| Table / columns | Purpose | FHIR / privacy note |
+|---|---|---|
+| `practitioners.date_of_birth`, `pmdc_register_checked_by_user_id`, `pmdc_register_checked_at` | Practitioner DOB for qualification-year validation; manual PMDC register check evidence | Never inferred; approval refuses a PMDC registration without both check fields |
+| `patient_identifiers.issuing_country`, `IdentifierType.foreign_national_id` | ISO alpha-2 issuing country for passport and foreign national ID | Full value encrypted at rest; only HMAC lookup hash is indexed |
+| `practitioner_categories`, `qualifications`, `specializations`, the two category mapping tables, `practitioner_qualifications.qualification_year`, `practitioner_specializations` | Reviewed category capability set and compatible qualification/specialization lists | Reference rows are proposals only; stay unseeded and `active = false` until approved |
+| `record_versions` (`version`, `change_status`, `reason`, `changed_by_user_id`, `correction_request_id`) | Previous values for edits, amendments and removals | No hard delete; supports history endpoint and FHIR upsert |
+| `record_correction_requests` (`status`, `reason`, `review_note`, `author_user_id`, `requested_by_user_id`) | Patient requests routed to the recorded provider author | Author-only update with current treatment consent; one pending request per record |
+| `profile_change_requests` (`supporting_document_id`, `supporting_credential_id`, `previous_value_encrypted`) | Locked-field change workflow with encrypted identity values and reviewer metadata | Identity `newValue` is stored only in `new_value_encrypted`; queues never return it |
+| `medication_statements.recorded_by_user_id`, `allergy_intolerances.recorded_by_user_id`, `document_references.title` | Provider authorship for correction routing and correctable document title | Mapped to FHIR `author` and `attachment.title` |
+
+The drafted `CHECK` constraints, triggers, indexes and fail-closed RLS policies are in [`CR-02_SCHEMA_DIFF_REVIEW.sql`](../05-quality/reports/CR-02_SCHEMA_DIFF_REVIEW.sql). They are review-only until an approved Neon development migration.
 
 ---
 
@@ -22,7 +36,7 @@
 
 ---
 
-## 2. Row-Level Security (RLS) Classification (`53` Tables)
+## 2. Row-Level Security (RLS) Classification (53 migrated baseline tables)
 
 All RLS policies apply only when running under a `NOBYPASSRLS` role (`healthdastaan_app`). Policies use session variables set via `set_config(..., true)` per transaction (`DbContext` / `PrismaService.withContext`).
 
@@ -63,7 +77,7 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 
 ---
 
-## 4. Detailed Table-by-Table Data Dictionary (`44` Tables)
+## 4. Detailed Table-by-Table Data Dictionary (44 documented baseline tables)
 
 ### Table 1: `users` — RLS: **NO** | MPI Dependency: **Account Association (`user_id`, `phone`, `status`)**
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
@@ -133,6 +147,16 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 | `mfa_verified` | `BOOLEAN` | No | `false` | Preserves MFA state across admin refresh rotation (`S2-01`) | N/A | Checked by `JwtStrategy` and `MfaVerifiedGuard`. |
 | `created_at` | `TIMESTAMPTZ(6)` | No | `now()` | Creation time | N/A | — |
 | `updated_at` | `TIMESTAMPTZ(6)` | No | `@updatedAt` | Update time | N/A | — |
+
+
+B2 adds four nullable columns to the existing session table. The application scopes protected session queries to the authenticated owner within a transaction.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `session_created_at` | `TIMESTAMPTZ(6)` | Original creation across refresh-token rotation. |
+| `last_activity_at` | `TIMESTAMPTZ(6)` | Latest qualifying authenticated request, carried forward unchanged during refresh. |
+| `session_portal` | `TEXT` | `admin`, `doctor`, `org` or `mobile`. Legacy patient-role sessions may be null. |
+| `session_expiry_code` | `TEXT` | Terminal `SESSION_IDLE_TIMEOUT` or `SESSION_EXPIRED` on the revoked session row. |
 
 ### Table 5: `verification_codes` — RLS: **NO**
 | Column | Type | Nullable | Default | Meaning | FHIR R4 Resource.Element | Gap or Problem |
@@ -703,6 +727,23 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 
 ---
 
+## CR-02-10..13 schema additions in the current worktree (not migrated)
+
+The following Prisma models and fields are draft, additive schema changes only. They are not yet represented by an approved SQL migration, and no database has been migrated. Do not deploy the code until the SQL, recovery note, grants, indexes, and RLS policies are reviewed and approved.
+
+| Model/table | Purpose | Current implementation status |
+|---|---|---|
+| `practitioner_category_references` | Capability flags for practitioner categories | Schema/reference endpoints exist; proposed rows are not seeded; capability lookup fails closed without approved data. |
+| `qualification_references` | Reviewed practitioner qualification vocabulary | Schema exists; proposed list is not seeded. |
+| `specialization_references` | Reviewed practitioner specialization vocabulary | Schema exists; proposed list is not seeded. |
+| `practitioner_category_qualifications`, `practitioner_category_specializations` | Category eligibility joins | Schema exists; proposed mappings are not seeded. |
+| `record_versions` | Immutable prior snapshots, reason, actor, and change status | Schema and update-path groundwork exist; RLS policy and history tests are pending. |
+| `record_correction_requests` | Patient requests to authors for corrections | Schema only; request, author notification, review routes, audit, and RLS policies are not implemented. |
+| `profile_change_requests` | Approval-based changes to locked patient/professional/organization fields | Schema only; locks, create/list/cancel/review/approve/reject flows, encryption handling, MPI checks, FHIR updates, audit, and RLS are not implemented. |
+| Identity registration fields | Issuing-country and practitioner identity metadata | Prisma schema and service work exist; migration SQL and data-backfill review are pending. |
+
+This draft does not claim that CR-02-09..13 is complete. Existing sections above retain their earlier audit snapshots; reconcile their table and enum counts after the approved migration and full dictionary review.
+
 ## 6. Enum Definitions Reference (`54` Enums in `schema.prisma`)
 
 - **Core Identity & Auth:** `UserRole` (`patient`, `practitioner`, `org_staff`, `admin`), `UserStatus` (`pending_verification`, `active`, `suspended`, `locked`, `pending`, `blocked`), `AdminRole` (`super_admin`, `verification_admin`, `support_admin`, `compliance_admin`, `api_control_admin`), `Gender` (`male`, `female`, `other`, `unknown`), `IdentifierType` (`cnic_hash`, `cnic`, `passport`, `phone`, `hospital_mrn`, `fhir_id`, `other`), `VerifiedStatus` (`verified`, `unverified`), `MergeAction` (`merge`, `undo`, `move`), `IdentityReviewStatus` (`open`, `confirmed_same`, `confirmed_different`, `dismissed`), `VerificationChannel` (`email`, `phone`), `VerificationPurpose` (`verify_account`, `reset_password`), `DevicePlatform` (`android`, `ios`, `web`).
@@ -710,3 +751,18 @@ Every table, column, constraint, and index involved in M3 matching, duplicate re
 - **PHR & Clinical:** `EncounterStatus`, `EncounterClass`, `ObservationStatus`, `ConditionClinicalStatus`, `ConditionVerificationStatus`, `MedicationRequestStatus`, `MedicationStatementStatus`, `InformationSource`, `AllergyClinicalStatus`, `AllergySeverity`, `DocumentType`, `DocumentStatus`, `ImmunizationStatus`, `ProcedureStatus`.
 - **Consent & Audit:** `ConsentGranteeType` (`organization`, `practitioner`), `ConsentDataType` (11 values: `all`, `demographics`, `vitals`, `labs`, `conditions`, `medications`, `allergies`, `documents`, `encounters`, `mental_health`, `ai_signals`), `ConsentPurpose` (`treatment`, `care_coordination`, `ai_recommendation`, `emergency_access`), `ConsentStatus` (`active`, `withdrawn`, `expired`), `AuditOutcome` (`granted`, `denied`, `success`, `failure`), `ActorType` (`user`, `api_client`).
 - **M7 / Mental Health / P2-P3:** `AppointmentStatus`, `AppointmentType`, `FeeBand` (`day`, `night`), `RecommendationType`, `RecommendationStatus`, `CarePlanStatus`, `GoalStatus`, `ExtractionStatus`, `ReminderType`, `ReminderStatus`.
+
+### Appointment payments (CR-02-07)
+
+| Field | Storage and meaning |
+|---|---|
+| `payments.id`, `appointment_id`, `patient_id` | UUID identifiers. One payment per appointment. Foreign keys restrict deletion. |
+| `amount_minor`, `currency` | Non-negative integer paisa and fixed `PKR`. The server derives the amount from the appointment fee snapshot. |
+| `method` | `online_test` or `pay_at_clinic`. |
+| `status` | `pending`, `paid`, `failed`, `cancelled`, `refund_pending` or `refunded`. |
+| `provider`, `provider_reference` | Nullable provider name and unique mock reference. Clinic payments have neither value. |
+| `idempotency_key` | Unique key with separate online and clinic namespaces. It stays internal. |
+| `created_at`, `updated_at`, `paid_at` | Timezone-aware record timestamps and nullable time of payment. |
+| `appointments.payment_status`, `payment_hold_until` | Nullable status projection and expiry timestamp. Existing rows remain null. |
+
+The base payment table uses forced RLS. An owning patient can read own rows. Audited internal transactions update payment state. Authorized admins have a read-only API. The clinician API uses the appointment status projection and exposes no payment row details.

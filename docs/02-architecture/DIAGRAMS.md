@@ -1,6 +1,6 @@
 # Architecture & Workflow Diagrams (Mermaid)
 
-> **Status:** Current · **Last updated:** 2026-12-05 · **Owner:** Abdul Rafay · **Source of truth for:** Core FYP Mermaid diagrams aligned with current OTP-first, BFF, Consent, MPI, and FHIR Outbox code
+> **Status:** Current · **Last updated:** 2026-12-11 · **Owner:** Abdul Rafay · **Source of truth for:** Core FYP Mermaid diagrams aligned with current OTP-first, BFF, Consent, MPI, and FHIR Outbox code
 
 All diagrams below reflect the verified codebase (replacing legacy specs in [archive/FYP_Diagrams_Specification.md](../archive/FYP_Diagrams_Specification.md)).
 
@@ -163,3 +163,10 @@ flowchart LR
     Tx --> Resp["201 Created (signed download URL on read)"]
 ```
 
+### Appointment payment relationship
+
+```mermaid
+erDiagram
+  APPOINTMENT ||--o| PAYMENT : has
+  PATIENT ||--o{ PAYMENT : owns
+```
