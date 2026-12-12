@@ -34,7 +34,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
   const doctorEmail = `s22_doctor_${runId}@test.local`;
   const orgEmail = `s22_org_${runId}@test.local`;
   const orgAdminEmail = `s22_orgadmin_${runId}@test.local`;
-  const doctorPmdc = `PMDC-S22-${runId}`;
+  const doctorPmdc = `${runId.slice(-7)}-S`;
 
   const createdUserIds: string[] = [];
   const createdOrgIds: string[] = [];
@@ -518,7 +518,8 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         .send({
           idType: 'passport',
           system: 'passport',
-          value: `PP${runId}`,
+          issuingCountry: 'PK',
+          value: `PP${runId.slice(-7)}`,
           organizationId: activeOrgId,
         })
         .expect(201);
@@ -593,7 +594,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
           category: 'vital-signs',
           code: '8867-4',
           codeSystem: 'http://loinc.org',
-          unit: 'beats/min',
+          unit: 'bpm',
           unitCode: '/min',
           valueNumeric: 76,
         })
@@ -628,7 +629,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
       const regDoc = await request(app.getHttpServer())
         .post('/v1/auth/register/practitioner')
         .send({
-          fullName: 'Dr. S22 Applicant',
+          fullName: 'Dr. Applicant',
           email: doctorEmail,
           phone: `+92334${runId.slice(-7).padStart(7, '0')}`,
           password,
@@ -834,8 +835,8 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
           name: `S22 OTP Org ${runId}`,
           type_code: 'clinic',
           official_email: orgEmail,
-          phone: `+9251${runId.slice(-6)}9`,
-          admin_full_name: 'S22 Owner',
+          phone: `+92335${runId.slice(-7).padStart(7, '0')}`,
+          admin_full_name: 'Clinic Owner',
           admin_email: orgAdminEmail,
           admin_phone: `+92333${runId.slice(-7).padStart(7, '0')}`,
           admin_password: password,

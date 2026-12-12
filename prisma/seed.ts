@@ -359,7 +359,7 @@ async function main() {
           familyName: 'Khan',
           category: PractitionerCategory.psychiatrist,
           registrationAuthority: 'PMDC',
-          registrationNumber: 'PMDC-DEMO-1001',
+          registrationNumber: '10001-P',
           verificationStatus: ApprovalStatus.approved,
         },
       });
@@ -386,7 +386,7 @@ async function main() {
           familyName: 'Tariq',
           category: PractitionerCategory.clinical_psychologist,
           registrationAuthority: 'PMDC',
-          registrationNumber: 'PMDC-DEMO-1002',
+          registrationNumber: '10002-P',
           verificationStatus: ApprovalStatus.pending,
         },
       });

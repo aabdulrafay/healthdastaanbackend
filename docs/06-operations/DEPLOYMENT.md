@@ -1,6 +1,6 @@
 # Deployment & CI/CD Pipelines
 
-> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
+> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
 
 > **Release Status Notice:** Environments currently operate on **synthetic data only**. Pre-release gates (`G3` Admin MFA / acceptance gate and `G5` release gate) are **not yet passed** — do not deploy for real patient data.
 
@@ -49,6 +49,8 @@ The AI service image refreshes Debian security packages before installing Python
 1. **`deps`**: Installs dependencies with `npm ci`.
 2. **`build`**: Runs `npx prisma generate`, compiles TypeScript (`npm run build` emitting `dist/src/main.js`, fixed in `1810322`), and prunes devDependencies.
 3. **`runtime`**: Minimal Alpine Node.js `22` image running as non-root `node` user with `/v1/health` container `HEALTHCHECK`, launching `npx prisma migrate deploy` and `node dist/src/main`.
+
+The build context includes [the API error registry](../03-api/error-codes.json) as its only documentation file. TypeScript imports the registry into the build output used by the runtime image.
 
 ---
 

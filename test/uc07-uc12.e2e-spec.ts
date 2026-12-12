@@ -240,7 +240,7 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
             familyName: 'Nadeem',
             gender: Gender.female,
             registrationAuthority: 'PMDC',
-            registrationNumber: `PMDC-P4-OK-${runId}`,
+            registrationNumber: `${runId}-OK`,
             category: PractitionerCategory.psychiatrist,
             qualification: 'MBBS, FCPS',
             bio: 'Verified psychiatrist',
@@ -289,7 +289,7 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
             familyName: 'Doctor',
             gender: Gender.male,
             registrationAuthority: 'PMDC',
-            registrationNumber: `PMDC-P4-PEND-${runId}`,
+            registrationNumber: `${runId}-PE`,
             category: PractitionerCategory.clinical_psychologist,
             bio: 'Should never appear in directory',
             verificationStatus: ApprovalStatus.pending,
@@ -537,7 +537,7 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
           code: '8867-4',
           codeDisplay: 'Heart rate',
           valueNumeric: 76,
-          unit: 'beats/minute',
+          unit: 'bpm',
         })
         .expect(201);
 
@@ -808,7 +808,7 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
           category: 'vital-signs',
           code: '8867-4',
           valueNumeric: 72,
-          unit: 'beats/minute',
+          unit: 'bpm',
         })
         .expect(403);
     });

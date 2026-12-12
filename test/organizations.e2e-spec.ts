@@ -114,12 +114,12 @@ describe('Organizations & API Clients System (e2e)', () => {
         name: `Shifa Hospital ${testRunId}`,
         type_code: 'hospital',
         official_email: orgOfficialEmail,
-        phone: '+92518463000',
+        phone: '+923008463000',
         address: 'Pitras Bukhari Road, H-8/4, Islamabad',
         registration_number: `REG-${testRunId}`,
         admin_full_name: 'Dr. Zeeshan Haider',
         admin_email: orgAdminEmail,
-        admin_phone: `+92300${testRunId}`,
+        admin_phone: `+923000${testRunId}`,
         admin_password: password,
         nationality_code: 'PK',
       };
@@ -157,10 +157,10 @@ describe('Organizations & API Clients System (e2e)', () => {
         name: `Duplicate Shifa Hospital`,
         type_code: 'hospital',
         official_email: orgOfficialEmail,
-        phone: '+92518463000',
+        phone: '+923008463000',
         admin_full_name: 'Dr. Another Admin',
         admin_email: `unique_admin_${testRunId}@shifa.pk`,
-        admin_phone: `+92301${testRunId}`,
+        admin_phone: `+923010${testRunId}`,
         admin_password: password,
         nationality_code: 'PK',
       };
@@ -338,11 +338,11 @@ describe('Organizations & API Clients System (e2e)', () => {
       const res = await request(app.getHttpServer())
         .post('/v1/auth/register/practitioner')
         .send({
-          fullName: `Dr. Tariq ${testRunId}`,
+          fullName: 'Dr. Tariq Mahmood',
           email: doctorEmail,
           phone: `+923330${testRunId}`,
           password,
-          registrationNumber: `PMDC-${testRunId}`,
+          registrationNumber: `${testRunId}-P`,
           registrationAuthority: 'PMDC',
           category: 'general_physician',
           nationality_code: 'PK',

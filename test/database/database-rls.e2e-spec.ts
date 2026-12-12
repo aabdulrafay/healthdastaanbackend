@@ -42,7 +42,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
   const docUser3 = randomUUID();
   const runTag = Date.now().toString().slice(-6);
   const docEmail = `doc.test.${runTag}@example.com`;
-  const docRegNum = `PMC-TEST-${runTag}`;
+  const docRegNum = `${runTag}-P`;
   const obsAId = randomUUID();
   const obsBId = randomUUID();
   const apptAId = randomUUID();
@@ -351,6 +351,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
         patientId: testPatAId,
         idType: IdentifierType.passport,
         system: 'https://healthdastaan.com/fhir/sid/passport',
+        issuingCountry: 'PK',
         value: 'PAK-12345678',
       },
     });
@@ -361,6 +362,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
           patientId: testPatAId,
           idType: IdentifierType.passport,
           system: 'https://healthdastaan.com/fhir/sid/passport',
+          issuingCountry: 'PK',
           value: 'PAK-12345678',
         },
       }),
@@ -572,7 +574,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
         givenName: 'First',
         familyName: 'Doctor',
         registrationAuthority: 'PMDC',
-        registrationNumber: `PMDC-UNIQUE-${suffix}`,
+        registrationNumber: `${suffix}-P`,
         category: PractitionerCategory.psychiatrist,
       },
     });
@@ -584,7 +586,7 @@ describeOrSkip('Database RLS & Constraints Integration Tests', () => {
           givenName: 'Second',
           familyName: 'Doctor',
           registrationAuthority: 'pmdc',
-          registrationNumber: ` pmdc-unique-${suffix} `,
+          registrationNumber: `${suffix}-P`,
           category: PractitionerCategory.psychiatrist,
         },
       }),
