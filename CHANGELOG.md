@@ -9,6 +9,8 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 ## [Unreleased]
 
 ### Added
+- Added Git hooks in `.githooks/`, hook setup scripts and the Commit Policy workflow, which reject automatic tool attribution, tool co-author trailers and unknown identities in new commits.
+- Turned off automatic commit attribution in the shared editor and assistant settings, and pointed the assistant instruction files to `AGENTS.md`.
 - **CR-02 account rules (approved by the supervisor 2026-12-09)**:
   - Added dual phone/email OTP staging and signed-in contact verification, registration duplicate checks with privacy-safe error codes and hashed rate-limit buckets, role-specific profile status/guards, and administrator full-name storage and audit display.
   - Added four additive Prisma migrations for dual-channel challenges, nullable admin names, registration limits, and pending contact changes. SQL is not applied; review and approve it before any Neon development-branch migration.

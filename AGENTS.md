@@ -87,6 +87,16 @@
 ## Refinement phase rules (9–25 Dec 2026)
 
 - Commit messages are one short, plain, natural sentence in the imperative, like a person wrote it: “Add admin idle logout” or “Fix country field cutting off on small screens”. Use no emoji, long AI-style bodies, or “This commit…”. Add a short body only when the reason is not obvious. Never rewrite existing history.
+- **Authorship:** Write commits, PR titles, and PR descriptions as the developer's own work, in plain, natural English, accurately representing the work.
+  - Never add AI or tool attribution anywhere in git or GitHub: no `Co-authored-by` lines for AI tools, no “Generated with/by” lines, no tool names, emoji badges, or links to AI tools in commit messages, PR titles, PR descriptions, issue comments, review comments, or branch names.
+  - Do not mention AI tools or agents in code comments, documentation, `CHANGELOG.md` entries, or test names, except where a mandatory academic disclosure requires it. This Authorship policy is the explicit documentation exception for naming this restriction.
+  - Commit using the git identity already configured in the repository (`git config user.name` and `git config user.email`). Never change the git identity.
+  - Before every commit, show the exact commit message. After committing, verify it with `git log -1 --format=%B`; amend only if it has not been pushed. Never rewrite pushed history.
+  - Use this PR description format: Summary (2–4 lines), Changes (bullets), Tests run with results, Docs updated, and Screenshots for UI changes.
+  - Prepare changes, run the checks and suggest a commit message. Commit, push, merge, tag or open a pull request only when the developer asks for that action in the current session; approval for one action is not approval for the next.
+  - Never commit as another person. If a tool insists on adding its own attribution, stop and tell the developer instead of working around it.
+  - Never bypass the hooks in `.githooks/` or the Commit Policy workflow: no `--no-verify`, no change to `core.hooksPath`, and no edit to `.githooks/allowed-identities.txt` unless the developer asks. Any history rewrite or branch deletion needs the developer's approval first; force push and `git reset --hard` stay forbidden.
+  - Enforcement is described in [docs/06-operations/GIT_GOVERNANCE.md](docs/06-operations/GIT_GOVERNANCE.md). That page, `.githooks/` and the shared assistant settings files are part of the documentation exception, because they must name the tools they restrict.
 - Branch from `development`, open PRs into `development`, and never push to `main`. Keep commits small.
 - Never run `prisma migrate reset`, `prisma db push`, `git push --force`, or `git reset --hard`; never delete files. Migrations are additive, run first on the Neon development branch, and include a recovery note.
 - Use synthetic data only. Never put secrets, tokens, or OTP codes in code, logs (except the approved console-OTP test mode), API responses, or the browser.
