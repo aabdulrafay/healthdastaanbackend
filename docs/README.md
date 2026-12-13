@@ -1,6 +1,6 @@
 # HealthDastaan Documentation Hub
 
-> **Status:** Current · **Last updated:** 2026-12-09 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
+> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
 
 `healthdastaanbackend/docs/` is the **single documentation hub** for the HealthDastaan platform. Client repositories (`healthdastaanweb`, `healthdastaanadmin`, `healthdastaanmobileapp`) maintain concise repository-specific architecture, design-implementation, decision, and deployment docs and link back here for requirements, standards, API contracts, data dictionary, and quality tracking.
 
@@ -73,7 +73,7 @@
 |---|---|---|---|
 | [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
 | [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Schema architecture (`53` models, `56` enums, `24` migrations), RLS policy groups, role setup | Current | 2026-12-09 |
-| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF | Current | 2026-12-07 |
+| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF, commit authorship controls | Current | 2026-12-13 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-05 |
 | [02-architecture/DESIGN_SYSTEM.md](02-architecture/DESIGN_SYSTEM.md) | Shared Clinical Vitality light/dark palette, WCAG ratios, typography, components | Current | 2026-12-05 |
@@ -127,15 +127,16 @@
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows, Docker builds and Trivy container scans, Neon deploy, pre-release gates | Current | 2026-12-09 |
+| [06-operations/DEPLOYMENT.md](06-operations/DEPLOYMENT.md) | CI/CD workflows, Docker builds and Trivy container scans, Neon deploy, pre-release gates | Current | 2026-12-13 |
 | [06-operations/ENVIRONMENTS.md](06-operations/ENVIRONMENTS.md) | Environment variable reference from `.env.example` & `env.validation.ts` | Current | 2026-12-07 |
+| [06-operations/GIT_GOVERNANCE.md](06-operations/GIT_GOVERNANCE.md) | Commit authorship policy, Git hook setup, Commit Policy workflow and repository ruleset steps | Current | 2026-12-13 |
 | [06-operations/RUNBOOK.md](06-operations/RUNBOOK.md) | `create_app_role.sql` `NOBYPASSRLS` setup, Prisma migrate/seed, Super Admin MFA enrollment, production RLS startup gate | Current | 2026-12-06 |
 
 ### `07-decisions/` — Architecture Decision Records
 
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
-| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..033` & `ADR-BE-001..015`), newest-first, superseded decisions marked | Current | 2026-12-09 |
+| [07-decisions/DECISIONS.md](07-decisions/DECISIONS.md) | ADRs (`ADR-001..034` & `ADR-BE-001..015`), newest-first, superseded decisions marked | Current | 2026-12-13 |
 
 ### `08-fyp/` — FYP Deliverables *(Planned)*
 
