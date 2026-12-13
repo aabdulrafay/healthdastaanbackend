@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
+> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
 
@@ -113,3 +113,7 @@ All `S2-01` through `S2-08` controls are implemented and verified in [DEFECTS.md
 
 
 Feature flag changes require an MFA-verified administrator with the API control or super-admin role. Login and consent withdrawal remain available, and rejected disablement attempts are audited. Unknown operational flags fail closed.
+
+## 8. Commit Authorship Controls
+
+All four repositories reject new commits whose author or committer email is not in `.githooks/allowed-identities.txt`, and commits with tool co-author trailers or attribution lines. Local hooks check commits before they leave a developer's clone, and the `Commit Policy` workflow checks the commits each push or pull request adds, using the policy from the base branch. Existing history is not checked or changed. See [Git authorship governance](../06-operations/GIT_GOVERNANCE.md).
