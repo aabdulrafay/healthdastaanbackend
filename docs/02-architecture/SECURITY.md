@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
+> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
 
@@ -132,3 +132,7 @@ Session mutations serialize per user in a PostgreSQL transaction. A device-level
 ### Test payment data
 
 The mock provider validates an HMAC over the original webhook bytes before any payment update. Checkout and simulation bind ownership to the verified patient identity. Clinician reads return a status projection after appointment assignment checks. Administration requires live admin roles and session-bound MFA. Card fields are rejected by request validation. Webhook signatures are excluded from request logging.
+
+## 8. Commit Authorship Controls
+
+All four repositories reject new commits whose author or committer email is not in `.githooks/allowed-identities.txt`, and commits with tool co-author trailers or attribution lines. Local hooks check commits before they leave a developer's clone, and the `Commit Policy` workflow checks the commits each push or pull request adds, using the policy from the base branch. Existing history is not checked or changed. See [Git authorship governance](../06-operations/GIT_GOVERNANCE.md).

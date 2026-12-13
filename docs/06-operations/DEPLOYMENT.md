@@ -1,6 +1,6 @@
 # Deployment & CI/CD Pipelines
 
-> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 9 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
+> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Production/staging topology, 10 GitHub Actions workflows, multi-stage Dockerfile, and pre-release gate status
 
 > **Release Status Notice:** Environments currently operate on **synthetic data only**. Pre-release gates (`G3` Admin MFA / acceptance gate and `G5` release gate) are **not yet passed** — do not deploy for real patient data.
 
@@ -38,6 +38,7 @@ flowchart TD
 | [`codeql.yml`](../../.github/workflows/codeql.yml) | Push, PR, schedule | GitHub CodeQL SAST for TypeScript/JS & Python |
 | [`secret-scan.yml`](../../.github/workflows/secret-scan.yml) | Push & PR | Gitleaks secret detection across git history (`.gitleaks.toml`) |
 | [`dependency-audit.yml`](../../.github/workflows/dependency-audit.yml) | Push, PR, schedule | `npm audit` and `pip-audit` CVE checks |
+| [`commit-policy.yml`](../../.github/workflows/commit-policy.yml) | Push & PR (all branches) | Checks only the commits a push or PR adds: author and committer emails must be in `.githooks/allowed-identities.txt`, and tool co-author trailers and attribution lines are rejected. Read-only permissions. See [Git authorship governance](GIT_GOVERNANCE.md). |
 | [`container-scan.yml`](../../.github/workflows/container-scan.yml) | Push, PR, schedule | Blocking Trivy HIGH/CRITICAL scan of backend and AI service images |
 
 The AI service image refreshes Debian security packages before installing Python dependencies, including `libc-bin`, `libc6`, OpenSSL, and zstd. Main-branch run `48270051976` failed because the image still contained `libc-bin`/`libc6` `2.41-12+deb13u5`; Trivy identified HIGH `CVE-2026-136270`, fixed in `2.41-12+deb13u6`. The targeted upgrade is in PR #41; all 15 PR checks, including both Trivy image scans (`48271152949`), passed. Main remains unchanged until the PR is merged.

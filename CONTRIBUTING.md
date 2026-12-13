@@ -73,6 +73,7 @@ Guards / Interceptors
 ## Coding Standards & Git Workflow
 
 - **Branches**: `feat/<feature>`, `fix/<issue>`, `docs/<topic>`, `chore/<description>`. Never force-push or push directly to `main`.
+- **Git hooks**: Run `powershell -ExecutionPolicy Bypass -File scripts\setup-git-hooks.ps1` on Windows or `sh scripts/setup-git-hooks.sh` on Linux and macOS once per clone. It points this clone at the authorship hooks in `.githooks/` and checks that your Git email is allowed. See [Git authorship governance](docs/06-operations/GIT_GOVERNANCE.md).
 - **Commits**: Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).
 - **Pre-PR Verification** (using isolated test services/database branches only):
   - `npm run lint` and `npm run format`
