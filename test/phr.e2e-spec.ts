@@ -1,11 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, NotFoundException, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { Readable } from 'stream';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { PhrService } from '../src/modules/phr/phr.service';
+import * as privateObjectStream from '../src/common/utils/private-object-stream';
 import { TimelineItemDto } from '../src/modules/phr/dto/timeline.dto';
 import { SYSTEM_ORGANIZATION_ID } from '../src/database/constants';
 import {
@@ -261,9 +262,18 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
 
       expect(res.body.success).toBe(true);
       expect(res.body.data.idType).toBe(IdentifierType.cnic);
-      // Raw CNIC should have been AES-256-GCM encrypted and HMAC-indexed in lookupHash
-      expect(res.body.data.value).toMatch(/^v1:[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/);
-      expect(res.body.data.lookupHash).toMatch(/^[a-f0-9]{64}$/);
+      // The API returns only a masked CNIC and never exposes the lookup hash
+      expect(res.body.data.value).toBe('*****-*******-1');
+      expect(res.body.data.maskedValue).toBe('*****-*******-1');
+      expect(res.body.data.lookupHash).toBeUndefined();
+      expect(JSON.stringify(res.body)).not.toContain('4220112345671');
+
+      // At rest the CNIC is AES-256-GCM encrypted and HMAC-indexed in lookupHash
+      const stored = await prisma.withContext({ isAdmin: true, systemContext: true }, (tx) =>
+        tx.patientIdentifier.findUnique({ where: { id: res.body.data.id } }),
+      );
+      expect(stored?.value).toMatch(/^v1:[a-f0-9]+:[a-f0-9]+:[a-f0-9]+$/);
+      expect(stored?.lookupHash).toMatch(/^[a-f0-9]{64}$/);
     });
 
     it('GET /v1/phr/me/identifiers -> should list registered identifiers', async () => {
@@ -666,6 +676,8 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
     it('GET /v1/phr/documents/:id/download & /me/documents/:id/download -> should stream authorized PDF and enforce isolation/storage errors', async () => {
       const phrService = app.get(PhrService);
       const originalS3Client = (phrService as any).s3Client;
+      // Storage is stubbed at the signed-URL stream helper so the test never reaches a real bucket
+      const streamSpy = jest.spyOn(privateObjectStream, 'streamPrivateObject');
       const pdfContent = Buffer.concat([
         Buffer.from('%PDF-1.5\n'),
         Buffer.from('Clinical Lab Report PDF Content - Hematology Panel'),
@@ -679,12 +691,9 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
           .set('Authorization', `Bearer ${tokenA}`)
           .expect(503);
 
-        // With working storage client (real S3 if configured or deterministic fallback), download streams binary safely
-        (phrService as any).s3Client = originalS3Client || {
-          send: jest.fn().mockImplementation(async () => ({
-            Body: Readable.from(pdfContent),
-          })),
-        };
+        // With a configured storage client, the authorized download streams the binary safely
+        (phrService as any).s3Client = originalS3Client || {};
+        streamSpy.mockImplementation(async () => Readable.from(pdfContent));
 
         const downloadRes = await request(app.getHttpServer())
           .get(`/v1/phr/documents/${createdDocumentId}/download`)
@@ -702,11 +711,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         expect(meAliasRes.headers['content-disposition']).toContain('attachment;');
 
         // Missing storage object -> 404
-        (phrService as any).s3Client = {
-          send: jest
-            .fn()
-            .mockRejectedValueOnce(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })),
-        };
+        streamSpy.mockRejectedValueOnce(new NotFoundException('Document binary is missing in storage'));
         await request(app.getHttpServer())
           .get(`/v1/phr/documents/${createdDocumentId}/download`)
           .set('Authorization', `Bearer ${tokenA}`)
@@ -718,6 +723,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
           .set('Authorization', `Bearer ${tokenB}`);
         expect([403, 404]).toContain(crossRes.status);
       } finally {
+        streamSpy.mockRestore();
         (phrService as any).s3Client = originalS3Client;
       }
     });

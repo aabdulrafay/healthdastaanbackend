@@ -10,6 +10,9 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ### Fixed
 
+- Ran the admin practitioner read under admin RLS context so approval can see submitted qualifications and specializations.
+- Set system RLS context when an existing patient adds the practitioner role with reference codes.
+- Updated DB E2E tests for B6 approval, locked-field, CNIC masking, signed download, feature-flag and public reference rules, and listed the payment routes in the API catalogue.
 - Updated seed and E2E test fixtures to satisfy PMDC registration format, passport issuing country, organization mobile number, person name, and vital pulse unit validation rules.
 - Included the shared API error catalogue in the backend Docker build context.
 - Accepted stored UCUM Celsius when editing or soft-removing a temperature observation.
