@@ -231,7 +231,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
           create: {
             givenName: 'Tariq',
             familyName: 'Approved',
-            registrationNumber: `PMDC-ZT-${runId}`,
+            registrationNumber: `${runId}-ZT`,
             registrationAuthority: 'PMDC',
             category: PractitionerCategory.general_physician,
             qualification: 'MBBS',
@@ -281,7 +281,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
             create: {
               givenName: 'Dual',
               familyName: 'PendingDoc',
-              registrationNumber: `PMDC-ZT-PEND-${runId}`,
+              registrationNumber: `${runId}-ZP`,
               registrationAuthority: 'PMDC',
               category: PractitionerCategory.general_physician,
               verificationStatus: ApprovalStatus.pending,
@@ -486,7 +486,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
         code: '8867-4',
         codeDisplay: 'Heart rate',
         valueNumeric: 75,
-        unit: 'beats/minute',
+        unit: 'bpm',
       })
       .expect(201);
     obsAId = obsRes.body.data.id;
@@ -885,7 +885,7 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
           category: 'vital-signs',
           code: '8867-4',
           valueNumeric: 80,
-          unit: 'beats/minute',
+          unit: 'bpm',
         })
         .expect(403);
 

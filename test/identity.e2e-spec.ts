@@ -480,7 +480,7 @@ describe('Identity Module — M3 (e2e)', () => {
               identifiers: {
                 create: [
                   { idType: 'phone', system: 'PK-TEL', value: '+923001112233' }, // redundant duplicate
-                  { idType: 'passport', system: 'PK-PASS', value: `PASS_${testRunId}` }, // unique moved
+                  { idType: 'passport', system: 'PK-PASS', issuingCountry: 'PK', value: `PASS_${testRunId}` }, // unique moved
                 ],
               },
             },
@@ -1218,7 +1218,7 @@ describe('Identity Module — M3 (e2e)', () => {
               // Initially no matching CNIC
               identifiers: {
                 create: [
-                  { idType: 'passport', system: 'PK-PASS', value: `PASS_DIFF_${testRunId}` },
+                  { idType: 'passport', system: 'PK-PASS', issuingCountry: 'PK', value: `PASS_DIFF_${testRunId}` },
                 ],
               },
             },
@@ -1346,7 +1346,7 @@ describe('Identity Module — M3 (e2e)', () => {
               givenName: 'Doc',
               familyName: 'MergeTest',
               category: 'psychiatrist',
-              registrationNumber: `PMC-M25-${testRunId}`,
+              registrationNumber: `${testRunId}-M`,
               registrationAuthority: 'PMDC',
             },
           });
