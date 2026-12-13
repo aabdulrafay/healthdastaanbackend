@@ -1,8 +1,17 @@
 # Architecture & Technical Decision Records (ADR)
 
-> **Status:** Partial · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..039 & ADR-BE-001..015), newest-first with superseded decisions marked
+> **Status:** Partial · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..040 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-039 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-040 to ADR-001, Newest First)
+
+### ADR-040: Human-Only Commit Authorship
+- **Status**: Accepted — 2026-12-13
+- **Context**: Coding tools can add themselves as commit authors or co-authors, or push without the developer's review. The project's commits must reflect the team's own work.
+- **Decision**:
+  1. Only the developers listed in `.githooks/allowed-identities.txt` (matched by email, including their GitHub noreply addresses) may author or commit. GitHub's own web-merge committer is allowed.
+  2. Tool co-author trailers, attribution lines and session-link trailers are rejected. Human co-authors are allowed.
+  3. Local hooks and the `Commit Policy` workflow enforce the rule for new commits only. Existing history is not checked or rewritten.
+- **Consequences**: New teammates are added to the allowlist in a reviewed pull request. Repository rulesets should require the `Commit authorship policy` check. Details: [Git authorship governance](../06-operations/GIT_GOVERNANCE.md).
 
 ### ADR-039: Restrict browser access and sensitive API operations
 
@@ -909,6 +918,7 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-BE-015** | FHIR R4 Repository, Mappers & Central HAPI FHIR Server Integration | **P0** | `src/modules/fhir/` | **Complete** | `mappers.spec.ts`, `fhir.*.spec.ts` & `fhir.e2e-spec.ts` |
 | **ADR-031** | Client Portals, Application Ecosystem & Target User Boundaries | **P0** | Platform Architecture, Nginx Routing, CORS | **Complete** | Cross-origin guards & domain specifications |
 | **ADR-032** | Temporary Console OTP for Testing | **P1** | `src/modules/notifications/`, `src/modules/mail/`, `src/config/` | **Accepted (Temporary)** | `notifications.service.spec.ts`, `mail.service.spec.ts`, `auth.e2e-spec.ts` |
+| **ADR-040** | Human-Only Commit Authorship | **P1** | `.githooks/`, `.github/workflows/commit-policy.yml` | **Accepted** | Hook and workflow behaviour tests |
 
 ### B6 closure notes for ADR-035 and ADR-036
 

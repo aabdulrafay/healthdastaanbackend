@@ -24,6 +24,8 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 - Recorded isolated verification and the pending PostgreSQL and private bucket checks in the B4 security review.
 
 ### Added
+- Added Git hooks in `.githooks/`, hook setup scripts and the Commit Policy workflow, which reject automatic tool attribution, tool co-author trailers and unknown identities in new commits.
+- Turned off automatic commit attribution in the shared editor and assistant settings, and pointed the assistant instruction files to `AGENTS.md`.
 
 - Added CR-02-07 test-mode appointment checkout, clinic payment recording, expiring slot holds, verified mock webhooks, refunds and audited payment access.
 - Added reviewable payment migration SQL, recovery guidance and ADR-038. Migration execution awaits approval.
