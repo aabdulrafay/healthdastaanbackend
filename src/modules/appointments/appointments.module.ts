@@ -8,11 +8,12 @@ import {
 } from './appointments.controller';
 import { AppointmentsRepository } from './appointments.repository';
 import { AppointmentsService } from './appointments.service';
+import { PaymentsModule } from '../payments/payments.module';
 import { AuthModule } from '../auth/auth.module';
 import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.guard';
 
 @Module({
-  imports: [AuditModule, FeatureFlagsModule, AuthModule],
+  imports: [AuditModule, FeatureFlagsModule, AuthModule, PaymentsModule],
   controllers: [
     AppointmentsController,
     PractitionersAppointmentsController,

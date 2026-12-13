@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { safeRequestId } from './common/utils/api-error.util';
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
@@ -23,7 +25,9 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { IdentityModule } from './modules/identity/identity.module';
 import { MailModule } from './modules/mail/mail.module';
 import { SharedModule } from './modules/shared/shared.module';
+import { ReferenceModule } from './modules/reference/reference.module';
 import { PractitionersModule } from './modules/practitioners/practitioners.module';
+import { ProfileChangesModule } from './modules/profile-changes/profile-changes.module';
 
 @Module({
   imports: [
@@ -43,7 +47,7 @@ import { PractitionersModule } from './modules/practitioners/practitioners.modul
         return {
           pinoHttp: {
             level: isDev ? 'debug' : 'info',
-            genReqId: (req: any) => req.requestId || req.id || req.headers['x-request-id'],
+            genReqId: (req) => safeRequestId(req.headers['x-request-id']) ?? randomUUID(),
             transport: isDev
               ? {
                   target: 'pino-pretty',
@@ -61,6 +65,7 @@ import { PractitionersModule } from './modules/practitioners/practitioners.modul
                 'req.headers.cookie',
                 'req.headers["set-cookie"]',
                 'req.headers["x-api-key"]',
+                'req.headers["x-payment-signature"]',
               ],
               remove: true,
             },
@@ -69,9 +74,7 @@ import { PractitionersModule } from './modules/practitioners/practitioners.modul
               req: (req: any) => ({
                 id: req.id,
                 method: req.method,
-                url: req.url,
-                query: req.query,
-                params: req.params,
+                route: req.raw?.route?.path,
                 remoteAddress: req.remoteAddress,
               }),
               res: (res: any) => ({
@@ -116,7 +119,9 @@ import { PractitionersModule } from './modules/practitioners/practitioners.modul
     IdentityModule,
     MailModule,
     SharedModule,
+    ReferenceModule,
     PractitionersModule,
+    ProfileChangesModule,
   ],
   providers: [
     {
