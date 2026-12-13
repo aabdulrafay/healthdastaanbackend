@@ -378,7 +378,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
           codeDisplay: 'Heart rate',
           category: 'vital_signs',
           valueNumeric: 74,
-          unit: 'beats/minute',
+          unit: 'bpm',
           encounterId: createdEncounterId,
         })
         .expect(201);
@@ -386,7 +386,7 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data.patientId).toBe(patientAId);
       expect(res.body.data.valueNumeric).toBe('74');
-      expect(res.body.data.unit).toBe('beats/minute');
+      expect(res.body.data.unit).toBe('/min');
 
       createdObservationId = res.body.data.id;
     });

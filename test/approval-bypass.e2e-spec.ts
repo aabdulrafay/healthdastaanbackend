@@ -208,7 +208,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         password,
         nationality_code: 'PK',
         registrationCountry: 'PK',
-        registrationNumber: `PMDC-AUD-${runId}`,
+        registrationNumber: `${runId}-A`,
         category: 'psychiatrist',
       })
       .expect(201);
@@ -404,7 +404,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         password,
         fullName: 'Dr. Dual Role',
         nationality_code: 'PK',
-        registrationNumber: `PMDC-DUAL-AUD-${runId}`,
+        registrationNumber: `${runId}-D`,
         category: 'general_physician',
       })
       .expect(409);
@@ -415,7 +415,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
       .set('Authorization', `Bearer ${initialPatientToken}`)
       .send({
         fullName: 'Dr. Dual Role',
-        registrationNumber: `PMDC-DUAL-AUD-${runId}`,
+        registrationNumber: `${runId}-D`,
         category: 'general_physician',
       })
       .expect(201);
@@ -463,7 +463,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         name: `Audit Org ${runId}`,
         type_code: 'clinic',
         official_email: orgEmail,
-        phone: '+92518463001',
+        phone: '+923308463001',
         admin_full_name: 'Org Owner',
         admin_email: orgAdminEmail,
         admin_phone: `+92332${runId.padStart(7, '0')}`,
