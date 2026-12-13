@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, NotFoundException, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { Readable } from 'stream';
@@ -26,6 +26,7 @@ import { FhirService } from '../src/modules/fhir/fhir.service';
 import { HapiFhirClient } from '../src/modules/fhir/hapi-fhir.client';
 import { SharedService } from '../src/modules/shared/shared.service';
 import { PhrService } from '../src/modules/phr/phr.service';
+import * as privateObjectStream from '../src/common/utils/private-object-stream';
 import { ConsentService } from '../src/modules/consent/consent.service';
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
@@ -623,6 +624,16 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
       const originalS3Client = (phrService as any).s3Client;
       const pdfBytes = Buffer.from('%PDF-1.5\nShared Radiograph Report Content');
       const storedObjects = new Map<string, Buffer>();
+      // Downloads stream through a signed URL; stub that helper so no real bucket is reached
+      const streamSpy = jest
+        .spyOn(privateObjectStream, 'streamPrivateObject')
+        .mockImplementation(async (_client, _bucket, key) => {
+          const buf = storedObjects.get(key);
+          if (!buf) {
+            throw new NotFoundException('Document binary is missing in storage');
+          }
+          return Readable.from(buf);
+        });
 
       if (!originalS3Client) {
         (phrService as any).s3Client = {
@@ -704,6 +715,7 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
           .set('Authorization', `Bearer ${doctorApprovedToken}`)
           .expect(403);
       } finally {
+        streamSpy.mockRestore();
         (phrService as any).s3Client = originalS3Client;
       }
     });

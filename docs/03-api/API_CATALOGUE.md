@@ -1,6 +1,6 @@
 # HealthDastaan API Catalogue (Audit Baseline)
 
-- **Last updated:** 2026-12-12 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, and CR-02 account rules
+- **Last updated:** 2026-12-13 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, and CR-02 account rules
 - **OpenAPI Contract:** `docs/03-api/openapi.json` (exported via `npm run openapi:export` and enforced in `.github/workflows/backend-ci.yml` and `test/zero-trust.e2e-spec.ts`)
 
 ---
@@ -221,3 +221,13 @@ Session mutations return `{ revokedCount }`. Existing auth success DTOs and the 
 ## CR-02-07 test-mode payments
 
 The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appointment-payments-cr-02-07) list the optional booking method, seven payment operations, and their access rules. The existing appointments routes and payload envelopes remain in place. Appointment holds expose `pending_payment` and an optional hold deadline. The [OpenAPI contract](openapi.json) describes the new request and response types.
+
+| Method | Path | Access | Current behavior |
+|---|---|---|---|
+| `POST` | `/v1/payments` | Owning patient | Starts a test-mode checkout for an active `pending_payment` hold with `{ appointmentId, idempotencyKey }`. |
+| `POST` | `/v1/payments/:id/test-result` | Owning patient | TEST MODE: simulates a signed provider result (`success`, `failure` or `cancel`). |
+| `POST` | `/v1/payments/webhook/mock` | Mock provider HMAC | Verifies `X-Payment-Signature` and settles the payment attempt; invalid events return `401 PAYMENT_WEBHOOK_INVALID`. |
+| `GET` | `/v1/payments/:id` | Owning patient | Returns the payment summary. |
+| `GET` | `/v1/payments/appointments/:id/status` | Owning patient, assigned doctor or appointment organization staff | Returns only `{ status }`. |
+| `POST` | `/v1/payments/appointments/:id/paid-at-clinic` | Assigned doctor or appointment organization staff | Records clinic payment and returns status only. |
+| `GET` | `/v1/admin/payments` | MFA-verified support, compliance or super admin | Read-only paginated payment summaries. |

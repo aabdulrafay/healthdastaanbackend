@@ -23,6 +23,11 @@ import { GlobalExceptionFilter } from '../src/common/filters/global-exception.fi
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
 import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
+import {
+  E2E_PRACTITIONER_REFERENCE,
+  ensureE2EPractitionerReference,
+  recordE2EPmdcCheck,
+} from './helpers/practitioner-reference.e2e';
 
 jest.setTimeout(240000);
 
@@ -82,6 +87,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
     await app.init();
 
     prisma = app.get(PrismaService);
+    await ensureE2EPractitionerReference(prisma);
 
     await prisma.organization.upsert({
       where: { id: SYSTEM_ORGANIZATION_ID },
@@ -306,6 +312,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
           registrationNumber: doctorPmdc,
           registrationAuthority: 'PMDC',
           category: PractitionerCategory.general_physician,
+          ...E2E_PRACTITIONER_REFERENCE,
           nationality_code: 'PK',
         })
         .expect(201);
@@ -338,6 +345,8 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
         },
       });
 
+      await recordE2EPmdcCheck(app, adminToken, doctorId);
+
       await request(app.getHttpServer())
         .post(`/v1/admin/practitioners/${doctorId}/approve`)
         .set('Authorization', `Bearer ${adminToken}`)
@@ -356,11 +365,18 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
         .set('Authorization', `Bearer ${doctorToken}`)
         .send({
           bio: 'General Physician with 10 years experience',
-          qualification: 'MBBS',
           practiceAddress: '12 Demo Road, F-7/3, Islamabad',
           feeAmount: 2000,
         })
         .expect(200);
+
+      // Qualifications lock after approval and need a profile change request
+      const lockedRes = await request(app.getHttpServer())
+        .patch('/v1/practitioners/me')
+        .set('Authorization', `Bearer ${doctorToken}`)
+        .send({ qualification: 'MBBS' })
+        .expect(409);
+      expect(lockedRes.body.errorCode).toBe('FIELD_LOCKED');
 
       const dirRes = await request(app.getHttpServer())
         .get(`/v1/directory/practitioners/${doctorId}`)

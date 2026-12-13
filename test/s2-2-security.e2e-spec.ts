@@ -18,6 +18,11 @@ import { GlobalExceptionFilter } from '../src/common/filters/global-exception.fi
 import { extractSecretFromOtpauthUri, generateTotpCode } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
 import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
+import {
+  E2E_PRACTITIONER_REFERENCE,
+  ensureE2EPractitionerReference,
+  recordE2EPmdcCheck,
+} from './helpers/practitioner-reference.e2e';
 
 jest.setTimeout(180000);
 
@@ -68,6 +73,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
     await app.init();
 
     prisma = app.get<PrismaService>(PrismaService);
+    await ensureE2EPractitionerReference(prisma);
     jwtService = app.get<JwtService>(JwtService);
 
     const passwordHash = await bcrypt.hash(password, 10);
@@ -512,6 +518,20 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
     });
 
     it('enforces SYSTEM_ORGANIZATION_ID on non-MRN identifier and validates active verified org for hospital_mrn (stored unverified)', async () => {
+      // Non-MRN identifiers ignore the client organizationId and use SYSTEM_ORGANIZATION_ID
+      const otherIdRes = await request(app.getHttpServer())
+        .post('/v1/phr/me/identifiers')
+        .set('Authorization', `Bearer ${patientToken}`)
+        .send({
+          idType: 'other',
+          system: 'other',
+          value: `OTHER-${runId}`,
+          organizationId: activeOrgId,
+        })
+        .expect(201);
+      expect(otherIdRes.body.data.organizationId).toBe(SYSTEM_ORGANIZATION_ID);
+
+      // This patient already has clinical records, so identity identifiers are locked
       const passportRes = await request(app.getHttpServer())
         .post('/v1/phr/me/identifiers')
         .set('Authorization', `Bearer ${patientToken}`)
@@ -522,8 +542,8 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
           value: `PP${runId.slice(-7)}`,
           organizationId: activeOrgId,
         })
-        .expect(201);
-      expect(passportRes.body.data.organizationId).toBe(SYSTEM_ORGANIZATION_ID);
+        .expect(409);
+      expect(passportRes.body.errorCode).toBe('FIELD_LOCKED');
 
       // Missing hospital org -> 404
       await request(app.getHttpServer())
@@ -637,6 +657,7 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
           registrationCountry: 'PK',
           registrationNumber: doctorPmdc,
           category: 'general_physician',
+          ...E2E_PRACTITIONER_REFERENCE,
         })
         .expect(201);
       doctorUserId = regDoc.body.userId;
@@ -798,6 +819,8 @@ describe('S2-01..S2-08 Security & Auth Flows Regression (e2e)', () => {
         .send({ bio: 'Resubmitted clear license' })
         .expect(200);
       expect(resub.body.data.verificationStatus).toBe('pending');
+
+      await recordE2EPmdcCheck(app, adminAccessToken, practitionerId);
 
       // Approve -> login succeeds -> old PATCH /verification is 404 -> POST /revoke revokes access
       await request(app.getHttpServer())

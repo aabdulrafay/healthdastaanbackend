@@ -9,6 +9,11 @@ import { AdminRole, ApprovalStatus, UserRole, UserStatus } from '@prisma/client'
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
 import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
+import {
+  E2E_PRACTITIONER_REFERENCE,
+  ensureE2EPractitionerReference,
+  recordE2EPmdcCheck,
+} from './helpers/practitioner-reference.e2e';
 
 jest.setTimeout(120000);
 
@@ -81,6 +86,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
     await app.init();
 
     prisma = app.get<PrismaService>(PrismaService);
+    await ensureE2EPractitionerReference(prisma);
     const passwordHash = await bcrypt.hash(password, 10);
 
     // Seed Admin (super_admin + verification_admin)
@@ -721,6 +727,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
           registrationCountry: 'PK',
           registrationNumber: doc1Pmdc,
           category: 'psychiatrist',
+          ...E2E_PRACTITIONER_REFERENCE,
         })
         .expect(201);
 
@@ -838,6 +845,8 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .send({})
         .expect(400);
 
+      await recordE2EPmdcCheck(app, adminToken, practitioner1Id);
+
       // Two parallel decisions on the same practitioner cannot both succeed (one 200, one 409)
       const [dec1, dec2] = await Promise.all([
         request(app.getHttpServer())
@@ -927,6 +936,7 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
         .send({
           registrationNumber: dualPmdc,
           category: 'general_physician',
+          ...E2E_PRACTITIONER_REFERENCE,
         })
         .expect(201);
       expect(addRoleRes.body.roles).toEqual(['patient']);
@@ -950,6 +960,8 @@ describe('Priority Stabilization Workflows UC-01..UC-05 (e2e)', () => {
           sizeBytes: 512,
         },
       });
+
+      await recordE2EPmdcCheck(app, adminToken, addRoleRes.body.practitionerId);
 
       // Approve dual practitioner via admin -> can now switch to practitioner
       await request(app.getHttpServer())
