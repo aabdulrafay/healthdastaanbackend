@@ -535,6 +535,8 @@ export class AuthService {
     });
 
     const createdPractitioner = await this.authRepository.transaction(async (tx) => {
+      // Reference and qualification rows are RLS-protected; match the registration flow
+      await tx.$executeRaw`SELECT set_config('app.system_context', 'true', true)`;
       const references = await this.practitionerReferenceData(dto, tx);
       const practitioner = await this.authRepository.createPractitioner(
         {

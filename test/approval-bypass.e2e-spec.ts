@@ -17,6 +17,11 @@ import {
 import { loginAdminWithMfa } from './helpers/mfa.helper';
 import { verifyPendingRegistrationBothChannels } from './helpers/registration-otp.e2e';
 import { configureE2ERegistrationClientIps } from './helpers/registration-rate-limit.e2e';
+import {
+  E2E_PRACTITIONER_REFERENCE,
+  ensureE2EPractitionerReference,
+  recordE2EPmdcCheck,
+} from './helpers/practitioner-reference.e2e';
 
 jest.setTimeout(90000);
 
@@ -63,6 +68,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
     await app.init();
 
     prisma = app.get<PrismaService>(PrismaService);
+    await ensureE2EPractitionerReference(prisma);
     const passwordHash = await bcrypt.hash(password, 10);
 
     const admin = await prisma.user.create({
@@ -210,6 +216,7 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         registrationCountry: 'PK',
         registrationNumber: `${runId}-A`,
         category: 'psychiatrist',
+        ...E2E_PRACTITIONER_REFERENCE,
       })
       .expect(201);
 
@@ -289,6 +296,8 @@ describe('Critical Approval Lifecycle & Bypass Prevention (e2e)', () => {
         contentType: 'application/pdf',
       })
       .expect(201);
+
+    await recordE2EPmdcCheck(app, adminToken, doctorPractitionerId);
 
     // Admin approves practitioner via POST /v1/admin/practitioners/:id/approve
     const approveRes = await request(app.getHttpServer())

@@ -208,7 +208,10 @@ describe('Admin & Feature Flags System (e2e)', () => {
       });
 
       expect(res.status).toBe(503);
-      expect(res.body.message).toContain('Emergency maintenance on mail gateway');
+      // Callers get the catalogue message; the admin's internal reason is not exposed
+      expect(res.body.errorCode).toBe('FEATURE_DISABLED');
+      expect(res.body.message).toBe('This feature is temporarily disabled. Try again later.');
+      expect(res.body.message).not.toContain('Emergency maintenance on mail gateway');
     });
 
     it('PATCH /v1/admin/feature-flags/:key should re-enable the flag', async () => {
