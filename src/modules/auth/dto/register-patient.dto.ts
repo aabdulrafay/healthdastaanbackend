@@ -1,19 +1,35 @@
 import {
-  IsEmail,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
   IsEnum,
   IsBoolean,
+  IsIn,
   Length,
-  MinLength,
-  MaxLength,
   Equals,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from 'src/common/validators';
+import {
+  IsDateOfBirth,
+  IsCnicForRegistration,
+  IsIssuingCountryForRegistration,
+  IsIsoCountryCode,
+  IsPassportForRegistration,
+  IsNormalizedEmail,
+  IsPakistaniMobileNumber,
+  IsPersonName,
+  IsStrongPassword,
+  normalizeEmail,
+  normalizeCnic,
+  normalizeCountryCode,
+  normalizePakistaniPhone,
+  normalizePassportNumber,
+  normalizeRegistrationIdentifier,
+  normalizePersonName,
+  RequireAtLeastOne,
+} from 'src/common/validators';
 
 @RequireAtLeastOne(['fullName', 'givenName'], {
   message: 'Either fullName or givenName must be provided',
@@ -23,17 +39,15 @@ import { IsStrongPassword, RequireAtLeastOne, IsPastDate } from 'src/common/vali
 })
 export class RegisterPatientDto {
   @ApiProperty({ example: 'patient@example.com' })
-  @IsEmail({}, { message: 'Please provide a valid email address' })
-  @MaxLength(255)
+  @Transform(({ value }) => normalizeEmail(value))
+  @IsNormalizedEmail()
   email: string;
 
-  @ApiProperty({ example: '+923001234567', description: 'Required mobile phone number (E.164 or PK 03XXXXXXXXX)' })
+  @ApiProperty({ example: '+923001234567', description: 'Pakistani mobile; accepted input is stored as E.164' })
   @IsNotEmpty({ message: 'Phone number is required' })
   @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.replace(/[\s()-]/g, '') : value))
-  @Matches(/^(\+?[1-9]\d{7,14}|03\d{9}|923\d{9})$/, {
-    message: 'Phone number must be a valid E.164 or mobile format (e.g. +923001234567)',
-  })
+  @Transform(({ value }) => normalizePakistaniPhone(value))
+  @IsPakistaniMobileNumber()
   phone: string;
 
   @ApiProperty({
@@ -48,53 +62,48 @@ export class RegisterPatientDto {
   @ApiProperty({ example: 'PK', description: 'ISO 3166-1 alpha-2 country code' })
   @IsNotEmpty({ message: 'nationality_code is required' })
   @IsString()
-  @Length(2, 2, { message: 'nationality_code must be a 2-letter ISO country code' })
-  @Matches(/^[A-Za-z]{2}$/, { message: 'nationality_code must be a valid 2-letter code' })
+  @Transform(({ value }) => normalizeCountryCode(value))
+  @IsIsoCountryCode()
   nationality_code: string;
 
   @ApiPropertyOptional({ example: 'PK', description: 'CamelCase alias for nationality_code' })
   @IsOptional()
   @IsString()
-  @Length(2, 2, { message: 'nationalityCode must be a 2-letter ISO country code' })
-  @Matches(/^[A-Za-z]{2}$/, { message: 'nationalityCode must be a valid 2-letter code' })
+  @Transform(({ value }) => normalizeCountryCode(value))
+  @IsIsoCountryCode()
   nationalityCode?: string;
 
   @ApiPropertyOptional({ example: 'Fatima Khan' })
   @IsOptional()
   @IsString()
-  @MinLength(2, { message: 'fullName must be at least 2 characters long' })
-  @MaxLength(100)
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   fullName?: string;
 
   @ApiPropertyOptional({ example: 'Fatima' })
   @IsOptional()
   @IsString()
-  @MinLength(1, { message: 'givenName cannot be empty' })
-  @MaxLength(100)
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   givenName?: string;
 
   @ApiPropertyOptional({ example: 'Khan' })
   @IsOptional()
   @IsString()
-  @MaxLength(100)
+  @Transform(({ value }) => normalizePersonName(value))
+  @IsPersonName()
   familyName?: string;
 
   @ApiPropertyOptional({ example: '1995-08-14' })
   @IsOptional()
   @IsString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
-    message: 'dateOfBirth must be a valid calendar date (YYYY-MM-DD)',
-  })
-  @IsPastDate(125, { message: 'dateOfBirth must be a valid date in the past within 125 years' })
+  @IsDateOfBirth()
   dateOfBirth?: string;
 
   @ApiPropertyOptional({ example: '1995-08-14' })
   @IsOptional()
   @IsString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
-    message: 'dob must be a valid calendar date (YYYY-MM-DD)',
-  })
-  @IsPastDate(125, { message: 'dob must be a valid date in the past within 125 years' })
+  @IsDateOfBirth()
   dob?: string;
 
   @ApiProperty({
@@ -109,11 +118,13 @@ export class RegisterPatientDto {
 
   @ApiPropertyOptional({
     example: '42101-1234567-1',
-    description: 'National ID or CNIC for PK',
+    description: 'CNIC or 6–9-character passport/foreign national ID',
   })
   @IsOptional()
   @IsString()
-  @Length(4, 30, { message: 'nationalId must be between 4 and 30 characters' })
+  @Transform(({ value, obj }) => normalizeRegistrationIdentifier(value, obj))
+  @IsCnicForRegistration()
+  @IsPassportForRegistration()
   nationalId?: string;
 
   @ApiPropertyOptional({
@@ -122,8 +133,20 @@ export class RegisterPatientDto {
   })
   @IsOptional()
   @IsString()
-  @Length(4, 30, { message: 'cnic must be between 4 and 30 characters' })
+  @Transform(({ value, obj }) => normalizeRegistrationIdentifier(value, obj))
+  @IsCnicForRegistration()
+  @IsPassportForRegistration()
   cnic?: string;
+
+  @ApiPropertyOptional({ enum: ['cnic', 'passport', 'foreign_national_id'] })
+  @IsOptional()
+  @IsIn(['cnic', 'passport', 'foreign_national_id'])
+  nationalIdType?: 'cnic' | 'passport' | 'foreign_national_id';
+
+  @ApiPropertyOptional({ example: 'PK', description: 'ISO 3166 alpha-2 issuing country for passport/foreign ID' })
+  @Transform(({ value }) => normalizeCountryCode(value))
+  @IsIssuingCountryForRegistration()
+  nationalIdIssuingCountry?: string;
 
   @ApiPropertyOptional({ example: true, default: true })
   @IsOptional()

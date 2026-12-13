@@ -1,6 +1,6 @@
 # Auth API Guide
 
-> **Status:** Current · **Last updated:** 2026-12-08 · **Owner:** Abdul Rafay · **Source of truth for:** `/v1/auth/*` endpoints from `AuthController` and `openapi.json`
+> **Status:** Current · **Last updated:** 2026-12-10 · **Owner:** Abdul Rafay · **Source of truth for:** Authentication and own-identity endpoints from their controllers and `openapi.json`
 
 Controller: `src/modules/auth/auth.controller.ts` · Guard: `FeatureFlagsGuard` (class-level) + `JwtAuthGuard` / `RolesGuard` / `MfaVerifiedGuard` where noted · OpenAPI contract: [../openapi.json](../openapi.json)
 
@@ -37,6 +37,7 @@ Controller: `src/modules/auth/auth.controller.ts` · Guard: `FeatureFlagsGuard` 
 - **Dual-Channel OTP Registration (CR-02)**: Patient, practitioner, and organization signups require independent phone and email verification. No permanent records are created until both challenges succeed in the same finalization transaction. Each code has a 10-minute expiry, attempt limit, and channel-specific resend cooldown; the code is stored only as a hash and never returned. This is an approved CR-02 requirement.
 - **Privacy-Safe Duplicate Checks (CR-02)**: Before sending either OTP, registration checks phone, email, and national identity. Duplicate responses use `PHONE_ALREADY_REGISTERED`, `EMAIL_ALREADY_REGISTERED`, or `NATIONAL_ID_ALREADY_REGISTERED` with a field and no other-account data. IP and HMACed identifier checks are rate-limited and repeated duplicate attempts are audited without raw identifiers. Login, forgot-password, and resend remain enumeration-safe.
 - **Profile status and action gate (CR-02)**: `/v1/auth/me` returns per-role profile status, `missingFields`, and `unverifiedChannels`. Backend `RequireCompleteProfile` gates booking, slot creation, consent grant, and shared-patient workflows; incomplete profiles receive `403 PROFILE_INCOMPLETE`. Profile read/update and contact verification remain available for remediation.
+- **Own identity privacy (CR-02-11)**: `/v1/auth/me` includes only a masked identity number when available. `POST /v1/me/identity/reveal` returns the authenticated user's own verified identity only after current-password confirmation; it is limited to 3 requests per 15 minutes, audited, and returns `Cache-Control: no-store` and `Pragma: no-cache`. Client screens must localize confirmation and errors without logging the returned value.
 - **Practitioner Application Session Gate**: Pending/rejected practitioners receive `403 PRACTITIONER_NOT_APPROVED` or `403 PRACTITIONER_REJECTED` with a 10-minute `applicationToken` (`scope: practitioner_application`) and zero full tokens. That limited token is accepted only on `GET /v1/practitioners/me/application`, `POST /v1/practitioners/me/credentials`, `DELETE /v1/practitioners/me/credentials/:id`, `POST /v1/practitioners/me/application/resubmit`, and `POST /v1/auth/logout`.
 - **Mandatory Admin TOTP MFA**: Admin password login yields `{ mfaRequired: true, mfaToken, enrolled }` with zero session tokens; only `setup/verify` or `mfa/challenge` mints tokens with `mfaVerified: true`.
 - **Web/Admin BFF Integration**: Browsers never store returned tokens in JS/storage; Next.js BFF routes hold tokens in `HttpOnly`, `Secure`, `SameSite` cookies.
@@ -69,3 +70,18 @@ Handle `403 WRONG_PORTAL` using the optional top-level `destination` field. Use 
 Branch on login's HTTP status and `errorCode`. Ordinary `403` denials use the standard error envelope. Ordinary OTP success returns `message`, `userId`, and, where applicable, `roles` and `organizationId`. Both application outcomes issue only the scoped application credential. Keep it separate from access and refresh tokens and out of logs and telemetry. The browser BFF exposes only application state to JavaScript, and mobile keeps the credential in secure storage.
 
 See the [validation specification](../../05-quality/VALIDATION_SPEC.md) for field constraints and the [priority use cases](../../01-requirements/USE_CASES.md) for required rejections.
+
+## Session controls and public features
+
+| Method | Path | Access | Contract |
+|---|---|---|---|
+| `GET` | `/v1/auth/session` | Human JWT and MFA for admins | Returns `remainingSeconds`, `idleRemainingSeconds` and `maxAgeRemainingSeconds`. Polling leaves activity unchanged. |
+| `GET` | `/v1/auth/sessions` | Human JWT and MFA for admins | Lists own active sessions by stable ID, with browser/device label, creation, latest activity and current flag. |
+| `DELETE` | `/v1/auth/sessions/:id` | Own session and MFA for admins | Revokes the selected session. Unknown or another user's session returns `404`. |
+| `POST` | `/v1/auth/sessions/sign-out-others` | Human JWT and MFA for admins | Revokes all other own sessions and returns `{ revokedCount }`. |
+| `POST` | `/v1/admin/admins/:id/sessions/revoke` | MFA-verified `super_admin` | Revokes another administrator's sessions. Requires a trimmed reason of 1–500 characters and records it in the audit. |
+| `GET` | `/v1/features` | Public | Returns an array of `{ key, enabled, message }`. Cache for 60 seconds. |
+
+Send `X-Background-Request: 1` on BFF polling and other unattended requests. Refresh checks expiry without advancing foreground activity. The session status route uses `Cache-Control: no-store`. Treat `SESSION_IDLE_TIMEOUT` and `SESSION_EXPIRED` as terminal authentication states and clear local/BFF session state. For ordinary access-token expiry, refresh once and retry the original foreground request.
+
+The API-client exchange returns `403 API_CLIENT_DISABLED` after valid credentials identify a revoked client or an unverified organization. Requests using an existing API client token are checked against live status. An individual feature denial returns `503 FEATURE_DISABLED` with a top-level `feature`. A disabled route group returns `503 SERVICE_TEMPORARILY_DISABLED`.

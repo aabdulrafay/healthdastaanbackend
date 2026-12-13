@@ -2,7 +2,7 @@
 
 > **Status:** Approved by supervisor — 2026-12-09
 > **Date:** 2026-12-08
-> **Scope:** Cross-repository refinement requirements for the 9–25 December 2026 phase
+> **Scope:** Cross-repository refinement requirements for the refinement phase ending Friday 18 December 2026
 > **Authority:** This approved change supplements and amends the current SRS baseline. Database migrations remain subject to separate Neon development-branch approval.
 
 ## CR-02-01 — Dual-channel registration verification

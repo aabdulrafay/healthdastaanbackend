@@ -206,7 +206,7 @@ describe('Authentication Module (e2e)', () => {
       givenName: 'Dr. Tariq',
       familyName: 'Mahmood',
       gender: 'male',
-      registrationNumber: `PMDC-${testRunId}`,
+      registrationNumber: `${testRunId}-P`,
       registrationAuthority: 'PMDC',
       category: 'psychiatrist',
       qualification: 'MBBS, FCPS Psychiatry',
@@ -232,7 +232,7 @@ describe('Authentication Module (e2e)', () => {
     });
     expect(pendingDoc).toBeDefined();
     expect(pendingDoc?.registrationType).toBe('practitioner');
-    expect(pendingDoc?.registrationNumber).toBe(`PMDC-${testRunId}`);
+    expect(pendingDoc?.registrationNumber).toBe(`${testRunId}-P`);
   });
 
   // ============================================================================
@@ -516,7 +516,7 @@ describe('Authentication Module (e2e)', () => {
         nationality_code: 'PK',
         registrationCountry: 'PK',
         fullName: 'Dr. Ayesha Siddiqui',
-        registrationNumber: `PMDC-DUAL-${testRunId}`,
+        registrationNumber: `${testRunId}-D`,
         category: 'general_physician',
       })
       .expect(409);
@@ -527,7 +527,7 @@ describe('Authentication Module (e2e)', () => {
       .send({
         registrationCountry: 'PK',
         fullName: 'Dr. Ayesha Siddiqui',
-        registrationNumber: `PMDC-DUAL-${testRunId}`,
+        registrationNumber: `${testRunId}-D`,
         category: 'general_physician',
       })
       .expect(201);
@@ -546,7 +546,7 @@ describe('Authentication Module (e2e)', () => {
 
     expect(userInDb?.patient).toBeDefined();
     expect(userInDb?.practitioner).toBeDefined();
-    expect(userInDb?.practitioner?.registrationNumber).toBe(`PMDC-DUAL-${testRunId}`);
+    expect(userInDb?.practitioner?.registrationNumber).toBe(`${testRunId}-D`);
   });
 
   // ============================================================================

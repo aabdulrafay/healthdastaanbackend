@@ -37,7 +37,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
   const patientCnic = `35202-${runId}1-1`;
   const doctorEmail = `demo.doc.${runId}@test.local`;
   const doctorPhone = `+923120${runId}`;
-  const doctorPmdc = `PMDC-DEMO-${runId}`;
+  const doctorPmdc = `${runId}-D`;
 
   let adminUserId: string;
   let adminToken: string;
@@ -248,7 +248,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
           code: '8867-4',
           codeDisplay: 'Heart rate',
           valueNumeric: 78,
-          unit: 'beats/minute',
+          unit: 'bpm',
         })
         .expect(201);
 
@@ -570,7 +570,7 @@ describe('End-to-End Demo Flow (UC-01..UC-12) & P1 Backend Workflows (e2e)', () 
           name: `Demo Hospital ${runId}`,
           type_code: 'hospital',
           official_email: `hosp.${runId}@test.local`,
-          phone: `+9251${runId}01`,
+          phone: `+923340${runId}`,
           admin_full_name: 'Hosp Admin',
           admin_email: `hosp.admin.${runId}@test.local`,
           admin_phone: `+92333${runId.slice(-7).padStart(7, '0')}`,

@@ -51,6 +51,8 @@ The AI service image refreshes Debian security packages before installing Python
 2. **`build`**: Runs `npx prisma generate`, compiles TypeScript (`npm run build` emitting `dist/src/main.js`, fixed in `1810322`), and prunes devDependencies.
 3. **`runtime`**: Minimal Alpine Node.js `22` image running as non-root `node` user with `/v1/health` container `HEALTHCHECK`, launching `npx prisma migrate deploy` and `node dist/src/main`.
 
+The build context includes [the API error registry](../03-api/error-codes.json) as its only documentation file. TypeScript imports the registry into the build output used by the runtime image.
+
 ---
 
 ## 4. Database Migrations & Deployment Commands
@@ -98,3 +100,15 @@ The `Documentation` workflow runs `Markdown internal links` (`markdown-links`) o
 ## CI isolation
 
 Backend CI and the deployment verification job use a loopback HAPI FHIR address, a disposable PostgreSQL service, an explicit `healthdastaan_app` (`NOSUPERUSER`, `NOBYPASSRLS`) application role provisioned after migrations and seeding, and `RUN_DB_TESTS=true` so all 14 RLS integration tests execute on every CI run. This configuration applies to verification. The deployment webhook and real-patient release gates are governed by the release policy above.
+
+### B2 session rollout
+
+Confirm the Neon development branch and review the [additive session SQL](../../prisma/migrations/20261210120000_session_activity_limits/migration.sql) before running the migration. The [database recovery note](../02-architecture/DATABASE.md#b2-migration-review-and-recovery) describes rollback and records the backfill count. Configure the optional [session timing settings](ENVIRONMENTS.md#b2-session-defaults) or keep their defaults. Validate administrator MFA sign-in and session expiry with synthetic accounts.
+
+### B3 test payment rollout
+
+Review the [payment migration and recovery notes](../02-architecture/DATABASE.md#b3-payment-migration-review-and-recovery). Confirm the Neon development target and the earlier schema prerequisites before applying reviewed SQL. Use the [test payment settings](ENVIRONMENTS.md#b3-payment-settings) and synthetic appointments for verification.
+
+### B4 API configuration
+
+Set CORS_ALLOWED_ORIGINS to the exact web, admin and approved development browser origins. Verify that the storage bucket denies unauthenticated reads and listing. The API role on the bucket needs authenticated object GET access for the 60-second signed requests it consumes. See the [environment reference](ENVIRONMENTS.md).
