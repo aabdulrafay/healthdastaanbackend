@@ -88,8 +88,11 @@ describe('AuthService', () => {
     mockPractitionerUser.passwordHash = hash;
   });
 
+  let mockTx: any;
+
   beforeEach(async () => {
-    const mockTx: any = {
+    mockTx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       user: { findFirst: jest.fn().mockResolvedValue(null) },
       practitioner: { findFirst: jest.fn().mockResolvedValue(null) },
       organization: { create: jest.fn().mockResolvedValue({ id: 'org-id-123' }) },
@@ -771,6 +774,9 @@ describe('AuthService', () => {
       expect(res.practitionerId).toBe('new-doc-id');
       expect(res.verificationStatus).toBe('pending');
       expect(res.roles).toEqual(['patient']);
+      // Reference rows are RLS-protected; the role-addition transaction sets system context
+      const contextCall = mockTx.$executeRaw.mock.calls[0];
+      expect(contextCall[0].join('')).toContain("set_config('app.system_context', 'true', true)");
     });
   });
 
