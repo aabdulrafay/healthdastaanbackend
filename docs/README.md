@@ -47,7 +47,7 @@
 | [CLAUDE.md](../CLAUDE.md) | Directs Claude agents to read and follow `AGENTS.md` | Current | 2026-12-09 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Layering boundaries, DB/CNIC crypto rules, Git & testing workflow | Current | 2026-12-05 |
 | [GEMINI.md](../GEMINI.md) | Gemini agent pointer enforcing `AGENTS.md` | Current | 2026-12-03 |
-| [CHANGELOG.md](../CHANGELOG.md) | Chronological Keep-a-Changelog record of backend changes | Current | 2026-12-11 |
+| [CHANGELOG.md](../CHANGELOG.md) | Chronological Keep-a-Changelog record of backend changes | Current | 2026-12-13 |
 | [DOCS_RESTRUCTURE_PLAN.md](DOCS_RESTRUCTURE_PLAN.md) | D1 inventory, duplicate audit, target map, and wrong-facts ledger | Current | 2026-12-05 |
 
 ### `00-project/` — Project Overview, Roadmap & Glossary
@@ -87,7 +87,7 @@
 | Document | Purpose | Status | Last Updated |
 |---|---|---|---|
 | [03-api/README.md](03-api/README.md) | How to use `openapi.json` & `/v1/docs`, validation errors, envelopes, pagination, UTC dates, versioning | Partial | 2026-12-12 |
-| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence, CR-02 session, feature and test payment contracts | Current with historical audit notes | 2026-12-12 |
+| [03-api/API_CATALOGUE.md](03-api/API_CATALOGUE.md) | Endpoint catalogue and stabilization evidence, CR-02 session, feature and test payment contracts | Current with historical audit notes | 2026-12-13 |
 | [03-api/openapi.json](03-api/openapi.json) | Exported OpenAPI `3.0.0` contract via `npm run openapi:export` | Current | 2026-12-11 |
 | [03-api/ERROR_CATALOGUE.md](03-api/ERROR_CATALOGUE.md) | Registry of backend `errorCode`s, HTTP statuses, English/Urdu copy, client actions | Current | 2026-12-11 |
 | [03-api/error-codes.json](03-api/error-codes.json) | Machine-readable copy of `ERROR_CATALOGUE.md` | Current | 2026-12-11 |
@@ -119,7 +119,7 @@
 | [05-quality/reports/B6_CLOSURE_2026-12-12.md](05-quality/reports/B6_CLOSURE_2026-12-12.md) | Targeted B6 regression and migration package verification | Partial verification | 2026-12-12 |
 | [05-quality/reports/B6_LEGACY_PREFLIGHT.sql](05-quality/reports/B6_LEGACY_PREFLIGHT.sql) | Read-only legacy data and role checks for the B6 migration | Approval required | 2026-12-12 |
 | [05-quality/reports/TEST_REPORT_2026-12-12.md](05-quality/reports/TEST_REPORT_2026-12-12.md) | B4 local verification results | Current | 2026-12-12 |
-| [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions and open/closed defects, including CR-02 implementation blockers | Current | 2026-12-12 |
+| [05-quality/DEFECTS.md](05-quality/DEFECTS.md) | Team decisions and open/closed defects, including CR-02 implementation blockers | Current | 2026-12-13 |
 | [05-quality/REFINEMENT_PLAN_2026-12-18.md](05-quality/REFINEMENT_PLAN_2026-12-18.md) | 2026-12-08 triage snapshot, fix priorities, effort, and disposition of open refinement items | Current | 2026-12-09 |
 | [05-quality/VALIDATION_SPEC.md](05-quality/VALIDATION_SPEC.md) | Backend DTO & validator rules (CNIC, phone, password, dates, clinical enums, files) from source code | Current | 2026-12-06 |
 | [05-quality/reports/BASELINE_TEST_REPORT.md](05-quality/reports/BASELINE_TEST_REPORT.md) | Historical baseline verification snapshot (`2026-12-03`) | Historical Report | 2026-12-04 |

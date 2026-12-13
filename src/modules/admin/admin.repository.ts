@@ -326,7 +326,9 @@ export class AdminRepository {
   }
 
   async findPractitionerById(id: string) {
-    return this.prisma.practitioner.findUnique({
+    // Admin RLS context is required: practitioner qualification and
+    // specialization rows are hidden from reads without it (fail-closed).
+    return this.prisma.withContext({ isAdmin: true }, (tx) => tx.practitioner.findUnique({
       where: { id },
       include: {
         categoryReference: {
@@ -364,7 +366,7 @@ export class AdminRepository {
           },
         },
       },
-    });
+    }));
   }
 
   async recordPmdcRegisterCheck(practitionerId: string, adminUserId: string) {

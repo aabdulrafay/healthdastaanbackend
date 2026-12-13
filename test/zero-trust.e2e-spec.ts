@@ -670,9 +670,6 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
       { method: 'GET', path: '/v1/admin/practitioners' },
       { method: 'GET', path: '/v1/identity/review-tasks' },
       { method: 'GET', path: '/v1/organizations/me/api-clients' },
-      { method: 'GET', path: '/v1/reference/practitioner-categories' },
-      { method: 'GET', path: '/v1/reference/qualifications' },
-      { method: 'GET', path: '/v1/reference/specializations' },
       {
         method: 'PATCH',
         path: '/v1/admin/reference/practitioner-categories/clinical_psychologist/capabilities',
@@ -744,6 +741,16 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
       expect([200, 503]).toContain(readyRes.status);
 
       await request(app.getHttpServer()).get('/v1/directory/practitioners').expect(200);
+    });
+
+    it.each([
+      '/v1/reference/practitioner-categories',
+      '/v1/reference/qualifications',
+      '/v1/reference/specializations',
+    ])('serves public cached reference list GET %s without authentication', async (path) => {
+      const res = await request(app.getHttpServer()).get(path).expect(200);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.headers['cache-control']).toContain('public');
     });
   });
 
