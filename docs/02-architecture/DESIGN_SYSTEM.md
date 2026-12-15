@@ -1,6 +1,6 @@
 # HealthDastaan design system
 
-> **Status:** Current standard · **Last updated:** 2026-12-05
+> **Status:** Current standard · **Last updated:** 2026-12-14
 
 Applies to the HealthDastaan mobile, web and admin clients. See [UX standards](../01-requirements/UX_STANDARDS.md) for copy and interaction rules and [UI defects](../05-quality/DEFECTS.md#22-cross-client-ui-audit) for adoption gaps found in code.
 
@@ -9,8 +9,8 @@ Applies to the HealthDastaan mobile, web and admin clients. See [UX standards](.
 | Element | Standard |
 |---|---|
 | Name | HealthDastaan in English, ہیلتھ داستان in Urdu. Use the same spelling in headings, sign-in and navigation. |
-| Logo | Reuse `logo.png`, `logo-black.png` or `logo-white.png` under web/admin `public/` and mobile `assets/images/`. Use the light mark on dark panels and the full-colour or dark mark on light panels. Keep aspect ratio and at least 8 units of clear space. |
-| Emblem | Use the existing `emblem.png` in web/mobile at compact sizes. Keep the accessible name “HealthDastaan” on standalone home links and hide duplicate announcements beside the wordmark. |
+| Logo | Reuse `logo.png` (light panels) and `logo-white.png` (dark panels or dark navigation sidebars) across web/admin `public/` and mobile `assets/images/`. Use the full wordmark logo on Login, Auth cards, Mobile Splash, Mobile Home header, Admin Sidebar, and Admin `PageLoader`. Keep aspect ratio and at least 8 units of clear space. |
+| Emblem | Use `emblem.png` (light) and `emblem-white.png` (dark) alongside localized wordmark text (`HealthDastaan` / `ہیلتھ داستان`) in compact/collapsed headers and Web/Mobile navigation drawers. Set `aria-hidden="true"` / omit duplicate semantics when adjacent wordmark text is visible; keep “HealthDastaan” as the accessible name on standalone home links. |
 | Tone | Clear, calm and respectful. Use short sentences and familiar clinical terms. |
 
 ## Clinical Vitality palette
@@ -44,9 +44,9 @@ Applies to the HealthDastaan mobile, web and admin clients. See [UX standards](.
 
 Use primary and secondary with their corresponding foregrounds on filled actions. Use accent for selected surfaces and its dedicated foreground for content. Use status foregrounds on their matching backgrounds for chips and alerts, or directly on the three neutral surfaces. Use the destructive pair for filled destructive actions. Keep visible focus rings separated from filled controls by a neutral 2-unit gap. Keep hover and pressed affordances visible with borders, underlines or elevation so text pairings stay within this matrix.
 
-### WCAG 2.1 AA contrast
+### WCAG 2.2 AA contrast
 
-Ratios use sRGB relative luminance and `(Llighter + 0.05) / (Ldarker + 0.05)`. All approved text pairs meet 4.5:1 at normal size, including disabled text as a project choice. Focus and boundary pairs meet 3:1. Ratios are rounded for display after testing against the unrounded thresholds. [WCAG 2.1 contrast and non-text contrast](https://www.w3.org/TR/WCAG21/#distinguishable)
+Ratios use sRGB relative luminance and `(Llighter + 0.05) / (Ldarker + 0.05)`. All approved text pairs meet 4.5:1 at normal size, including placeholders/disabled text (`text-disabled`), links (`primary` / `secondary`), tooltips (`primary-foreground` on `primary` or `text-primary` on `surface-muted`), chips/badges, and banners. Focus rings (`focus-ring` with a 2-unit neutral offset) and borders (`border`) meet 3:1. Ratios are rounded for display after testing against the unrounded thresholds. [WCAG 2.2 contrast](https://www.w3.org/TR/WCAG22/#distinguishable)
 
 | Foreground | Background | Minimum | Light | Dark |
 |---|---|---:|---:|---:|
@@ -86,6 +86,7 @@ Ratios use sRGB relative luminance and `(Llighter + 0.05) / (Ldarker + 0.05)`. A
 | primary-foreground | primary | 4.5:1 | 14.94:1 | 6.25:1 |
 | secondary-foreground | secondary | 4.5:1 | 6.43:1 | 9.83:1 |
 | accent-foreground | accent | 4.5:1 | 9.83:1 | 7.07:1 |
+| text-primary | accent | 4.5:1 | 12.86:1 | 8.56:1 |
 | destructive-foreground | destructive-fill | 4.5:1 | 9.35:1 | 10.36:1 |
 | success | success-background | 4.5:1 | 6.56:1 | 9.24:1 |
 | warning | warning-background | 4.5:1 | 7.55:1 | 9.52:1 |

@@ -1,6 +1,6 @@
 # Changelog
 
-> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
+> **Status:** Current · **Last updated:** 2026-12-14 · **Owner:** Abdul Rafay · **Source of truth for:** Chronological backend stabilization and documentation hub changes
 
 All notable changes to `healthdastaanbackend` are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
@@ -27,6 +27,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 - Recorded isolated verification and the pending PostgreSQL and private bucket checks in the B4 security review.
 
 ### Added
+- Recorded U1 WCAG 2.2 AA contrast pairings in `docs/02-architecture/design-tokens.json` and `DESIGN_SYSTEM.md`, formalized U-20 brand-asset placement rules, added [UX heuristic review](docs/05-quality/reports/UX_HEURISTIC_REVIEW_2026-12-15.md) with BEFORE/AFTER screenshots in `docs/05-quality/reports/ui-review/u1/`, and updated `DEFECTS.md` and `REFINEMENT_PLAN_2026-12-18.md`.
 - Added Git hooks in `.githooks/`, hook setup scripts and the Commit Policy workflow, which reject automatic tool attribution, tool co-author trailers and unknown identities in new commits.
 - Turned off automatic commit attribution in the shared editor and assistant settings, and pointed the assistant instruction files to `AGENTS.md`.
 

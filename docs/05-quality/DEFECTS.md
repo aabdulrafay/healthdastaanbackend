@@ -1,6 +1,6 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for S2-6 verification)
+> **Status:** Current · **Last updated:** 2026-12-14 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for U1 cross-client contrast & UX heuristic review)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
@@ -40,7 +40,7 @@ Per [AGENTS.md](../../AGENTS.md), these decisions stand alongside `UNIFIED_SRS_v
 | **`CI-02`** | **High** | `healthdastaanbackend` | `ai-service/Dockerfile`, `.github/workflows/container-scan.yml` | Container security gate | **Open; PR #41 checks pass, awaiting merge** | Main run `48270051976` found HIGH `CVE-2026-136270` in Debian `libc-bin` and `libc6` (`2.41-12+deb13u5`); fixed packages are available in `2.41-12+deb13u6`. PR run `48271152949` passed both Trivy image scans. |
 | **`DEF-M5-ING`** | **Medium** | `healthdastaanbackend` | `src/modules/fhir/` | `UC-M5-01`..`09` | **Deferred (FYP-II)** | Inbound external FHIR Bundle ingestion (`POST /v1/fhir`) and `IdempotencyKey` middleware are not yet implemented. |
 | **`DEF-M7-00`** | **Medium** | `healthdastaanbackend`, `healthdastaanweb`, `healthdastaanmobileapp` | `src/modules/appointments/appointments.controller.ts` | `UC-M7-01`..`16` | **Closed (`2026-12-08`)** | M7-1 lean appointments implementation is present; slot, booking, cancellation, completion, and Encounter/outbox unit + DB E2E coverage passed. Manual mobile/web walkthrough, real HAPI, and Android-device evidence remain Gate G4 blockers. |
-| **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2 and [refinement triage](REFINEMENT_PLAN_2026-12-18.md) | Cross-cutting | **Mixed; see §2.4** | Several implementation findings are resolved in code; residual cross-client items and High U4 findings remain open. |
+| **`U-01..U-27`** | **High / Medium** | Cross-client (`web`, `admin`, `mobile`, `backend`) | See §2.2, §2.5, and [UX heuristic review](reports/UX_HEURISTIC_REVIEW_2026-12-15.md) | Cross-cutting | **Resolved in client suites (except `U-21` Admin Urdu/RTL & `U-25` backend)** | U1 contrast & heuristic pass aligned `U-01..U-08, U-10, U-11, U-13..U-15, U-18..U-20, U-22, U-24, U-26`; physical-device walkthrough remains under `G4-INFRA-01`. |
 | **`CI-01`, `CI-04`, `CI-05`** | **Medium** | All / `web`, `admin`, `mobile` | See §2.3 and [refinement triage](REFINEMENT_PLAN_2026-12-18.md) | CI/CD hygiene | **Open (`CI-01`, `CI-04`); `CI-05` no longer applicable** | Staging branch mismatch (`CI-01`) and Docker build-context exclusions (`CI-04`) remain open; current main runs the regular synthetic E2E suite and excludes live-admin by default (`CI-05` closed). |
 | **`G4-INFRA-01`** | **High** | Cross-stack | Live web/mobile/HAPI/test environment | `UC-13`..`UC-18`, Gate G4 | **Open** | No Android SDK/`adb`/emulator or physical-device evidence on this host; no live HAPI R4 or real R2/MinIO verification; web and backend live browser/E2E cannot be counted as passed until isolated services and manual walkthrough execute. |
 
@@ -183,15 +183,14 @@ Recorded during the Phase 2 cross-repo CI/CD readiness audit (`fix/s2-2-ci`); **
 | **`CI-04`** | **Medium** | `healthdastaanweb`, `healthdastaanadmin` | `healthdastaanweb/.dockerignore`, `healthdastaanadmin/.dockerignore` | **Open** | `healthdastaanweb/.dockerignore` omits `.env` and `env`; `healthdastaanadmin/.dockerignore` omits `env` (untracked `env` files exist locally in both repos). |
 | **`CI-05`** | **Medium** | `healthdastaanadmin`, `all` | `playwright.config.ts`, `e2e/identity.spec.ts`, `e2e/smoke.spec.ts`, `.github/workflows/ci.yml` | **Closed / no longer applicable on current main** | The regular configuration runs the synthetic smoke and identity tests and excludes `live-admin.spec.ts` unless `TEST_ADMIN_LIVE=1`; CI runs the regular E2E suite. The original missing-credentials skip finding is not present in the current configuration. Other local environment checks listed in the historical audit remain separate. |
 
-### 2.4 Current triage dispositions (2026-12-08)
+### 2.4 Current triage dispositions (updated 2026-12-14 for U1)
 
-The [refinement plan](REFINEMENT_PLAN_2026-12-18.md) is the current item-by-item disposition and priority list. It records current-code status, commit evidence for resolved UI items, effort, files, and the MUST FIX / SHOULD FIX / FYP-II buckets.
+The [refinement plan](REFINEMENT_PLAN_2026-12-18.md) and [UX heuristic review](reports/UX_HEURISTIC_REVIEW_2026-12-15.md) record the item-by-item disposition and verification status:
 
-- **Resolved in code:** `U-07`, `U-09`, `U-10`, `U-12`, `U-16`, `U-19`, `U-22`, and `U-23`. `U-12`'s placeholder upload payload was replaced by the selected clinical file in `healthdastaanmobileapp@5c146ed`; real storage verification remains separate under `G4-INFRA-01`.
-- **Still open — MUST FIX by Friday 18 December 2026:** `CI-04`, `G4-INFRA-01`, `S2-05`, `S2-06`, `S2-11`, `U-17`, `U-24`, `U-25`, `U-26`, and `U-27`. S2-05, S2-06, and S2-11 are implemented in code; their live verification remains open. Full locale coverage (`U-21`) and the obsolete staging trigger (`CI-01`) are SHOULD FIX for the shortened phase.
-- **Still open — SHOULD FIX:** `U-01`–`U-06`, `U-08`, `U-11`, `U-13`–`U-15`, `U-18`, and `U-20`.
+- **Resolved in code and client automated suites:** `U-01`–`U-16`, `U-18`–`U-20`, `U-22`–`U-24`, `U-26`, and `U-27` (`U-12` uses the selected clinical file; real storage verification remains under `G4-INFRA-01`).
+- **Still open — MUST FIX / infrastructure / deferred scope:** `G4-INFRA-01` (physical Android device / live HAPI / real MinIO), `U-25` (backend DTO normalization), `U-21` (Admin portal English-only / Urdu RTL planned), `CI-01`, and `S2-05`/`S2-06`/`S2-11` live environment walkthroughs.
 - **FYP-II:** `DEF-M5-ING`.
-- **No longer applicable:** `CI-05`; current main runs synthetic E2E tests and excludes the isolated live-admin test by default.
+- **No longer applicable / resolved in code:** `CI-04` (`.dockerignore` updated in Web & Admin), `CI-05` (synthetic CI default).
 - **Other S2 items:** `S2-01`–`S2-04`, `S2-07`–`S2-10`, and `S2-12`–`S2-22` remain code/automated-test closed as recorded in §§2.1 and 3. Live device, storage, HAPI, and communication gates remain separately tracked under `G4-INFRA-01`.
 
 
