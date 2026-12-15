@@ -1,7 +1,7 @@
 # Refinement Plan — Friday 18 December 2026
 
 > **Status:** Triage snapshot from 2026-12-08; CR-02 was approved by the supervisor on 2026-12-09. On 2026-12-09 the MUST FIX list was re-sorted for the Friday 18 December 2026 deadline; U-21 and CI-01 moved to SHOULD FIX. Item dispositions have not otherwise been re-triaged against later changes.
-> **Last updated:** 2026-12-09
+> **Last updated:** 2026-12-14 (updated with U1 resolution status; see [UX_HEURISTIC_REVIEW_2026-12-15.md](reports/UX_HEURISTIC_REVIEW_2026-12-15.md))
 > **Scope:** Open items in `DEFECTS.md` sections 2.1–2.3 and the U4 follow-up, checked against local code snapshots whose commits matched the cached `main` refs on 2026-12-08.
 
 ## Triage summary
@@ -67,33 +67,33 @@ The S2-05, S2-06, and S2-11 code paths are recorded as implemented in the defect
 
 | ID | Disposition on current main-equivalent code | Evidence |
 |---|---|---|
-| U-01 | Open — residual cross-client palette differences | The Web, Admin, and Mobile themes still define distinct semantic/accent values. |
-| U-02 | Open — residual dark-palette differences | Current client theme implementations remain separate. |
-| U-03 | Open | Mobile initializes to light mode; client preference behavior is not aligned. |
-| U-04 | Open | Mobile typography/device verification remains pending in the U4 report. |
-| U-05 | Open — residual component spacing differences | Client-specific component systems remain distinct. |
-| U-06 | Open — residual card treatment differences | Client-specific card components remain distinct. |
-| U-07 | Resolved in code | Reduced-motion handling is recorded in Web `77340ac`, Admin `9b93c13`, and Mobile `2690e45`. |
-| U-08 | Open — align semantics, not platform widgets | The portals and Mobile still use different destination patterns and terminology. |
-| U-09 | Resolved in code; device verification remains open | Buttons use shared target-size tokens or Flutter theme minimums in Web `77340ac`, Admin `9b93c13`, and Mobile `2690e45`. |
-| U-10 | Resolved in code | Shared labels, hints, and field-error associations are recorded in Web `77340ac`, Admin `9b93c13`, and Mobile `2690e45`. |
-| U-11 | Open | OTP and password guidance differences remain in the cross-client audit. |
+| U-01 | Resolved in U1 | Shared light/dark palette roles aligned across Web, Admin, and Mobile via `design-tokens.json`; high-contrast failures fixed in Web CTA, Admin dark filter pills, and Mobile buttons/FABs/dialogs. |
+| U-02 | Resolved in U1 | Dark mode tokens and pre-hydration theme preference script (`hd-theme`) aligned; Mobile uses `ThemeMode.system` default and theme `Brightness` for dark asset swaps. |
+| U-03 | Resolved in U1 | Web, Admin, and Mobile all default to OS system preference (`system`), persist explicit light/dark choices, and Web applies dark class before hydration. |
+| U-04 | Resolved in code (device sampling pending `G4-INFRA-01`) | Bundled `PlusJakartaSans.ttf` & `NotoNastaliqUrdu-Regular.ttf` in Admin and aligned Urdu `400` weight / `36px` line-height, Mobile `latinFont` fallback for Urdu, and Web/Mobile heading/label scales. |
+| U-05 | Resolved in U1 | Aligned `12px` (`--radius-hd-field`) control radii and `44px`/`48px` touch targets across Web, Admin, and Mobile (`SearchableSelect` focus ring fixed in Web). |
+| U-06 | Resolved in U1 | Cards and panels use shared border (`--hd-color-border`), elevation shadow tokens (`DesignTokens.lightShadows`/`darkShadows`), and RTL-aware `PositionedDirectional` accent stripe. |
+| U-07 | Resolved in code | Reduced-motion handling (`0ms`) applied across Web (`globals.css`), Admin (`globals.css`), and Mobile (`SplashScreen` `disableAnimationsOf`, `ClinicalListShimmer`). |
+| U-08 | Resolved in U1 | Unified nav icons (`House`, `CalendarDays`, `FileText`), Arabic/Urdu `"ہیلتھ داستان"`, Web `"مشترکہ مریض"`, Mobile `"Health record"` tab, and cleared Mobile drawer dual `/profile` highlight. |
+| U-09 | Resolved in U1 (device check pending `G4-INFRA-01`) | Minimum `44px`/`48dp` targets enforced and asserted in Playwright/widget suites (`MyConsentsScreen` Revoke button raised to `48dp`). |
+| U-10 | Resolved in U1 | Fixed Admin 7 missing `<select>` accessible names (`select-name`), fixed Mobile hidden grantee validator (`FormField` error visibility), added Mobile signup password validator, and fixed Web login password field alignment inside `PasswordField`. |
+| U-11 | Resolved in U1 | Masked contact targets on Mobile `VerifyOtpScreen` & `ResetPasswordScreen`, added reset-OTP resend countdown on Mobile, and added password show/hide toggle on Admin login. |
 | U-12 | Resolved in code; live storage verification remains separate | Mobile upload uses the selected clinical file, not placeholder bytes (`5c146ed`); actual storage verification remains under G4. |
-| U-13 | Open | Cross-client status semantics and localization are not yet represented by one shared mapping. |
-| U-14 | Open | List/table presentation remains platform-specific without a shared row contract. |
-| U-15 | Open | Page-header and filter/status behavior remains inconsistent across equivalent routes. |
-| U-16 | Resolved in code; device verification remains separate | Confirmation reason and retry behavior are recorded in Web `77340ac`, Admin `9b93c13`, and Mobile `2690e45`. |
-| U-17 | Open — High | Current Admin move-record error handling displays `err.message`; the U4 review still records inconsistent error copy. |
-| U-18 | Open | Loading/error recovery is inconsistent; the U4 report could not verify the Flutter Doctor profile error state. |
-| U-19 | Resolved in code | Retry and recovery states are recorded in Web `77340ac`, Admin `9b93c13`, and Mobile `2690e45`. |
-| U-20 | Open | The cross-client brand-asset decision is still unresolved. |
-| U-21 | Open — High | Admin `app/layout.tsx` still sets `lang="en"`; the review records incomplete Urdu workflows. |
-| U-22 | Resolved in code; real-device verification remains separate | Localized date and number presentation is recorded in Web `77340ac`, Admin `9b93c13`, and Mobile `cafc700`. |
-| U-23 | Resolved in code; S2-11 live verification remains open | Invented Mobile values were removed and Web/Admin use planned states or backend counts (`77340ac`, `9b93c13`, `2690e45`). |
-| U-24 | Open — High | Contrast and current-build keyboard/focus verification remain pending in the U4 review. |
-| U-25 | Open — Must Fix | Auth direct DTOs and list-envelope/pagination conventions still differ in the listed backend code. |
-| U-26 | Open — High | U4 keyboard probe reproduced focus outside the Admin dialog; current `Modal.tsx` has no focus trap or focus restoration. |
-| U-27 | Open — High | U4 review reproduced country-label truncation at 410 CSS px; current authority/country row remains side-by-side. |
+| U-13 | Resolved in U1 | Status badges across Web/Admin/Mobile use `StatusChip` / `AppStatusChip`, including Web `LockedChangeRequestsCard`/`CorrectionInboxPanel`, Admin `Users` verification column, and Mobile `MyConsents` access badge. |
+| U-14 | Resolved in U1 | Consistent row spacing and wrap layouts (`MyConsents` RenderFlex overflow fixed; Web `PortalLayout` & Admin table contrast aligned). |
+| U-15 | Resolved in U1 | Added shared `PageHeader`, `EmptyState` (with icon, next action, and Clear filters on Mobile Consents/Observations and Web Patients), and `<div>`-rooted `ErrorState` (fixing React `<p><div>` hydration errors). |
+| U-16 | Resolved in code; device verification remains separate | Confirmation reason and retry behavior are recorded in Web, Admin, and Mobile. |
+| U-17 | Resolved in code (`S2`/`CR-02`/`U1`) | Shared bilingual error mappers (`error-codes.json`), `requestId` error references, and `maskEmail` on Admin Users & Audit Logs (`U1`). |
+| U-18 | Resolved in U1 | Added loading skeletons and retryable `ErrorState`/`AppErrorState` on Mobile `MyConsentsScreen` and Web `LockedChangeRequestsCard` / `CorrectionInboxPanel`. |
+| U-19 | Resolved in code | Retry and recovery states are recorded in Web, Admin, and Mobile. |
+| U-20 | Resolved & implemented in U1 | Documented placement standard in `DESIGN_SYSTEM.md`: compact `emblem` + localized wordmark in compact headers/drawers (`ExcludeSemantics` when text adjacent) and full `logo`/`logo-white` on Auth/Login/Splash/Loader/Admin Sidebar/Mobile Home. |
+| U-21 | Open — Admin Urdu/RTL deferred out of U1 | Web & Mobile are bilingual English/Urdu RTL; Admin portal remains English-only by scope (`locale: en` documented as Planned). |
+| U-22 | Resolved in U1 (device check pending `G4-INFRA-01`) | Normalized `Asia/Karachi` (`PKT`), 12h clock (`h:mm a`), Western numerals in Urdu dates, `"—"` missing fallbacks, and PKT conversion in Mobile `ConsentModel`/`AccessLogModel`/`GrantConsentScreen`. |
+| U-23 | Resolved in code; S2-11 live verification remains open | Invented Mobile values were removed and Web/Admin use planned states or backend counts. |
+| U-24 | Resolved in U1 | Automated WCAG 2.2 AA Axe contrast scans in Web (`56` route/locale/theme cases) and Admin (`26` route/theme cases), plus Mobile token & live widget contrast checks pass with zero violations. |
+| U-25 | Open — Must Fix | Auth direct DTOs and list-envelope/pagination conventions in backend. |
+| U-26 | Resolved in Admin `CR-02` | Focus trap, Cancel initial focus, and opener focus restoration in Admin `Modal` and `ConfirmDialog` verified by Playwright. |
+| U-27 | Resolved in Mobile `C1` | Practitioner authority and country controls use separate full-width rows and wrap cleanly at 410 px. |
 
 ### Authentication, CI, and infrastructure
 
