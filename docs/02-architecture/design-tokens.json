@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-05",
+  "lastUpdated": "2026-12-14",
   "colors": {
     "light": {
       "primary": "#002654",
@@ -201,5 +201,49 @@
       "web": 44,
       "admin": 44
     }
+  },
+  "contrastRatios": {
+    "text-primary/background": { "minimum": 4.5, "light": 16.21, "dark": 17.02 },
+    "text-primary/surface": { "minimum": 4.5, "light": 17.06, "dark": 15.67 },
+    "text-primary/surface-muted": { "minimum": 4.5, "light": 15.43, "dark": 14.31 },
+    "text-secondary/background": { "minimum": 4.5, "light": 8.84, "dark": 12.56 },
+    "text-secondary/surface": { "minimum": 4.5, "light": 9.31, "dark": 11.56 },
+    "text-secondary/surface-muted": { "minimum": 4.5, "light": 8.42, "dark": 10.56 },
+    "text-disabled/background": { "minimum": 4.5, "light": 6.31, "dark": 7.94 },
+    "text-disabled/surface": { "minimum": 4.5, "light": 6.64, "dark": 7.31 },
+    "text-disabled/surface-muted": { "minimum": 4.5, "light": 6.01, "dark": 6.67 },
+    "primary/background": { "minimum": 4.5, "light": 14.2, "dark": 7.8 },
+    "primary/surface": { "minimum": 4.5, "light": 14.94, "dark": 7.18 },
+    "primary/surface-muted": { "minimum": 4.5, "light": 13.51, "dark": 6.56 },
+    "secondary/background": { "minimum": 4.5, "light": 6.1, "dark": 14.05 },
+    "secondary/surface": { "minimum": 4.5, "light": 6.43, "dark": 12.94 },
+    "secondary/surface-muted": { "minimum": 4.5, "light": 5.81, "dark": 11.81 },
+    "success/background": { "minimum": 4.5, "light": 7.17, "dark": 13.33 },
+    "success/surface": { "minimum": 4.5, "light": 7.55, "dark": 12.27 },
+    "success/surface-muted": { "minimum": 4.5, "light": 6.83, "dark": 11.21 },
+    "warning/background": { "minimum": 4.5, "light": 7.98, "dark": 14.55 },
+    "warning/surface": { "minimum": 4.5, "light": 8.4, "dark": 13.39 },
+    "warning/surface-muted": { "minimum": 4.5, "light": 7.6, "dark": 12.23 },
+    "danger/background": { "minimum": 4.5, "light": 8.89, "dark": 14.43 },
+    "danger/surface": { "minimum": 4.5, "light": 9.35, "dark": 13.28 },
+    "danger/surface-muted": { "minimum": 4.5, "light": 8.46, "dark": 12.13 },
+    "info/background": { "minimum": 4.5, "light": 10.33, "dark": 10.95 },
+    "info/surface": { "minimum": 4.5, "light": 10.87, "dark": 10.08 },
+    "info/surface-muted": { "minimum": 4.5, "light": 9.83, "dark": 9.2 },
+    "border/background": { "minimum": 3.0, "light": 4.26, "dark": 5.98 },
+    "border/surface": { "minimum": 3.0, "light": 4.48, "dark": 5.5 },
+    "border/surface-muted": { "minimum": 3.0, "light": 4.05, "dark": 5.02 },
+    "focus-ring/background": { "minimum": 3.0, "light": 6.1, "dark": 14.05 },
+    "focus-ring/surface": { "minimum": 3.0, "light": 6.43, "dark": 12.94 },
+    "focus-ring/surface-muted": { "minimum": 3.0, "light": 5.81, "dark": 11.81 },
+    "primary-foreground/primary": { "minimum": 4.5, "light": 14.94, "dark": 6.25 },
+    "secondary-foreground/secondary": { "minimum": 4.5, "light": 6.43, "dark": 9.83 },
+    "accent-foreground/accent": { "minimum": 4.5, "light": 9.83, "dark": 7.07 },
+    "text-primary/accent": { "minimum": 4.5, "light": 12.86, "dark": 8.56 },
+    "destructive-foreground/destructive-fill": { "minimum": 4.5, "light": 9.35, "dark": 10.36 },
+    "success/success-background": { "minimum": 4.5, "light": 6.56, "dark": 9.24 },
+    "warning/warning-background": { "minimum": 4.5, "light": 7.55, "dark": 9.52 },
+    "danger/danger-background": { "minimum": 4.5, "light": 7.24, "dark": 10.36 },
+    "info/info-background": { "minimum": 4.5, "light": 8.45, "dark": 6.36 }
   }
 }
