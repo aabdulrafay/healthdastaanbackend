@@ -76,7 +76,7 @@
 |---|---|---|---|
 | [02-architecture/SYSTEM.md](02-architecture/SYSTEM.md) | Modular monolith topology, request pipeline, module inventory, email matrix | Current | 2026-12-05 |
 | [02-architecture/DATABASE.md](02-architecture/DATABASE.md) | Existing RLS baseline plus current CR-02 schema draft (`64` models, `60` enums, `26` migrations) | Partial | 2026-12-12 |
-| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF, commit authorship controls | Current | 2026-12-13 |
+| [02-architecture/SECURITY.md](02-architecture/SECURITY.md) | Zero-trust controls, JWT/`fid` rotation, Admin MFA, application sessions, RBAC, RLS, CNIC crypto, BFF, HTTP hardening, commit authorship controls | Current | 2026-12-15 |
 | [02-architecture/INTEROPERABILITY.md](02-architecture/INTEROPERABILITY.md) | HL7 FHIR R4 mappers (8 resources), `fhir_sync_outbox`, HAPI FHIR boundary, planned ingestion | Current | 2026-12-05 |
 | [02-architecture/DIAGRAMS.md](02-architecture/DIAGRAMS.md) | Mermaid system architecture, sequence, ERD, and use-case diagrams | Current | 2026-12-11 |
 | [02-architecture/DESIGN_SYSTEM.md](02-architecture/DESIGN_SYSTEM.md) | Shared Clinical Vitality light/dark palette, WCAG 2.2 AA ratios, typography, U-20 brand placement, components | Current | 2026-12-14 |
@@ -116,6 +116,7 @@
 | [05-quality/TEST_STRATEGY.md](05-quality/TEST_STRATEGY.md) | Test pyramid, zero-trust contract parity, RLS E2E (`RUN_DB_TESTS`), isolated Neon branch rules | Current | 2026-12-06 |
 | [05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md](05-quality/REQUIREMENTS_TRACEABILITY_MATRIX.md) | Full traceability matrix (`146` UC rows, CR-02 evidence, deferred modules) | Current | 2026-12-12 |
 | [05-quality/SECURITY_REVIEW_2026-12.md](05-quality/SECURITY_REVIEW_2026-12.md) | B4 API security checks, test evidence and remaining risks | Current | 2026-12-12 |
+| [05-quality/reports/SECURITY_SCAN_2026-12-16.md](05-quality/reports/SECURITY_SCAN_2026-12-16.md) | Cross-repo dependency audits, secret checks, passive host headers, bundle/storage checks, mobile manifest inspection, and CI security workflow summary | Partial execution | 2026-12-15 |
 | [05-quality/reports/B6_CLOSURE_2026-12-12.md](05-quality/reports/B6_CLOSURE_2026-12-12.md) | Targeted B6 regression and migration package verification | Partial verification | 2026-12-12 |
 | [05-quality/reports/B6_LEGACY_PREFLIGHT.sql](05-quality/reports/B6_LEGACY_PREFLIGHT.sql) | Read-only legacy data and role checks for the B6 migration | Approval required | 2026-12-12 |
 | [05-quality/reports/TEST_REPORT_2026-12-12.md](05-quality/reports/TEST_REPORT_2026-12-12.md) | B4 local verification results | Current | 2026-12-12 |
