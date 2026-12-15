@@ -1,6 +1,6 @@
 # Security Architecture
 
-> **Status:** Current · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
+> **Status:** Current · **Last updated:** 2026-12-15 · **Owner:** Abdul Rafay · **Source of truth for:** Zero-trust controls, JWT/refresh rotation, RBAC, RLS, CNIC encryption, BFF boundary, input/upload/SSRF guards, and security posture
 
 ---
 
@@ -90,8 +90,9 @@ Per `ADR-030` / `ADR-BE-013`, CNIC values are never stored in plaintext:
 
 ## 5. Browser Isolation (BFF Pattern) & Mobile Storage
 
-- **`healthdastaanweb` & `healthdastaanadmin`**: Browsers never hold JWTs in `localStorage`, `sessionStorage`, or JS-readable cookies. Next.js server routes (`/api/auth/*`, `/api/proxy/[...path]`) store tokens in `HttpOnly; Secure; SameSite` cookies (`SameSite=Strict` on admin) and enforce strict path allowlists and CSRF `Origin`/`Sec-Fetch-Site` checks.
-- **`healthdastaanmobileapp`**: Stores tokens in OS keystore via `flutter_secure_storage` (Android `encryptedSharedPreferences` alignment tracked in `S2-3` / `S2-10`).
+- **`healthdastaanweb` & `healthdastaanadmin`**: Browsers never hold JWTs in `localStorage`, `sessionStorage`, or JS-readable cookies. Next.js server routes (`/api/auth/*`, `/api/proxy/[...path]`) store tokens in `HttpOnly; Secure; SameSite` cookies (`SameSite=Strict` on admin) and enforce strict path allowlists and CSRF `Origin`/`Sec-Fetch-Site` checks. Both portals disable `X-Powered-By` (`poweredByHeader: false`) and enforce `X-Frame-Options: DENY` + `frame-ancestors 'none'` at both `next.config.ts` and `vercel.json`.
+- **`healthdastaanmobileapp`**: Stores tokens in OS keystore via `flutter_secure_storage` (`KeyCipherAlgorithm.RSA_ECB_OAEPwithSHA_256andMGF1Padding` + `StorageCipherAlgorithm.AES_GCM_NoPadding` on Android; `first_unlock` on iOS) and enforces `FLAG_SECURE`, `allowBackup="false"`, and `usesCleartextTraffic="false"` on staging/release builds.
+- See [SECURITY_SCAN_2026-12-16.md](../05-quality/reports/SECURITY_SCAN_2026-12-16.md) for the December 15/16 dependency, header, secret, and zero-trust verification scan.
 
 ---
 
