@@ -21,6 +21,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ### Security
 
+- Added cross-repository security scan report in [SECURITY_SCAN_2026-12-16.md](docs/05-quality/reports/SECURITY_SCAN_2026-12-16.md), updated `SECURITY.md` with Vercel edge header and Android keystore details, closed `CI-02` in `DEFECTS.md`, and logged `DEF-SEC-LOCAL-DOCKER` and `DEF-SEC-MOBILE-RELEASE`.
 - Restricted CORS to explicitly configured origins, disabled production Swagger, pinned JWT signing and verification to HS256, and added body size limits.
 - Added request and business abuse limits for sensitive operations and serialized overlapping consent checks.
 - Used short-lived backend-only signed object downloads, bounded provider requests and removed sensitive values from affected logs.
