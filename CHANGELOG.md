@@ -10,6 +10,9 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ### Fixed
 
+- Included `adminProfile.fullName` and `adminProfile` summary in `/v1/auth/me` (`AuthService.getUserFullName` and `UserProfileSummaryDto`) so admin portal displays and edits administrator names.
+- Added idempotent practitioner category, qualification, and specialization seeding to `prisma/seed.ts`.
+- Stabilized `identity.e2e-spec.ts` outbox assertions and `uc07-uc12.e2e-spec.ts` shared-document streaming S3 test stub.
 - Ran the admin practitioner read under admin RLS context so approval can see submitted qualifications and specializations.
 - Set system RLS context when an existing patient adds the practitioner role with reference codes.
 - Updated DB E2E tests for B6 approval, locked-field, CNIC masking, signed download, feature-flag and public reference rules, and listed the payment routes in the API catalogue.

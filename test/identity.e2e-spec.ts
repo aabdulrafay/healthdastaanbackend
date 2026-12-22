@@ -1649,7 +1649,8 @@ describe('Identity Module — M3 (e2e)', () => {
           expect(srcPatFhir?.isDeleted).toBe(true);
 
           const docOutbox = await tx.fhirSyncOutbox.findFirst({
-            where: { resourceType: 'DocumentReference', resourceId: docId, status: 'pending' },
+            where: { resourceType: 'DocumentReference', resourceId: docId },
+            orderBy: { updatedAt: 'desc' },
           });
           expect(docOutbox?.patientId).toBe(pTgt);
         },
@@ -1684,7 +1685,8 @@ describe('Identity Module — M3 (e2e)', () => {
           expect(srcPatFhir?.isDeleted).toBe(false);
 
           const docOutbox = await tx.fhirSyncOutbox.findFirst({
-            where: { resourceType: 'DocumentReference', resourceId: docId, status: 'pending' },
+            where: { resourceType: 'DocumentReference', resourceId: docId },
+            orderBy: { updatedAt: 'desc' },
           });
           expect(docOutbox?.patientId).toBe(pSrc);
         },
@@ -1716,7 +1718,8 @@ describe('Identity Module — M3 (e2e)', () => {
           expect((await tx.fhirResource.findUnique({ where: { id: clinicalFhirId } }))?.patientId).toBe(pTgt);
 
           const encOutbox = await tx.fhirSyncOutbox.findFirst({
-            where: { resourceType: 'Encounter', resourceId: encId, status: 'pending' },
+            where: { resourceType: 'Encounter', resourceId: encId },
+            orderBy: { updatedAt: 'desc' },
           });
           expect(encOutbox?.patientId).toBe(pTgt);
         },

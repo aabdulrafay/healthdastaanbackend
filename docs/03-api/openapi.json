@@ -12617,6 +12617,10 @@
               }
             ]
           },
+          "adminProfile": {
+            "type": "object",
+            "description": "Administrator profile summary if user has an admin profile"
+          },
           "organizations": {
             "description": "Organizations user belongs to and their role in each",
             "type": "array",

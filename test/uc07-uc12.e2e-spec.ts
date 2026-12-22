@@ -635,22 +635,20 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
           return Readable.from(buf);
         });
 
-      if (!originalS3Client) {
-        (phrService as any).s3Client = {
-          send: jest.fn().mockImplementation(async (cmd: any) => {
-            const key = cmd?.input?.Key;
-            if (cmd?.input?.Body) {
-              storedObjects.set(key, Buffer.from(cmd.input.Body));
-              return {};
-            }
-            const buf = storedObjects.get(key);
-            if (!buf) {
-              throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
-            }
-            return { Body: Readable.from(buf) };
-          }),
-        };
-      }
+      (phrService as any).s3Client = {
+        send: jest.fn().mockImplementation(async (cmd: any) => {
+          const key = cmd?.input?.Key;
+          if (cmd?.input?.Body) {
+            storedObjects.set(key, Buffer.from(cmd.input.Body));
+            return {};
+          }
+          const buf = storedObjects.get(key);
+          if (!buf) {
+            throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+          }
+          return { Body: Readable.from(buf) };
+        }),
+      };
 
       try {
         const uploadRes = await request(app.getHttpServer())

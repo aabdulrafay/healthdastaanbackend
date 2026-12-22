@@ -27,6 +27,11 @@ import {
   DEMO_HOSPITAL_X_ORGANIZATION_ID,
 } from '../src/database/constants';
 import { encryptCnic, hashCnicHmac } from '../src/common/utils/cnic-crypto.util';
+import {
+  PRACTITIONER_REFERENCE_PROPOSALS,
+  QUALIFICATION_REFERENCE_PROPOSALS,
+  SPECIALIZATION_REFERENCE_PROPOSALS,
+} from '../src/config/domain-proposals';
 
 const prisma = new PrismaClient();
 
@@ -176,6 +181,59 @@ async function main() {
       console.log(`Seeded Feature Flag: ${flag.key}`);
     }
   }
+
+  // 4b. Seed Practitioner Categories, Qualifications, and Specializations (idempotent)
+  for (const qual of QUALIFICATION_REFERENCE_PROPOSALS) {
+    await prisma.qualificationReference.upsert({
+      where: { code: qual },
+      update: { display: qual, active: true },
+      create: { code: qual, display: qual, active: true },
+    });
+  }
+  for (const spec of SPECIALIZATION_REFERENCE_PROPOSALS) {
+    await prisma.specializationReference.upsert({
+      where: { code: spec },
+      update: { display: spec, active: true },
+      create: { code: spec, display: spec, active: true },
+    });
+  }
+  for (const cat of PRACTITIONER_REFERENCE_PROPOSALS) {
+    await prisma.practitionerCategoryReference.upsert({
+      where: { code: cat.code },
+      update: {
+        display: cat.display,
+        canPrescribeMedicines: cat.proposedCapabilities.canPrescribeMedicines,
+        canOrderLabTests: cat.proposedCapabilities.canOrderLabTests,
+        canRecordDiagnoses: cat.proposedCapabilities.canRecordDiagnoses,
+        canWriteClinicalNotes: cat.proposedCapabilities.canWriteClinicalNotes,
+        active: true,
+      },
+      create: {
+        code: cat.code,
+        display: cat.display,
+        canPrescribeMedicines: cat.proposedCapabilities.canPrescribeMedicines,
+        canOrderLabTests: cat.proposedCapabilities.canOrderLabTests,
+        canRecordDiagnoses: cat.proposedCapabilities.canRecordDiagnoses,
+        canWriteClinicalNotes: cat.proposedCapabilities.canWriteClinicalNotes,
+        active: true,
+      },
+    });
+    for (const qual of cat.acceptableQualifications) {
+      await prisma.practitionerCategoryQualification.upsert({
+        where: { categoryCode_qualificationCode: { categoryCode: cat.code, qualificationCode: qual } },
+        update: {},
+        create: { categoryCode: cat.code, qualificationCode: qual },
+      });
+    }
+    for (const spec of cat.specializations) {
+      await prisma.practitionerCategorySpecialization.upsert({
+        where: { categoryCode_specializationCode: { categoryCode: cat.code, specializationCode: spec } },
+        update: {},
+        create: { categoryCode: cat.code, specializationCode: spec },
+      });
+    }
+  }
+  console.log(`Seeded ${PRACTITIONER_REFERENCE_PROPOSALS.length} practitioner categories, ${QUALIFICATION_REFERENCE_PROPOSALS.length} qualifications, and ${SPECIALIZATION_REFERENCE_PROPOSALS.length} specializations.`);
 
   // 5. Non-production demo & MPI flow records (idempotent)
   if (process.env.NODE_ENV !== 'production') {
