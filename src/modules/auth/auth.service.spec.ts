@@ -319,6 +319,56 @@ describe('AuthService', () => {
       expect(profile.identityNumberMasked).toBe('****CD34');
       expect(JSON.stringify(profile)).not.toContain('AB12CD34');
     });
+
+    it('returns adminProfile.fullName and fullName for admin accounts and null when unset', async () => {
+      repository.findUserById.mockResolvedValueOnce({
+        id: 'admin-user-1',
+        role: UserRole.admin,
+        status: 'active',
+        email: 'admin@test.local',
+        phone: null,
+        nationalityCode: 'PK',
+        patient: null,
+        practitioner: null,
+        organizationMembers: [],
+        adminProfile: {
+          id: 'admin-prof-1',
+          fullName: 'HealthDastaan Admin',
+          department: 'Security',
+          isSuperAdmin: true,
+        },
+      } as any);
+
+      const profile = await service.getProfile('admin-user-1', 'admin');
+      expect(profile.fullName).toBe('HealthDastaan Admin');
+      expect((profile as any).adminProfile).toEqual({
+        fullName: 'HealthDastaan Admin',
+        department: 'Security',
+        isSuperAdmin: true,
+      });
+
+      repository.findUserById.mockResolvedValueOnce({
+        id: 'admin-user-2',
+        role: UserRole.admin,
+        status: 'active',
+        email: 'legacy.admin@test.local',
+        phone: null,
+        nationalityCode: 'PK',
+        patient: null,
+        practitioner: null,
+        organizationMembers: [],
+        adminProfile: {
+          id: 'admin-prof-2',
+          fullName: null,
+          department: null,
+          isSuperAdmin: false,
+        },
+      } as any);
+
+      const unsetProfile = await service.getProfile('admin-user-2', 'admin');
+      expect(unsetProfile.fullName).toBeNull();
+      expect((unsetProfile as any).adminProfile.fullName).toBeNull();
+    });
   });
 
   describe('revealOwnIdentity', () => {

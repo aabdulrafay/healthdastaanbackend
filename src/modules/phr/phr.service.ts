@@ -40,6 +40,7 @@ import {
   ConditionVerificationStatus,
   AllergyVerificationStatus,
   MedicationStatementStatus,
+  MedicationDoseStatus,
   DocumentStatus,
   RecordCorrectionRequestStatus,
 } from '@prisma/client';
@@ -74,6 +75,7 @@ import {
   UpdateMedicationRequestDto,
   CreateMedicationStatementDto,
   UpdateMedicationStatementDto,
+  CreateMedicationDoseLogDto,
   CreateAllergyDto,
   UpdateAllergyDto,
   CreateDocumentDto,
@@ -1872,5 +1874,109 @@ export class PhrService {
     }
     await this.phrRepository.deleteContact(id, patientId, ctx);
     return { id, deleted: true };
+  }
+
+  // ============================================================================
+  // 10. MEDICATION DOSE LOGS (FR-022)
+  // ============================================================================
+
+  async logMedicationDose(
+    user: AuthenticatedUser,
+    medicationStatementId: string,
+    dto: CreateMedicationDoseLogDto,
+  ) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const statement = await this.phrRepository.findMedicationStatementById(
+      medicationStatementId,
+      ctx,
+    );
+    if (
+      !statement ||
+      statement.patientId !== patientId ||
+      statement.status === MedicationStatementStatus.entered_in_error
+    ) {
+      throw new NotFoundException(
+        `Medication statement with ID '${medicationStatementId}' not found`,
+      );
+    }
+
+    const created = await this.phrRepository.createMedicationDoseLog(
+      {
+        organizationId: SYSTEM_ORGANIZATION_ID,
+        patientId,
+        medicationStatementId,
+        scheduledAt: new Date(dto.scheduledAt),
+        status: dto.status,
+        recordedAt: dto.recordedAt ? new Date(dto.recordedAt) : new Date(),
+      },
+      ctx,
+    );
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      patientId,
+      actionCode: 'MEDICATION_DOSE_LOGGED',
+      resourceType: 'MedicationDoseLog',
+      resourceId: created.id,
+      metadata: {
+        medicationStatementId,
+        status: created.status,
+      },
+    });
+
+    return created;
+  }
+
+  async listMedicationDoseLogs(user: AuthenticatedUser, medicationStatementId: string) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    const statement = await this.phrRepository.findMedicationStatementById(
+      medicationStatementId,
+      ctx,
+    );
+    if (
+      !statement ||
+      statement.patientId !== patientId ||
+      statement.status === MedicationStatementStatus.entered_in_error
+    ) {
+      throw new NotFoundException(
+        `Medication statement with ID '${medicationStatementId}' not found`,
+      );
+    }
+
+    const items = await this.phrRepository.findMedicationDoseLogs(
+      patientId,
+      medicationStatementId,
+      ctx,
+    );
+
+    const nowMs = Date.now();
+    const computeWindow = (days: number) => {
+      const cutoffMs = nowMs - days * 24 * 60 * 60 * 1000;
+      const inWindow = items.filter((item) => {
+        const t = new Date(item.scheduledAt).getTime();
+        return t >= cutoffMs && t <= nowMs;
+      });
+      const taken = inWindow.filter((i) => i.status === MedicationDoseStatus.taken).length;
+      const missed = inWindow.filter((i) => i.status === MedicationDoseStatus.missed).length;
+      const skipped = inWindow.filter((i) => i.status === MedicationDoseStatus.skipped).length;
+      const total = inWindow.length;
+      return {
+        days,
+        total,
+        taken,
+        missed,
+        skipped,
+        adherenceRate: total > 0 ? Math.round((taken / total) * 1000) / 10 : null,
+      };
+    };
+
+    return {
+      medicationStatementId,
+      items,
+      adherence: {
+        last7Days: computeWindow(7),
+        last30Days: computeWindow(30),
+      },
+    };
   }
 }

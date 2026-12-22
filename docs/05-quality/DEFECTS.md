@@ -256,3 +256,16 @@ The [refinement plan](REFINEMENT_PLAN_2026-12-18.md) and [UX heuristic review](r
 | B4-AUDIT | Moderate | Open | npm audit found 13 Moderate and 1 Low advisory instances and exited 1. The High and Critical counts were zero. The security review lists suggested major-version remediations separately. |
 
 See the [B4 security review](SECURITY_REVIEW_2026-12.md) for evidence, status and ownership of the remaining checks.
+
+---
+
+## 5. Feature Check Findings (2026-12-22)
+
+| ID | Severity | Repo | File | Use Case | Status | Summary |
+|---|---|---|---|---|---|---|
+| **`DEF-FC-01`** | **High** | `healthdastaanbackend`, `healthdastaanweb` | `prisma/seed.ts`, `src/config/domain-proposals.ts`, `messages/en.json` | `UC-03`, `UC-04`, `CR-02-09`, `CR-02-10` | **Closed** | Added idempotent reference seeding (`8` categories, `18` qualifications, `14` specializations) to `prisma/seed.ts`, seeded the development DB, and updated `PRACTITIONER_REFERENCE_UNAVAILABLE` wording in Web `messages/en.json`. |
+| **`DEF-FC-02`** | **Medium** | `healthdastaanweb` | `e2e/cr02-refinement.spec.ts`, `e2e/s2-4-onboarding.spec.ts` | `UC-02`, `B8` | **Closed** | Re-ran full Web Playwright suite with `--workers=2` (`96/96` passed); failures under 4-worker parallel dev server were dev-server contention. |
+| **`DEF-FC-03`** | **Medium** | `healthdastaanbackend` | `test/uc07-uc12.e2e-spec.ts:638` | `UC-08`, `B3` | **Closed** | Unconditionally stubbed `phrService.s3Client` in the isolated shared-document streaming E2E test so uploads and `streamPrivateObject` use the same in-memory map (`18/18` PASS). |
+| **`DEF-FC-04`** | **High** | `healthdastaanbackend` | `src/modules/auth/auth.service.ts`, `dto/auth-response.dto.ts` | `UC-02`, `CR-02-05`, `P1` | **Closed** | Updated `getUserFullName` and `formatUserProfileSummary` (`UserProfileSummaryDto`) to return `adminProfile.fullName` and `adminProfile` summary; verified with unit tests (`46/46` PASS). |
+| **`DEF-FC-05`** | **Medium** | `healthdastaanbackend` | `test/identity.e2e-spec.ts:1651,1686,1718` | `UC-M3`, `E3` | **Closed** | Removed brittle `status: 'pending'` filter on `fhir_sync_outbox` assertions so background outbox worker transitions do not race with `patientId` verification (`40/40` PASS). |
+| **`DEF-FC-06`** | **High** | `healthdastaanweb`, `healthdastaanadmin` | `package-lock.json` (`parse5`, `vite`) | `NFR-19` | **Closed** | Updated `vite`, `parse5`, and `semver` via `npm audit fix` / `npm update`; `npm audit --audit-level=high` now reports `0` vulnerabilities in both repos. |
