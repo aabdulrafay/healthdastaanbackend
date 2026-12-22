@@ -3445,6 +3445,108 @@
         ]
       }
     },
+    "/v1/phr/me/medication-statements/{id}/doses": {
+      "post": {
+        "operationId": "PhrController_logMedicationDose",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "MedicationStatement UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMedicationDoseLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Dose log created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Medication statement not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Log a medication dose (taken, missed, or skipped) for a medication statement",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      },
+      "get": {
+        "operationId": "PhrController_listMedicationDoseLogs",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "MedicationStatement UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dose logs and adherence summary returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Medication statement not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List medication dose logs and 7-day / 30-day adherence summary",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      }
+    },
     "/v1/consents": {
       "post": {
         "description": "Creates a time-bound, purpose-restricted, and data-type-scoped consent policy. Only the patient who owns the record can grant consent.",
@@ -11564,6 +11666,35 @@
             "example": true
           }
         }
+      },
+      "CreateMedicationDoseLogDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "taken",
+              "missed",
+              "skipped"
+            ],
+            "example": "taken",
+            "description": "Dose adherence status (taken, missed, or skipped)"
+          },
+          "scheduledAt": {
+            "type": "string",
+            "example": "2026-12-22T09:00:00.000Z",
+            "description": "Scheduled date and time for the dose (ISO 8601)"
+          },
+          "recordedAt": {
+            "type": "string",
+            "example": "2026-12-22T09:05:00.000Z",
+            "description": "Actual timestamp when the dose log was recorded (ISO 8601)"
+          }
+        },
+        "required": [
+          "status",
+          "scheduledAt"
+        ]
       },
       "GrantConsentDto": {
         "type": "object",

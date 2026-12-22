@@ -73,6 +73,8 @@ describe('PhrService', () => {
       findMedicationStatements: jest.fn(),
       findMedicationStatementById: jest.fn(),
       updateMedicationStatement: jest.fn(),
+      createMedicationDoseLog: jest.fn(),
+      findMedicationDoseLogs: jest.fn(),
       createAllergy: jest.fn(),
       findAllergies: jest.fn(),
       findAllergyById: jest.fn(),
@@ -963,6 +965,75 @@ describe('PhrService', () => {
         }),
         expect.anything(),
       );
+    });
+  });
+
+  describe('Medication Dose Logs (FR-022)', () => {
+    it('logs a dose for an owned medication statement and computes 7-day & 30-day adherence', async () => {
+      const stmtId = 'stmt-uuid-1';
+      phrRepository.findMedicationStatementById.mockResolvedValue({
+        id: stmtId,
+        patientId: 'patient-uuid-1',
+        status: 'active',
+      } as any);
+      phrRepository.createMedicationDoseLog.mockResolvedValue({
+        id: 'dose-1',
+        patientId: 'patient-uuid-1',
+        medicationStatementId: stmtId,
+        status: 'taken',
+        scheduledAt: new Date('2026-12-22T09:00:00.000Z'),
+      } as any);
+
+      const created = await service.logMedicationDose(mockUser, stmtId, {
+        status: 'taken' as any,
+        scheduledAt: '2026-12-22T09:00:00.000Z',
+      });
+      expect(created.id).toBe('dose-1');
+      expect(phrRepository.createMedicationDoseLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patientId: 'patient-uuid-1',
+          medicationStatementId: stmtId,
+          status: 'taken',
+        }),
+        expect.objectContaining({ userId: mockUser.id, patientId: 'patient-uuid-1' }),
+      );
+
+      const now = Date.now();
+      phrRepository.findMedicationDoseLogs.mockResolvedValue([
+        { id: 'd1', status: 'taken', scheduledAt: new Date(now - 2 * 86400_000) },
+        { id: 'd2', status: 'missed', scheduledAt: new Date(now - 3 * 86400_000) },
+        { id: 'd3', status: 'taken', scheduledAt: new Date(now - 15 * 86400_000) },
+      ] as any);
+
+      const summary = await service.listMedicationDoseLogs(mockUser, stmtId);
+      expect(summary.adherence.last7Days).toEqual({
+        days: 7,
+        total: 2,
+        taken: 1,
+        missed: 1,
+        skipped: 0,
+        adherenceRate: 50,
+      });
+      expect(summary.adherence.last30Days).toEqual({
+        days: 30,
+        total: 3,
+        taken: 2,
+        missed: 1,
+        skipped: 0,
+        adherenceRate: 66.7,
+      });
+    });
+
+    it('rejects dose logging for another patient or missing medication statement', async () => {
+      phrRepository.findMedicationStatementById.mockResolvedValueOnce(null);
+
+      await expect(
+        service.logMedicationDose(mockUser, 'missing-stmt', {
+          status: 'taken' as any,
+          scheduledAt: '2026-12-22T09:00:00.000Z',
+        }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(phrRepository.createMedicationDoseLog).not.toHaveBeenCalled();
     });
   });
 });

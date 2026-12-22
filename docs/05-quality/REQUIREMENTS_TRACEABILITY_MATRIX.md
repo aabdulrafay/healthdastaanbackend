@@ -22,6 +22,13 @@
 
 The working branches were named `rafay`, but their checked-out commits equaled each local `main` ref. Lint, static type analysis, unit/widget tests, and production builds passed. Browser E2E attempts were environment-blocked as documented above; backend DB E2E, Mobile E2E, device, and live-service checks remain unverified. No test status in the requirement rows below is inferred from this aggregate check.
 
+## Feature Check & B5 Verification (`2026-12-22`)
+
+| Requirement ID | Use Case ID | Scenario ID | Repository | Commit | Code reference | Implementation status | Test ID | Expected | Actual | Test status | Evidence | Defect | Priority |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `FR-022` | `UC-05`, `UC-M4-12` | `M4-R068..073` (Medication dose logs) | `backend` | `rafay` | `phr.controller.ts`, `phr.service.ts`, `phr.repository.ts` | **COMPLETE** | `T-B5-DOSES` | Patient logs `taken`/`missed`/`skipped` doses & views 7d/30d adherence; other patients blocked | `POST/GET /v1/phr/me/medication-statements/:id/doses` computes 7d/30d adherence; Patient B gets `404` | **PASS** | `phr.service.spec.ts` (`444/444`), `phr.e2e-spec.ts` (`81/81` w/ `zero-trust`) | — | High |
+| `CR-02-05`, `CR-02-09`, `CR-02-10` | `UC-02`, `UC-03`, `UC-04` | `P1`, `P2a..d`, `S2-01`..`S2-12` | `all` | `e8107f1`, `1225725`, `c2f195d` | `auth.service.ts`, `prisma/seed.ts`, `admin/app/categories/page.tsx`, `admin/app/verification/page.tsx` | **COMPLETE** | `T-FC-20261222` | Admin `fullName` in `/auth/me`, 8 reference categories seeded, PMDC checklist & capabilities UI, full test suites | All 41 applicable journey steps & all automated suites (`444` BE unit, `19/19` BE E2E, `95`+`96` Web, `78`+`29` Admin, `204` Mobile) PASS | **PASS** | [FEATURE_CHECK_2026-12-22.md](reports/FEATURE_CHECK_2026-12-22.md) | `DEF-FC-01..06` *(Closed)* | Critical |
+
 ## U4 UI verification
 
 The [U4 review](reports/UI_CONSISTENCY_REVIEW_2026-12-07.md) records Chromium observations from local synthetic sessions and the current branch checks. The browser review verified rendered states and selected interactions. Live integrations and real-device accessibility remain outside this evidence.

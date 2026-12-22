@@ -8,8 +8,13 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ## [Unreleased]
 
+### Added
+
+- Added patient-only `POST /v1/phr/me/medication-statements/:id/doses` and `GET /v1/phr/me/medication-statements/:id/doses` (`FR-022`) with 7-day and 30-day adherence summary, unit/E2E tests, and OpenAPI/API catalogue updates.
+
 ### Fixed
 
+- Upgraded Alpine packages in `Dockerfile` (`apk update && apk upgrade --no-cache`) to clear container base-image vulnerabilities.
 - Included `adminProfile.fullName` and `adminProfile` summary in `/v1/auth/me` (`AuthService.getUserFullName` and `UserProfileSummaryDto`) so admin portal displays and edits administrator names.
 - Added idempotent practitioner category, qualification, and specialization seeding to `prisma/seed.ts`.
 - Stabilized `identity.e2e-spec.ts` outbox assertions and `uc07-uc12.e2e-spec.ts` shared-document streaming S3 test stub.

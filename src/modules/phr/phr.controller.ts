@@ -87,6 +87,7 @@ import {
   UpdateMedicationRequestDto,
   CreateMedicationStatementDto,
   UpdateMedicationStatementDto,
+  CreateMedicationDoseLogDto,
   CreateAllergyDto,
   UpdateAllergyDto,
   CreateDocumentDto,
@@ -916,6 +917,41 @@ export class PhrController {
     @Req() req: Request,
   ) {
     const data = await this.phrService.deleteContact(user, id);
+    return this.envelope(data, req);
+  }
+
+  // ============================================================================
+  // 10. MEDICATION DOSE LOGS (FR-022)
+  // ============================================================================
+
+  @Post('me/medication-statements/:id/doses')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'MedicationStatement UUID' })
+  @ApiOperation({ summary: 'Log a medication dose (taken, missed, or skipped) for a medication statement' })
+  @ApiResponse({ status: HttpStatus.CREATED, description: 'Dose log created', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication statement not found', type: ErrorResponseDto })
+  async logMedicationDose(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateMedicationDoseLogDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.logMedicationDose(user, id, dto);
+    return this.envelope(data, req);
+  }
+
+  @Get('me/medication-statements/:id/doses')
+  @Roles('patient')
+  @ApiParam({ name: 'id', description: 'MedicationStatement UUID' })
+  @ApiOperation({ summary: 'List medication dose logs and 7-day / 30-day adherence summary' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Dose logs and adherence summary returned', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'Medication statement not found', type: ErrorResponseDto })
+  async listMedicationDoseLogs(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.listMedicationDoseLogs(user, id);
     return this.envelope(data, req);
   }
 }

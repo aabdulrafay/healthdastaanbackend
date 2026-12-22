@@ -1,6 +1,6 @@
 # Database Architecture & Row-Level Security (RLS)
 
-> **Status:** Partial · **Last updated:** 2026-12-12 · **Owner:** Abdul Rafay · **Source of truth for:** Existing database architecture plus pending CR-02 schema additions
+> **Status:** Current · **Last updated:** 2026-12-22 · **Owner:** Abdul Rafay · **Source of truth for:** Existing database architecture plus CR-02 & B5 schema additions
 
 For column-by-column definitions, foreign keys, and indexes, see [Data Dictionary](../04-data/DATA_DICTIONARY.md).
 

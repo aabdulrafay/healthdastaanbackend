@@ -11,6 +11,7 @@ export * from './create-medication-request.dto';
 export * from './update-medication-request.dto';
 export * from './create-medication-statement.dto';
 export * from './update-medication-statement.dto';
+export * from './medication-dose-log.dto';
 export * from './create-allergy.dto';
 export * from './update-allergy.dto';
 export * from './create-document.dto';
