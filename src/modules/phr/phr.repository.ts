@@ -1304,4 +1304,28 @@ export class PhrRepository {
       return deleted;
     });
   }
+
+  // ============================================================================
+  // 10. MEDICATION DOSE LOGS (medication_dose_logs — FR-022)
+  // ============================================================================
+
+  async createMedicationDoseLog(
+    data: Prisma.MedicationDoseLogUncheckedCreateInput,
+    ctx: DbContext,
+  ) {
+    return this.prisma.withContext(ctx, (tx) => tx.medicationDoseLog.create({ data }));
+  }
+
+  async findMedicationDoseLogs(
+    patientId: string,
+    medicationStatementId: string,
+    ctx: DbContext,
+  ) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.medicationDoseLog.findMany({
+        where: { patientId, medicationStatementId },
+        orderBy: { scheduledAt: 'desc' },
+      }),
+    );
+  }
 }

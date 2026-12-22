@@ -106,6 +106,16 @@ export class UserProfileSummaryDto {
   practitioner?: PractitionerProfileSummaryDto | null;
 
   @ApiPropertyOptional({
+    type: Object,
+    description: 'Administrator profile summary if user has an admin profile',
+  })
+  adminProfile?: {
+    fullName: string | null;
+    department: string | null;
+    isSuperAdmin: boolean;
+  };
+
+  @ApiPropertyOptional({
     type: [OrganizationMembershipSummaryDto],
     description: 'Organizations user belongs to and their role in each',
   })

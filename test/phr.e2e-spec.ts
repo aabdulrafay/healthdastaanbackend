@@ -871,5 +871,57 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
 
       await request(app.getHttpServer()).get('/v1/phr/observations').expect(401);
     });
+
+    it('FR-022 Medication Dose Logs: patient logs doses and retrieves 7-day / 30-day adherence; blocks other patient', async () => {
+      const stmtRes = await request(app.getHttpServer())
+        .post('/v1/phr/medication-statements')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          code: '197517',
+          codeDisplay: 'Metformin 500 MG Oral Tablet',
+          dosageText: '500mg twice daily',
+          status: 'active',
+        })
+        .expect(201);
+      const stmtId = stmtRes.body.data.id;
+
+      const twoDaysAgo = new Date(Date.now() - 2 * 86400_000).toISOString();
+      const tenDaysAgo = new Date(Date.now() - 10 * 86400_000).toISOString();
+
+      await request(app.getHttpServer())
+        .post(`/v1/phr/me/medication-statements/${stmtId}/doses`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ status: 'taken', scheduledAt: twoDaysAgo })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .post(`/v1/phr/me/medication-statements/${stmtId}/doses`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ status: 'missed', scheduledAt: tenDaysAgo })
+        .expect(201);
+
+      const listRes = await request(app.getHttpServer())
+        .get(`/v1/phr/me/medication-statements/${stmtId}/doses`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+
+      expect(listRes.body.data.items).toHaveLength(2);
+      expect(listRes.body.data.adherence.last7Days.taken).toBe(1);
+      expect(listRes.body.data.adherence.last7Days.adherenceRate).toBe(100);
+      expect(listRes.body.data.adherence.last30Days.total).toBe(2);
+      expect(listRes.body.data.adherence.last30Days.adherenceRate).toBe(50);
+
+      // Negative: Patient B cannot log or read Patient A doses
+      await request(app.getHttpServer())
+        .post(`/v1/phr/me/medication-statements/${stmtId}/doses`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .send({ status: 'taken', scheduledAt: twoDaysAgo })
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .get(`/v1/phr/me/medication-statements/${stmtId}/doses`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(404);
+    });
   });
 });

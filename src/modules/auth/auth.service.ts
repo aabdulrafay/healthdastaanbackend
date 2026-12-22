@@ -3236,11 +3236,15 @@ export class AuthService {
   getUserFullName(user: {
     patient?: { givenName?: string | null; familyName?: string | null } | null;
     practitioner?: { givenName?: string | null; familyName?: string | null } | null;
+    adminProfile?: { fullName?: string | null } | null;
   }): string | null {
     const p = user.patient || user.practitioner;
-    if (!p) return null;
-    const parts = [p.givenName, p.familyName].filter(Boolean);
-    return parts.length > 0 ? parts.join(' ').trim() : null;
+    if (p) {
+      const parts = [p.givenName, p.familyName].filter(Boolean);
+      return parts.length > 0 ? parts.join(' ').trim() : null;
+    }
+    const adminName = user.adminProfile?.fullName?.trim();
+    return adminName ? adminName : null;
   }
 
   private selectVerifiedChannel(user: UserWithProfiles, prefersEmail: boolean): VerificationChannel {
@@ -3730,6 +3734,13 @@ export class AuthService {
       patientId: user.patient?.id || undefined,
       practitionerId: user.practitioner?.id || undefined,
       practitioner,
+      adminProfile: user.adminProfile
+        ? {
+            fullName: user.adminProfile.fullName ?? null,
+            department: user.adminProfile.department ?? null,
+            isSuperAdmin: user.adminProfile.isSuperAdmin,
+          }
+        : undefined,
       organizations,
       profile:
         profilesByRole[selectedRole] ||

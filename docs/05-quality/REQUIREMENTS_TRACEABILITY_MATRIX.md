@@ -1,8 +1,8 @@
 # HealthDastaan Requirements Traceability Matrix (RTM — CR-02 Verification Update)
 
-- **Last updated:** 2026-12-12
+- **Last updated:** 2026-12-22
 
-- **Audit Date:** 2026-12-03 | **P2–P8 Updates:** 2026-12-04..2026-12-05 | **S2-6 Verification Update:** 2026-12-06..2026-12-07 ([TEST_REPORT_2026-12-06.md](reports/TEST_REPORT_2026-12-06.md), [TEST_REPORT_2026-12-07.md](reports/TEST_REPORT_2026-12-07.md)) | **CR-02-09..13 local verification:** 2026-12-10 ([TEST_REPORT_2026-12-10.md](reports/TEST_REPORT_2026-12-10.md))
+- **Audit Date:** 2026-12-03 | **P2–P8 Updates:** 2026-12-04..2026-12-05 | **S2-6 Verification Update:** 2026-12-06..2026-12-07 ([TEST_REPORT_2026-12-06.md](reports/TEST_REPORT_2026-12-06.md), [TEST_REPORT_2026-12-07.md](reports/TEST_REPORT_2026-12-07.md)) | **CR-02-09..13 local verification:** 2026-12-10 ([TEST_REPORT_2026-12-10.md](reports/TEST_REPORT_2026-12-10.md)) | **Feature Check:** 2026-12-22 ([FEATURE_CHECK_2026-12-22.md](reports/FEATURE_CHECK_2026-12-22.md))
 - **Commits:** `healthdastaanbackend@bc2557a` | `healthdastaanweb@3c74ae1` | `healthdastaanadmin@d2c8d54` | `healthdastaanmobileapp@0cc71b9`
 - **Contracts Baseline:** `UNIFIED_SRS_v6.md` (`FR-001`..`178`, `NFR-01`..`30`), `M1-M10_TEAM_REVIEW.md` (`146` UCs, `918` grouped scenarios, `U01`..`U14`), `USE_CASES.md` (`UC-01`..`UC-18`).
 - **Evidence Rule:** Implementation status reflects full-stack code inspection. Test status (`PASS` / `FAIL` / `BLOCKED` / `NOT RUN` / `NOT APPLICABLE`) reflects **actual execution only**. Re-verified on 2026-12-07: backend unit **296/296 PASS** (`32/32` suites), backend E2E **15/15 suites (263/263 tests incl. 14 RLS tests) PASS**, mobile `flutter test` **119/119 PASS** + `flutter build web --release` **PASS** (GitHub Actions `Build Android App` `47815979060` **PASS**; no local Android SDK/device on host), web Vitest **82/82 PASS** (`14/14` files) + Playwright **32/32 PASS** (`PLAYWRIGHT_USE_BUILD=1`), admin Vitest **69/69 PASS** (`15/15` files) + Playwright **21/21 synthetic + 1/1 `live-admin.spec.ts` MFA PASS**, plus live loopback `UC-01..UC-12`, error-parity check (`29/29` codes, `0` issues), and headless Web Chromium live DOM check (theme toggle, Urdu `dir="rtl"`, `INVALID_CREDENTIALS`). Live Android device/emulator checks, real MinIO/R2, real HAPI FHIR R4, and live email/SMS delivery remain `NOT RUN` / environment-blocked.
@@ -21,6 +21,13 @@
 | Mobile | `cafc700` | PASS (`flutter analyze`, no issues) | PASS (included in analyzer) | PASS (`134` tests) | PASS (Flutter web release bundle) |
 
 The working branches were named `rafay`, but their checked-out commits equaled each local `main` ref. Lint, static type analysis, unit/widget tests, and production builds passed. Browser E2E attempts were environment-blocked as documented above; backend DB E2E, Mobile E2E, device, and live-service checks remain unverified. No test status in the requirement rows below is inferred from this aggregate check.
+
+## Feature Check & B5 Verification (`2026-12-22`)
+
+| Requirement ID | Use Case ID | Scenario ID | Repository | Commit | Code reference | Implementation status | Test ID | Expected | Actual | Test status | Evidence | Defect | Priority |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `FR-022` | `UC-05`, `UC-M4-12` | `M4-R068..073` (Medication dose logs) | `backend` | `rafay` | `phr.controller.ts`, `phr.service.ts`, `phr.repository.ts` | **COMPLETE** | `T-B5-DOSES` | Patient logs `taken`/`missed`/`skipped` doses & views 7d/30d adherence; other patients blocked | `POST/GET /v1/phr/me/medication-statements/:id/doses` computes 7d/30d adherence; Patient B gets `404` | **PASS** | `phr.service.spec.ts` (`444/444`), `phr.e2e-spec.ts` (`81/81` w/ `zero-trust`) | — | High |
+| `CR-02-05`, `CR-02-09`, `CR-02-10` | `UC-02`, `UC-03`, `UC-04` | `P1`, `P2a..d`, `S2-01`..`S2-12` | `all` | `e8107f1`, `1225725`, `c2f195d` | `auth.service.ts`, `prisma/seed.ts`, `admin/app/categories/page.tsx`, `admin/app/verification/page.tsx` | **COMPLETE** | `T-FC-20261222` | Admin `fullName` in `/auth/me`, 8 reference categories seeded, PMDC checklist & capabilities UI, full test suites | All 41 applicable journey steps & all automated suites (`444` BE unit, `19/19` BE E2E, `95`+`96` Web, `78`+`29` Admin, `204` Mobile) PASS | **PASS** | [FEATURE_CHECK_2026-12-22.md](reports/FEATURE_CHECK_2026-12-22.md) | `DEF-FC-01..06` *(Closed)* | Critical |
 
 ## U4 UI verification
 

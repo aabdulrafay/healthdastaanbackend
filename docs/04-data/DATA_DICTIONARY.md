@@ -1,6 +1,6 @@
 # HealthDastaan Database Data Dictionary (`64` Prisma Models — CR-02 Schema Draft)
 
-- **Last Updated:** 2026-12-10
+- **Last Updated:** 2026-12-22
 - **Schema Source:** `healthdastaanbackend/prisma/schema.prisma` (`63` models, `58` enums), `prisma/migrations/*` (`24` migrations), `prisma/sql/create_app_role.sql`
 - **Migration status:** The additional CR-02 schema draft is not represented by a migration; no database has been migrated by this task. Existing RLS counts below describe the migrated baseline, not the current schema draft.
 
