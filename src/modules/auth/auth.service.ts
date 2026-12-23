@@ -269,10 +269,24 @@ export class AuthService {
     const isPk = nationalIdType === 'cnic';
     this.validateNationalIdentifier(nationalIdType, nationalId, issuingCountry);
 
-    const authority = dto.registrationAuthority?.trim().toUpperCase() || 'PMDC';
-    const regNumber = String(normalizeRegistrationNumber(dto.registrationNumber, {
-      registrationAuthority: authority,
-    })).trim();
+    const category = dto.categoryReferenceCode
+      ? await this.authRepository.findActivePractitionerReference(dto.categoryReferenceCode)
+      : null;
+    const requiresReg = category?.requiresRegistrationNumber ?? true;
+    const rawReg = dto.registrationNumber?.trim();
+    if (requiresReg && !rawReg) {
+      throw new BadRequestException({
+        errorCode: 'VALIDATION_FAILED',
+        field: 'registrationNumber',
+        message: 'PMDC registration number is required for this category.',
+      });
+    }
+    const authority = requiresReg
+      ? (dto.registrationAuthority?.trim().toUpperCase() || 'PMDC')
+      : (rawReg ? (dto.registrationAuthority?.trim().toUpperCase() || 'MEMBERSHIP') : 'NONE');
+    const regNumber = rawReg
+      ? String(normalizeRegistrationNumber(rawReg, { registrationAuthority: authority })).trim()
+      : `NONE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     await this.practitionerReferenceData(dto);
 
     let cnicLookupHash: string | null = null;
@@ -296,8 +310,9 @@ export class AuthService {
       nationalIdHash: cnicLookupHash,
       registrationNumber: regNumber,
     });
-    const existingPractitioner =
-      await this.authRepository.findPractitionerByRegistrationNumber(regNumber, authority);
+    const existingPractitioner = rawReg
+      ? await this.authRepository.findPractitionerByRegistrationNumber(regNumber, authority)
+      : null;
     if (existingPractitioner) {
       throw new ConflictException({
         errorCode: 'DUPLICATE_REGISTRATION_NUMBER',
@@ -517,11 +532,27 @@ export class AuthService {
       });
     }
 
-    const authority = dto.registrationAuthority?.trim().toUpperCase() || 'PMDC';
-    const regNumber = String(normalizeRegistrationNumber(dto.registrationNumber, {
-      registrationAuthority: authority,
-    })).trim();
-    const duplicate = await this.authRepository.findPractitionerByRegistrationNumber(regNumber, authority);
+    const category = dto.categoryReferenceCode
+      ? await this.authRepository.findActivePractitionerReference(dto.categoryReferenceCode)
+      : null;
+    const requiresReg = category?.requiresRegistrationNumber ?? true;
+    const rawReg = dto.registrationNumber?.trim();
+    if (requiresReg && !rawReg) {
+      throw new BadRequestException({
+        errorCode: 'VALIDATION_FAILED',
+        field: 'registrationNumber',
+        message: 'PMDC registration number is required for this category.',
+      });
+    }
+    const authority = requiresReg
+      ? (dto.registrationAuthority?.trim().toUpperCase() || 'PMDC')
+      : (rawReg ? (dto.registrationAuthority?.trim().toUpperCase() || 'MEMBERSHIP') : 'NONE');
+    const regNumber = rawReg
+      ? String(normalizeRegistrationNumber(rawReg, { registrationAuthority: authority })).trim()
+      : `NONE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const duplicate = rawReg
+      ? await this.authRepository.findPractitionerByRegistrationNumber(regNumber, authority)
+      : null;
     if (duplicate) {
       throw new ConflictException({
         errorCode: 'DUPLICATE_REGISTRATION_NUMBER',
@@ -3707,8 +3738,14 @@ export class AuthService {
       ? {
           id: user.practitioner.id,
           verificationStatus: user.practitioner.verificationStatus,
-          registrationNumber: user.practitioner.registrationNumber,
+          registrationNumber:
+            user.practitioner.registrationAuthority?.toUpperCase() === 'NONE'
+              ? null
+              : user.practitioner.registrationNumber,
           registrationAuthority: user.practitioner.registrationAuthority,
+          requiresRegistrationNumber:
+            user.practitioner.categoryReference?.requiresRegistrationNumber ??
+            (user.practitioner.registrationAuthority?.toUpperCase() !== 'NONE'),
           category: user.practitioner.category,
         }
       : null;
@@ -3853,10 +3890,15 @@ export class AuthService {
       if (hasReferenceCategory ? !practitioner?.categoryReference?.active : !practitioner?.category) {
         missingFields.push('category');
       }
-      if (!practitioner?.registrationAuthority?.trim()) {
-        missingFields.push('registration_authority');
+      const requiresReg =
+        practitioner?.categoryReference?.requiresRegistrationNumber ??
+        (practitioner?.registrationAuthority?.toUpperCase() !== 'NONE');
+      if (requiresReg) {
+        if (!practitioner?.registrationAuthority?.trim()) {
+          missingFields.push('registration_authority');
+        }
+        if (!practitioner?.registrationNumber?.trim()) missingFields.push('registration_number');
       }
-      if (!practitioner?.registrationNumber?.trim()) missingFields.push('registration_number');
       if (practitioner && hasReferenceCategory) {
         const category = practitioner.categoryReference;
         const qualifications = new Set(category?.qualifications.map(({ qualificationCode }) => qualificationCode));
@@ -3880,7 +3922,12 @@ export class AuthService {
       if (primaryRole?.serviceMode !== 'online' && !primaryRole?.organization?.address?.trim()) {
         missingFields.push('practice_address');
       }
-      if (!practitioner?.credentials?.length) missingFields.push('credential_documents');
+      if (
+        practitioner?.verificationStatus !== 'approved' &&
+        !practitioner?.credentials?.length
+      ) {
+        missingFields.push('credential_documents');
+      }
       if (!user.phoneVerifiedAt) missingFields.push('verified_phone');
       if (!user.emailVerifiedAt) missingFields.push('verified_email');
     } else if (role === 'org_staff') {

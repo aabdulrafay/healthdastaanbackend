@@ -32,4 +32,12 @@ export class ReferenceController {
   async listSpecializations(@Req() request: Request) {
     return envelope(await this.referenceService.listSpecializations(), request);
   }
+
+  @Get('fee-schedule')
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=60')
+  @ApiOperation({ summary: 'Get active day/night consultation fee schedule' })
+  @ApiResponse({ status: 200, description: 'Day and night fee schedule hours and timezone' })
+  async getFeeSchedule(@Req() request: Request) {
+    return envelope(await this.referenceService.getFeeSchedule(), request);
+  }
 }

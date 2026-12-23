@@ -392,7 +392,17 @@ export class PractitionersService {
       givenName: practitioner.givenName,
       familyName: practitioner.familyName,
       category: practitioner.category,
-      registrationNumber: practitioner.registrationNumber,
+      categoryReferenceCode: practitioner.categoryReferenceCode ?? practitioner.category,
+      requiresRegistrationNumber:
+        practitioner.categoryReference?.requiresRegistrationNumber ??
+        (practitioner.registrationAuthority?.toUpperCase() !== 'NONE'),
+      credentialRequirements: Array.isArray(practitioner.categoryReference?.credentialRequirements)
+        ? practitioner.categoryReference.credentialRequirements
+        : [],
+      registrationNumber:
+        practitioner.registrationAuthority?.toUpperCase() === 'NONE'
+          ? null
+          : practitioner.registrationNumber,
       licensingAuthority: practitioner.licensingAuthority,
       qualification: practitioner.qualification,
       bio: practitioner.bio,
@@ -421,6 +431,7 @@ export class PractitionersService {
     const practitioner = await this.prisma.practitioner.findUnique({
       where: { userId: user.id },
       include: {
+        categoryReference: true,
         credentials: {
           orderBy: { createdAt: 'desc' },
         },
@@ -627,6 +638,7 @@ export class PractitionersService {
     const practitioner = await this.prisma.practitioner.findUnique({
       where: { userId: user.id },
       include: {
+        categoryReference: true,
         credentials: {
           orderBy: { createdAt: 'desc' },
         },
@@ -692,6 +704,7 @@ export class PractitionersService {
         ...(dto.bio !== undefined ? { bio: dto.bio.trim() } : {}),
       },
       include: {
+        categoryReference: true,
         credentials: {
           orderBy: { createdAt: 'desc' },
         },

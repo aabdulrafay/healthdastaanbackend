@@ -489,6 +489,7 @@ model User {
   adminProfile            AdminProfile?
   adminsAssigned          AdminProfile[]           @relation("AdminAssignedBy")
   featureFlagsDisabled    SystemFeatureFlag[]      @relation("FeatureFlagDisabledBy")
+  systemSettingsUpdated   SystemSetting[]          @relation("SystemSettingUpdatedBy")
   mfaChallenges           MfaChallenge[]
   mfaRecoveryCodes        MfaRecoveryCode[]
   applicationSessions     ApplicationSession[]
@@ -537,6 +538,17 @@ model SystemFeatureFlag {
 
   @@index([key])
   @@map("system_feature_flags")
+}
+
+model SystemSetting {
+  key             String   @id @map("key")
+  valueJson       Json     @map("value_json")
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  updatedByUser User? @relation("SystemSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("system_settings")
 }
 
 model RefreshToken {
@@ -1005,9 +1017,11 @@ model PractitionerCategoryReference {
   canPrescribeMedicines   Boolean @default(false) @map("can_prescribe_medicines")
   canOrderLabTests        Boolean @default(false) @map("can_order_lab_tests")
   canRecordDiagnoses      Boolean @default(false) @map("can_record_diagnoses")
-  canWriteClinicalNotes   Boolean @default(false) @map("can_write_clinical_notes")
-  active                  Boolean @default(true) @map("active")
-  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  canWriteClinicalNotes      Boolean  @default(false) @map("can_write_clinical_notes")
+  active                     Boolean  @default(true) @map("active")
+  requiresRegistrationNumber Boolean  @default(true) @map("requires_registration_number")
+  credentialRequirements     Json     @default("[]") @map("credential_requirements")
+  createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   practitioners Practitioner[]
