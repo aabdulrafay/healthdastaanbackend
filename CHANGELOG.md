@@ -10,6 +10,8 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ### Added
 
+- Added Part C (G4 & G6): practitioner online/offline/busy availability (`GET/PATCH /v1/practitioners/me/availability`, `POST /v1/practitioners/me/heartbeat`, `GET /v1/directory/practitioners/available-now`), lazy 10-min heartbeat & 30-min busy auto-offline, auto-offline on sign-out and patient-mode switch, instant consultation requests (`/v1/consultation-requests`, `/v1/practitioners/me/consultation-requests`) with atomic lock, Jitsi link generation, and `instant_consultation` feature flag, plus slotless appointment time requests (`/v1/appointment-requests`, `/v1/practitioners/me/appointment-requests`) with 2-hour lead time and proposal flow.
+
 - Added `GET /v1/phr/observations/latest` returning the latest active observation per vital sign LOINC code, plus `ai_assistant_preview` feature flag (enabled by default in non-production) and `valueNumeric ?? value` / glucose (`2339-0`) validation support in `vital-observation.util.ts`.
 - Added `GET /v1/admin/reference/practitioner-categories` (all admin roles) and `PATCH /v1/admin/reference/practitioner-categories/:code/active` (`super_admin` with required audited reason) plus `PRACTITIONER_CATEGORY_INACTIVE` error code (`ERROR_CATALOGUE.md`, `error-codes.json`).
 - Added ADR-041 (`docs/07-decisions/DECISIONS.md`) for launching with three active mental-health practitioner categories (`psychiatrist`, `clinical_psychologist`, `counselor`) and keeping all other categories inactive in `prisma/seed.ts`.

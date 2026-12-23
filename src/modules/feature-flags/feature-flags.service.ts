@@ -98,6 +98,20 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
     affectedApis: ['/v1/appointments', '/v1/payments'],
   },
   {
+    key: 'instant_consultation',
+    name: 'Instant Consultations',
+    description: 'Doctor online availability and instant consultation requests',
+    category: 'telehealth',
+    criticality: 'medium',
+    isProtected: false,
+    protectedReason: null,
+    affectedApis: [
+      '/v1/practitioners/me/availability',
+      '/v1/directory/practitioners/available-now',
+      '/v1/consultation-requests',
+    ],
+  },
+  {
     key: 'appointments.create',
     internal: true,
     name: 'Appointment Booking Creation',

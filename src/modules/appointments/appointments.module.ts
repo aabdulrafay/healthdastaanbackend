@@ -6,8 +6,15 @@ import {
   DirectorySlotsController,
   PractitionersAppointmentsController,
 } from './appointments.controller';
+import {
+  AppointmentRequestsController,
+  ConsultationRequestsController,
+  DirectoryAvailabilityController,
+  PractitionerAvailabilityController,
+} from './availability-requests.controller';
 import { AppointmentsRepository } from './appointments.repository';
 import { AppointmentsService } from './appointments.service';
+import { AvailabilityRequestsService } from './availability-requests.service';
 import { PaymentsModule } from '../payments/payments.module';
 import { AuthModule } from '../auth/auth.module';
 import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.guard';
@@ -18,8 +25,17 @@ import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.gua
     AppointmentsController,
     PractitionersAppointmentsController,
     DirectorySlotsController,
+    PractitionerAvailabilityController,
+    DirectoryAvailabilityController,
+    ConsultationRequestsController,
+    AppointmentRequestsController,
   ],
-  providers: [AppointmentsService, AppointmentsRepository, ProfileCompletionGuard],
-  exports: [AppointmentsService],
+  providers: [
+    AppointmentsService,
+    AvailabilityRequestsService,
+    AppointmentsRepository,
+    ProfileCompletionGuard,
+  ],
+  exports: [AppointmentsService, AvailabilityRequestsService],
 })
 export class AppointmentsModule {}

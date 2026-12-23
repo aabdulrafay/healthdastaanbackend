@@ -982,6 +982,66 @@
       "messageEn": "The payment notification could not be verified.",
       "messageUr": "ادائیگی کی اطلاع کی تصدیق نہیں ہو سکی۔",
       "clientAction": "Check the test provider signature and retry the notification."
+    },
+    {
+      "code": "INSTANT_REQUEST_ALREADY_OPEN",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Patient already has an open instant consultation request",
+      "when": "A patient submits an instant consultation request while another request is still active",
+      "messageEn": "You already have an active instant consultation request. Please wait for a response or cancel it first.",
+      "messageUr": "آپ کی فوری مشاورت کی ایک درخواست پہلے سے فعال ہے۔ براہ کرم جواب کا انتظار کریں یا اسے منسوخ کریں۔",
+      "clientAction": "Wait for the current request to finish or cancel it before sending another."
+    },
+    {
+      "code": "PRACTITIONER_NOT_ONLINE",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Practitioner is offline or busy",
+      "when": "A patient sends an instant consultation request to a practitioner who is not online",
+      "messageEn": "This doctor is currently offline or busy. Please choose another available doctor.",
+      "messageUr": "یہ ڈاکٹر فی الحال آف لائن یا مصروف ہیں۔ براہ کرم کسی اور دستیاب ڈاکٹر کا انتخاب کریں۔",
+      "clientAction": "Select another doctor who is currently online."
+    },
+    {
+      "code": "REQUEST_EXPIRED",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Consultation or appointment request expired",
+      "when": "A doctor or patient acts on a request after its expiry timestamp",
+      "messageEn": "This request has expired.",
+      "messageUr": "اس درخواست کی میعاد ختم ہو چکی ہے۔",
+      "clientAction": "Refresh the list or submit a new request."
+    },
+    {
+      "code": "REQUEST_NOT_ACTIONABLE",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Request is no longer pending",
+      "when": "An action is attempted on a request that was already accepted, declined, or cancelled",
+      "messageEn": "This request can no longer be modified.",
+      "messageUr": "اس درخواست میں مزید تبدیلی نہیں کی جا سکتی۔",
+      "clientAction": "Refresh the request list to see the latest status."
+    },
+    {
+      "code": "TIME_REQUEST_TOO_SOON",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Requested appointment time is less than 2 hours from now",
+      "when": "A patient requests or a doctor proposes a time less than 2 hours in the future",
+      "messageEn": "Requested time must be at least 2 hours in the future.",
+      "messageUr": "درخواست کردہ وقت کم از کم 2 گھنٹے بعد کا ہونا چاہیے۔",
+      "clientAction": "Choose a date and time at least 2 hours from now."
+    },
+    {
+      "code": "TIME_REQUEST_CONFLICT",
+      "httpStatus": 409,
+      "availability": "current",
+      "meaning": "Requested time conflicts with an existing appointment or booked slot",
+      "when": "A slotless appointment request overlaps with a booked slot or confirmed appointment",
+      "messageEn": "This time conflicts with an existing appointment or booked slot.",
+      "messageUr": "یہ وقت کسی موجودہ اپائنٹمنٹ یا بک شدہ سلاٹ سے متصادم ہے۔",
+      "clientAction": "Choose a different date or time."
     }
   ]
 }
