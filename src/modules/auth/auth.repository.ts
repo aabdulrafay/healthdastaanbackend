@@ -288,6 +288,15 @@ export class AuthRepository {
     return tx ? query(tx) : this.prisma.withContext({}, query);
   }
 
+  async findPractitionerReferenceByCode(code: string, _tx?: Prisma.TransactionClient) {
+    return this.prisma.withContext({ systemContext: true }, (client) =>
+      client.practitionerCategoryReference.findUnique({
+        where: { code },
+        select: { code: true, active: true },
+      }),
+    );
+  }
+
   /**
    * Find patient's primary CNIC identifier
    */

@@ -188,9 +188,11 @@ The historical audit rows above are retained. The following backend changes are 
 | Method | Path | Access | Current behavior | Status |
 |---|---|---|---|---|
 | `GET` | `/v1/phr/records/:recordType/:id/history` | Patient owner or consent-authorized practitioner/org staff | Reads version snapshots for observations, conditions, allergies, medication statements, and documents; clinician reads are consent-checked for the corresponding category. | **PARTIAL** — requires the pending `record_versions` migration and RLS policies. |
-| `GET` | `/v1/reference/practitioner-categories` | Public, cached | Reads active database reference rows and capability flags. | **BLOCKED** — proposals are intentionally unseeded pending review and approved schema migration. |
-| `GET` | `/v1/reference/qualifications` | Public, cached | Reads active qualification reference rows. | **BLOCKED** — proposals are intentionally unseeded pending review and approved schema migration. |
-| `GET` | `/v1/reference/specializations` | Public, cached | Reads active specialization reference rows. | **BLOCKED** — proposals are intentionally unseeded pending review and approved schema migration. |
+| `GET` | `/v1/reference/practitioner-categories` | Public, cached | Reads active database reference rows and capability flags (three active mental-health categories by default). | Implemented (`psychiatrist`, `clinical_psychologist`, `counselor` active; others inactive until enabled). |
+| `GET` | `/v1/admin/reference/practitioner-categories` | Admin (all admin roles) | Lists all practitioner categories including inactive ones for admin portal. | Implemented. |
+| `PATCH` | `/v1/admin/reference/practitioner-categories/:code/active` | `super_admin` | Enables or disables a practitioner category with a required audited reason. | Implemented (`PRACTITIONER_CATEGORY_STATUS_UPDATED`). |
+| `GET` | `/v1/reference/qualifications` | Public, cached | Reads active qualification reference rows. | Implemented. |
+| `GET` | `/v1/reference/specializations` | Public, cached | Reads active specialization reference rows. | Implemented. |
 
 
 ## CR-02 record corrections and locked-field requests
@@ -203,7 +205,8 @@ The historical audit rows above are retained. The following backend changes are 
 
 ## CR-02 practitioner reference and PMDC review
 
-- `PATCH /v1/admin/reference/practitioner-categories/{code}/capabilities` is limited to `super_admin`. It needs a reason and at least one capability flag, and records the before/after values in `audit_log`. Capability flags are proposals until a category is reviewed, activated and seeded; unapproved flags stay inactive.
+- `PATCH /v1/admin/reference/practitioner-categories/{code}/capabilities` is limited to `super_admin`. It needs a reason and at least one capability flag, and records the before/after values in `audit_log`.
+- `PATCH /v1/admin/reference/practitioner-categories/{code}/active` is limited to `super_admin`. It toggles `active` on/off with a required reason (`>= 10` chars) and records before/after values in `audit_log`. Inactive categories return `PRACTITIONER_CATEGORY_INACTIVE` on registration and profile updates, while existing practitioners remain unaffected.
 - `POST /v1/admin/practitioners/{id}/pmdc-register-check` is limited to `super_admin` and `verification_admin`. It records a **manual** PMDC public-register check (`checked_by`, `checked_at`, reason in audit) and rejects non-PMDC authorities with `PMDC_CHECK_NOT_APPLICABLE`. No PMDC website call or scrape is made. Approval refuses a PMDC registration without this evidence (`PMDC_CHECK_REQUIRED`). Other authorities follow their own documented review checklist.
 
 ## B2 authentication and feature contracts

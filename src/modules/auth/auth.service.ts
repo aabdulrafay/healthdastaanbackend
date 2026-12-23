@@ -442,6 +442,16 @@ export class AuthService {
     const category = categoryCode &&
       await this.authRepository.findActivePractitionerReference(categoryCode, tx);
     if (!category) {
+      const existingCategory = categoryCode && this.authRepository.findPractitionerReferenceByCode
+        ? await this.authRepository.findPractitionerReferenceByCode(categoryCode, tx)
+        : null;
+      if (existingCategory && !existingCategory.active) {
+        throw new BadRequestException({
+          errorCode: 'PRACTITIONER_CATEGORY_INACTIVE',
+          field: 'categoryReferenceCode',
+          message: 'This category is not available yet. Please choose another category.',
+        });
+      }
       throw new BadRequestException({
         errorCode: 'PRACTITIONER_REFERENCE_UNAVAILABLE',
         field: 'categoryReferenceCode',
