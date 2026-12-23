@@ -22,6 +22,7 @@ import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { envelope } from 'src/common/utils/envelope.util';
+import { CursorPaginationQueryDto } from 'src/common/dto/pagination.dto';
 import { FeatureFlagsGuard, RequireFeatureFlag } from '../feature-flags';
 import { AvailabilityRequestsService } from './availability-requests.service';
 import {
@@ -76,8 +77,12 @@ export class PractitionerAvailabilityController {
   @RequireFeatureFlag('instant_consultation')
   @ApiOperation({ summary: 'List incoming instant consultation requests for the practitioner' })
   @ApiResponse({ status: 200, description: 'Consultation requests returned' })
-  async listIncomingConsultations(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
-    const data = await this.service.listDoctorConsultationRequests(user);
+  async listIncomingConsultations(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: CursorPaginationQueryDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.service.listDoctorConsultationRequests(user, query);
     return envelope(data, req);
   }
 
@@ -122,9 +127,10 @@ export class PractitionerAvailabilityController {
   @ApiResponse({ status: 200, description: 'Appointment requests returned' })
   async listIncomingAppointmentRequests(
     @CurrentUser() user: AuthenticatedUser,
+    @Query() query: CursorPaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.service.listDoctorAppointmentRequests(user);
+    const data = await this.service.listDoctorAppointmentRequests(user, query);
     return envelope(data, req);
   }
 
@@ -222,8 +228,12 @@ export class ConsultationRequestsController {
   @Get('me')
   @ApiOperation({ summary: 'List patient instant consultation requests' })
   @ApiResponse({ status: 200, description: 'Consultation requests returned' })
-  async listMine(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
-    const data = await this.service.listPatientConsultationRequests(user);
+  async listMine(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: CursorPaginationQueryDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.service.listPatientConsultationRequests(user, query);
     return envelope(data, req);
   }
 
@@ -268,8 +278,12 @@ export class AppointmentRequestsController {
   @Get('me')
   @ApiOperation({ summary: 'List patient slotless appointment requests' })
   @ApiResponse({ status: 200, description: 'Appointment requests returned' })
-  async listMine(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
-    const data = await this.service.listPatientAppointmentRequests(user);
+  async listMine(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: CursorPaginationQueryDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.service.listPatientAppointmentRequests(user, query);
     return envelope(data, req);
   }
 

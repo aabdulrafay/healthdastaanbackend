@@ -1,4 +1,5 @@
 import { FeatureFlagsGuard, RequireFeatureFlag } from '../feature-flags';
+import { PaginationQueryDto } from 'src/common/dto/pagination.dto';
 import {
   Controller,
   Get,
@@ -399,8 +400,12 @@ export class PhrController {
   @Roles('patient', 'practitioner', 'org_staff')
   @ApiOperation({ summary: 'List own correction requests or view the provider correction inbox' })
   @ApiResponse({ status: 200, type: PhrEnvelopeResponseDto })
-  async listRecordCorrections(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
-    return this.envelope(await this.phrService.listRecordCorrections(user), req);
+  async listRecordCorrections(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: PaginationQueryDto,
+    @Req() req: Request,
+  ) {
+    return this.envelope(await this.phrService.listRecordCorrections(user, query), req);
   }
 
   @Patch('record-correction-requests/:id')
@@ -427,9 +432,10 @@ export class PhrController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('recordType') recordType: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.phrService.getRecordHistory(user, recordType, id);
+    const data = await this.phrService.getRecordHistory(user, recordType, id, query);
     return this.envelope(data, req);
   }
 
@@ -965,9 +971,10 @@ export class PhrController {
   async listMedicationDoseLogs(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.phrService.listMedicationDoseLogs(user, id);
+    const data = await this.phrService.listMedicationDoseLogs(user, id, query);
     return this.envelope(data, req);
   }
 }

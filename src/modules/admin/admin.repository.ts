@@ -98,7 +98,7 @@ export class AdminRepository {
       this.prisma.user.count({ where }),
       this.prisma.user.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
         include: {
@@ -162,26 +162,44 @@ export class AdminRepository {
     return result.count;
   }
 
-  async findAdmins() {
-    return this.prisma.user.findMany({
-      where: {
-        OR: [{ role: 'admin' }, { adminProfile: { isNot: null } }],
-      },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        adminProfile: {
-          include: {
-            assignedByUser: {
-              select: {
-                id: true,
-                email: true,
-                role: true,
+  async findAdmins(query?: { page?: number; limit?: number }) {
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const where: Prisma.UserWhereInput = {
+      OR: [{ role: 'admin' }, { adminProfile: { isNot: null } }],
+    };
+    const [total, data] = await Promise.all([
+      this.prisma.user.count({ where }),
+      this.prisma.user.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        include: {
+          adminProfile: {
+            include: {
+              assignedByUser: {
+                select: {
+                  id: true,
+                  email: true,
+                  role: true,
+                },
               },
             },
           },
         },
+      }),
+    ]);
+    return {
+      data,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
       },
-    });
+    };
   }
 
   async countSuperAdmins(): Promise<number> {
@@ -284,7 +302,7 @@ export class AdminRepository {
       this.prisma.practitioner.count({ where }),
       this.prisma.practitioner.findMany({
         where,
-        orderBy: [{ verificationStatus: 'asc' }, { createdAt: 'desc' }],
+        orderBy: [{ verificationStatus: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
         include: {

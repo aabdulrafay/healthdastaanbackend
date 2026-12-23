@@ -145,7 +145,10 @@ export class SharedService {
     );
   }
 
-  async listSharedPatients(user: AuthenticatedUser) {
+  async listSharedPatients(
+    user: AuthenticatedUser,
+    query?: { page?: number; limit?: number },
+  ) {
     const { grantees } = await this.resolveVerifiedCallerGrantees(user);
     const consents = await this.consentService.getActiveConsentsForGrantees(grantees);
 
@@ -191,7 +194,7 @@ export class SharedService {
       }
     }
 
-    return Array.from(byPatient.values()).map((p) => ({
+    const all = Array.from(byPatient.values()).map((p) => ({
       patientId: p.patientId,
       patientReference: p.patientReference,
       givenName: p.givenName,
@@ -203,6 +206,19 @@ export class SharedService {
       purposes: Array.from(p.purposes),
       expiresAt: p.expiresAt,
     }));
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const total = all.length;
+    return {
+      data: all.slice(skip, skip + limit),
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    };
   }
 
   async getSharedSummary(user: AuthenticatedUser, patientId: string) {
@@ -326,7 +342,11 @@ export class SharedService {
     };
   }
 
-  async listSharedObservations(user: AuthenticatedUser, patientId: string) {
+  async listSharedObservations(
+    user: AuthenticatedUser,
+    patientId: string,
+    query?: { page?: number; limit?: number },
+  ) {
     const { grantees } = await this.resolveVerifiedCallerGrantees(user);
 
     let canVitals = false;
@@ -379,9 +399,11 @@ export class SharedService {
       throw new ForbiddenException('Access denied: Read consent for vitals or labs is required.');
     }
 
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
     const result = await this.phrRepository.findObservations(
       patientId,
-      { page: 1, limit: 100 },
+      { page, limit },
       { userId: user.id, authorizedPatientIds: [patientId] },
     );
 
@@ -403,42 +425,70 @@ export class SharedService {
     return { items: filtered, meta: { ...result.meta, total: filtered.length } };
   }
 
-  async listSharedConditions(user: AuthenticatedUser, patientId: string) {
+  async listSharedConditions(
+    user: AuthenticatedUser,
+    patientId: string,
+    query?: { page?: number; limit?: number },
+  ) {
     await this.verifyReadConsent(user, patientId, ConsentDataType.conditions, { audit: true });
     return this.phrRepository.findConditions(
       patientId,
-      { page: 1, limit: 100 },
+      {
+        page: Math.max(1, query?.page ?? 1),
+        limit: Math.min(100, Math.max(1, query?.limit ?? 20)),
+      },
       { userId: user.id, authorizedPatientIds: [patientId] },
     );
   }
 
-  async listSharedAllergies(user: AuthenticatedUser, patientId: string) {
+  async listSharedAllergies(
+    user: AuthenticatedUser,
+    patientId: string,
+    query?: { page?: number; limit?: number },
+  ) {
     await this.verifyReadConsent(user, patientId, ConsentDataType.allergies, { audit: true });
     return this.phrRepository.findAllergies(
       patientId,
-      { page: 1, limit: 100 },
+      {
+        page: Math.max(1, query?.page ?? 1),
+        limit: Math.min(100, Math.max(1, query?.limit ?? 20)),
+      },
       { userId: user.id, authorizedPatientIds: [patientId] },
     );
   }
 
-  async listSharedMedications(user: AuthenticatedUser, patientId: string) {
+  async listSharedMedications(
+    user: AuthenticatedUser,
+    patientId: string,
+    query?: { page?: number; limit?: number },
+  ) {
     await this.verifyReadConsent(user, patientId, ConsentDataType.medications, { audit: true });
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
     const ctx = { userId: user.id, authorizedPatientIds: [patientId] };
     const [statements, prescriptions] = await Promise.all([
-      this.phrRepository.findMedicationStatements(patientId, { page: 1, limit: 100 }, ctx),
-      this.phrRepository.findMedicationRequests(patientId, { page: 1, limit: 100 }, ctx),
+      this.phrRepository.findMedicationStatements(patientId, { page, limit }, ctx),
+      this.phrRepository.findMedicationRequests(patientId, { page, limit }, ctx),
     ]);
     return {
       statements: statements.items,
       prescriptions: prescriptions.items,
+      meta: statements.meta,
     };
   }
 
-  async listSharedDocuments(user: AuthenticatedUser, patientId: string) {
+  async listSharedDocuments(
+    user: AuthenticatedUser,
+    patientId: string,
+    query?: { page?: number; limit?: number },
+  ) {
     await this.verifyReadConsent(user, patientId, ConsentDataType.documents, { audit: true });
     const result = await this.phrRepository.findDocumentReferences(
       patientId,
-      { page: 1, limit: 100 },
+      {
+        page: Math.max(1, query?.page ?? 1),
+        limit: Math.min(100, Math.max(1, query?.limit ?? 20)),
+      },
       { userId: user.id, authorizedPatientIds: [patientId] },
     );
     return {

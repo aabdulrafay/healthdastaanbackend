@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 import { DbContext } from 'src/database/db-context';
+import { buildCursorWhere, encodeCursor } from 'src/common/dto/pagination.dto';
 import {
   Prisma,
   ConsentStatus,
@@ -562,11 +563,42 @@ export class ConsentRepository {
     }
 
     return this.prisma.withContext(ctx, async (tx) => {
+      if (filters.cursor) {
+        const cursorWhere = buildCursorWhere(filters.cursor, 'recordedAt');
+        const rows = await tx.auditLog.findMany({
+          where: cursorWhere ? { AND: [where, cursorWhere] } : where,
+          orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+          take: limit + 1,
+          select: {
+            id: true,
+            actionCode: true,
+            resourceType: true,
+            resourceId: true,
+            outcome: true,
+            recordedAt: true,
+            metadata: true,
+            actorType: true,
+            actorUser: { select: { id: true, role: true } },
+          },
+        });
+        const hasMore = rows.length > limit;
+        const data = hasMore ? rows.slice(0, limit) : rows;
+        const last = data.length > 0 ? data[data.length - 1] : null;
+        return {
+          data,
+          items: data,
+          meta: {
+            nextCursor: hasMore && last ? encodeCursor(last.recordedAt, last.id) : null,
+            limit,
+          },
+        };
+      }
+
       const [total, items] = await Promise.all([
         tx.auditLog.count({ where }),
         tx.auditLog.findMany({
           where,
-          orderBy: { recordedAt: 'desc' },
+          orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
           skip,
           take: limit,
           select: {

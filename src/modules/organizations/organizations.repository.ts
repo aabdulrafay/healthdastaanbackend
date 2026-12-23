@@ -257,23 +257,52 @@ export class OrganizationsRepository {
     });
   }
 
-  async findApiClientsByOrg(organizationId: string) {
-    return this.prisma.apiClient.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        organizationId: true,
-        name: true,
-        clientId: true,
-        scopes: true,
-        status: true,
-        lastUsedAt: true,
-        revokedAt: true,
-        createdAt: true,
-        updatedAt: true,
+  async findApiClientsByOrg(
+    organizationId: string,
+    query?: { page?: number; limit?: number },
+  ) {
+    const page = Math.max(1, query?.page ?? 1);
+    const rawLimit = query?.limit ?? 20;
+    if (rawLimit > 100) {
+      const { BadRequestException } = await import('@nestjs/common');
+      throw new BadRequestException({
+        errorCode: 'PAGINATION_LIMIT_EXCEEDED',
+        message: 'Page size cannot exceed 100.',
+      });
+    }
+    const limit = Math.max(1, rawLimit);
+    const skip = (page - 1) * limit;
+    const where = { organizationId };
+    const [total, data] = await Promise.all([
+      this.prisma.apiClient.count({ where }),
+      this.prisma.apiClient.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          organizationId: true,
+          name: true,
+          clientId: true,
+          scopes: true,
+          status: true,
+          lastUsedAt: true,
+          revokedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+    ]);
+    return {
+      data,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
       },
-    });
+    };
   }
 
   async findApiClientById(id: string): Promise<ApiClient | null> {

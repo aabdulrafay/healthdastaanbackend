@@ -263,3 +263,10 @@ The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appoin
 | `POST` | `/v1/practitioners/me/appointment-requests/:id/confirm` | Assigned practitioner | Confirms the patient's requested time and books the appointment (`pay_at_clinic`). |
 | `POST` | `/v1/practitioners/me/appointment-requests/:id/propose` | Assigned practitioner | Proposes an alternative time (`>= 2h` in future) with updated day/night fee. |
 | `POST` | `/v1/practitioners/me/appointment-requests/:id/decline` | Assigned practitioner | Declines a slotless appointment request with optional reason. |
+
+## Pagination Standard
+
+- **Page-based tables** (`admin` & `web` portals): `?page=1&limit=20` (max `100`). Returns `{ data, meta: { page, limit, total, totalPages } }` with stable sorting (`createdAt desc, id desc`).
+- **Cursor-based growing lists** (`audit-logs`, `access-log/me`, `consultation-requests`, `appointment-requests`): `?cursor=<opaque>&limit=20` (max `100`). Returns `{ data, meta: { nextCursor, limit } }` (with `page` fallback preserved where existing admin tables use page numbers).
+- **Limit enforcement:** Requests with `limit > 100` are rejected with `400 PAGINATION_LIMIT_EXCEEDED` (English and Urdu in `ERROR_CATALOGUE.md` and `error-codes.json`).
+- **Small fixed-list exceptions:** `/v1/features`, `/v1/admin/feature-flags`, `/v1/admin/settings`, `/v1/reference/*`, `/v1/auth/sessions`, `/v1/phr/observations/latest`, `/v1/phr/me/identifiers`, and `/v1/phr/me/contacts` remain unpaginated because they are small bounded per-user or system-configuration sets.

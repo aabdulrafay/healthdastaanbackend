@@ -124,6 +124,7 @@ Clients map `errorCode` to their English/Urdu message bundle. Treat raw `message
 | `REQUEST_NOT_ACTIONABLE` | 409 | current | Request is no longer pending | An action is attempted on a request that was already accepted, declined, or cancelled | This request can no longer be modified. | اس درخواست میں مزید تبدیلی نہیں کی جا سکتی۔ | Refresh the request list to see the latest status. |
 | `TIME_REQUEST_TOO_SOON` | 400 | current | Requested appointment time is less than 2 hours from now | A patient requests or a doctor proposes a time less than 2 hours in the future | Requested time must be at least 2 hours in the future. | درخواست کردہ وقت کم از کم 2 گھنٹے بعد کا ہونا چاہیے۔ | Choose a date and time at least 2 hours from now. |
 | `TIME_REQUEST_CONFLICT` | 409 | current | Requested time conflicts with an existing appointment or booked slot | A slotless appointment request overlaps with a booked slot or confirmed appointment | This time conflicts with an existing appointment or booked slot. | یہ وقت کسی موجودہ اپائنٹمنٹ یا بک شدہ سلاٹ سے متصادم ہے۔ | Choose a different date or time. |
+| `PAGINATION_LIMIT_EXCEEDED` | 400 | current | Requested page size exceeds maximum allowed limit (100) | A client supplies a limit parameter greater than 100 | Page size cannot exceed 100 items. | ایک صفحے میں 100 سے زیادہ آئٹمز کی درخواست نہیں کی جا سکتی۔ | Reduce limit to 100 or fewer. |
 
 ## Runtime mapping and compatibility
 

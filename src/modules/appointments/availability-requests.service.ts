@@ -16,6 +16,12 @@ import {
   UserStatus,
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import {
+  buildCursorPage,
+  buildCursorWhere,
+  DEFAULT_PAGE_LIMIT,
+  MAX_PAGE_LIMIT,
+} from 'src/common/dto/pagination.dto';
 import { AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -415,7 +421,23 @@ export class AvailabilityRequestsService {
       });
     }
 
-    return { items, total: items.length };
+    const page = Math.max(1, (query as { page?: number }).page ?? 1);
+    const rawLimit = (query as { limit?: number }).limit ?? DEFAULT_PAGE_LIMIT;
+    const limit = Math.min(MAX_PAGE_LIMIT, Math.max(1, rawLimit));
+    const total = items.length;
+    const skip = (page - 1) * limit;
+    const paged = items.slice(skip, skip + limit);
+    return {
+      data: paged,
+      items: paged,
+      total,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    };
   }
 
   // ============================================================================
@@ -525,25 +547,35 @@ export class AvailabilityRequestsService {
     };
   }
 
-  async listPatientConsultationRequests(user: AuthenticatedUser) {
+  async listPatientConsultationRequests(
+    user: AuthenticatedUser,
+    query?: { cursor?: string; limit?: number },
+  ) {
     const patient = await this.requirePatient(user);
     await this.expireStaleRequests();
+    const limit = Math.min(MAX_PAGE_LIMIT, Math.max(1, query?.limit ?? DEFAULT_PAGE_LIMIT));
+    const cursorWhere = buildCursorWhere(query?.cursor, 'createdAt');
     const items = await this.prisma.withContext(
       { userId: user.id, patientId: patient.id },
       (tx) =>
         tx.consultationRequest.findMany({
-          where: { patientId: patient.id },
+          where: cursorWhere
+            ? { AND: [{ patientId: patient.id }, cursorWhere] }
+            : { patientId: patient.id },
           include: {
             practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
             appointment: { select: { id: true, status: true, startTime: true, jitsiLink: true } },
           },
-          orderBy: { createdAt: 'desc' },
-          take: 20,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: limit + 1,
         }),
     );
-    return {
-      items: items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })),
-    };
+    const paged = buildCursorPage(
+      items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })),
+      limit,
+      (row) => row.createdAt,
+    );
+    return { ...paged, items: paged.data };
   }
 
   async cancelPatientConsultationRequest(user: AuthenticatedUser, id: string) {
@@ -571,25 +603,35 @@ export class AvailabilityRequestsService {
     return { ...updated, feeAmount: Number(updated.feeAmount) };
   }
 
-  async listDoctorConsultationRequests(user: AuthenticatedUser) {
+  async listDoctorConsultationRequests(
+    user: AuthenticatedUser,
+    query?: { cursor?: string; limit?: number },
+  ) {
     const practitioner = await this.requireApprovedPractitioner(user);
     await this.expireStaleRequests();
+    const limit = Math.min(MAX_PAGE_LIMIT, Math.max(1, query?.limit ?? DEFAULT_PAGE_LIMIT));
+    const cursorWhere = buildCursorWhere(query?.cursor, 'createdAt');
     const items = await this.prisma.withContext(
       { userId: user.id, practitionerId: practitioner.id },
       (tx) =>
         tx.consultationRequest.findMany({
-          where: { practitionerId: practitioner.id },
+          where: cursorWhere
+            ? { AND: [{ practitionerId: practitioner.id }, cursorWhere] }
+            : { practitionerId: practitioner.id },
           include: {
             patient: { select: { id: true, givenName: true, familyName: true } },
             appointment: { select: { id: true, status: true, startTime: true, jitsiLink: true } },
           },
-          orderBy: { createdAt: 'desc' },
-          take: 30,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: limit + 1,
         }),
     );
-    return {
-      items: items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })),
-    };
+    const paged = buildCursorPage(
+      items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })),
+      limit,
+      (row) => row.createdAt,
+    );
+    return { ...paged, items: paged.data };
   }
 
   async acceptDoctorConsultationRequest(
@@ -890,42 +932,66 @@ export class AvailabilityRequestsService {
     return { ...created, feeAmount: Number(created.feeAmount) };
   }
 
-  async listPatientAppointmentRequests(user: AuthenticatedUser) {
+  async listPatientAppointmentRequests(
+    user: AuthenticatedUser,
+    query?: { cursor?: string; limit?: number },
+  ) {
     const patient = await this.requirePatient(user);
     await this.expireStaleRequests();
+    const limit = Math.min(MAX_PAGE_LIMIT, Math.max(1, query?.limit ?? DEFAULT_PAGE_LIMIT));
+    const cursorWhere = buildCursorWhere(query?.cursor, 'createdAt');
     const items = await this.prisma.withContext(
       { userId: user.id, patientId: patient.id },
       (tx) =>
         tx.appointmentRequest.findMany({
-          where: { patientId: patient.id },
+          where: cursorWhere
+            ? { AND: [{ patientId: patient.id }, cursorWhere] }
+            : { patientId: patient.id },
           include: {
             practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
             appointment: { select: { id: true, status: true, startTime: true, jitsiLink: true } },
           },
-          orderBy: { createdAt: 'desc' },
-          take: 30,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: limit + 1,
         }),
     );
-    return { items: items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })) };
+    const paged = buildCursorPage(
+      items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })),
+      limit,
+      (row) => row.createdAt,
+    );
+    return { ...paged, items: paged.data };
   }
 
-  async listDoctorAppointmentRequests(user: AuthenticatedUser) {
+  async listDoctorAppointmentRequests(
+    user: AuthenticatedUser,
+    query?: { cursor?: string; limit?: number },
+  ) {
     const practitioner = await this.requireApprovedPractitioner(user);
     await this.expireStaleRequests();
+    const limit = Math.min(MAX_PAGE_LIMIT, Math.max(1, query?.limit ?? DEFAULT_PAGE_LIMIT));
+    const cursorWhere = buildCursorWhere(query?.cursor, 'createdAt');
     const items = await this.prisma.withContext(
       { userId: user.id, practitionerId: practitioner.id },
       (tx) =>
         tx.appointmentRequest.findMany({
-          where: { practitionerId: practitioner.id },
+          where: cursorWhere
+            ? { AND: [{ practitionerId: practitioner.id }, cursorWhere] }
+            : { practitionerId: practitioner.id },
           include: {
             patient: { select: { id: true, givenName: true, familyName: true } },
             appointment: { select: { id: true, status: true, startTime: true, jitsiLink: true } },
           },
-          orderBy: { createdAt: 'desc' },
-          take: 30,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: limit + 1,
         }),
     );
-    return { items: items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })) };
+    const paged = buildCursorPage(
+      items.map((item) => ({ ...item, feeAmount: Number(item.feeAmount) })),
+      limit,
+      (row) => row.createdAt,
+    );
+    return { ...paged, items: paged.data };
   }
 
   async confirmDoctorAppointmentRequest(

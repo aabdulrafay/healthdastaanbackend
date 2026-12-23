@@ -187,8 +187,14 @@ describe('PhrService', () => {
     it('limits the author inbox to requests whose treatment consent is still active', async () => {
       phrRepository.findCorrectionRequests.mockResolvedValue([pending as any]);
       consentService.hasActiveConsent.mockResolvedValue(false);
-      await expect(service.listRecordCorrections(author)).resolves.toEqual([]);
-      await expect(service.listRecordCorrections(mockUser)).resolves.toEqual([pending]);
+      await expect(service.listRecordCorrections(author)).resolves.toEqual({
+        data: [],
+        meta: { page: 1, limit: 20, total: 0, totalPages: 0 },
+      });
+      await expect(service.listRecordCorrections(mockUser)).resolves.toEqual({
+        data: [pending],
+        meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+      });
     });
 
     it('allows the author to decline with a note while leaving the clinical record untouched', async () => {
@@ -593,7 +599,10 @@ describe('PhrService', () => {
 
         await expect(
           service.getRecordHistory(mockUser, 'condition', 'condition-1'),
-        ).resolves.toEqual(history);
+        ).resolves.toEqual({
+          data: history,
+          meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+        });
         expect(phrRepository.findRecordVersions).toHaveBeenCalledWith(
           mockUser.patientId,
           'condition',

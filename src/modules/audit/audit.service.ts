@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditRepository } from './audit.repository';
 import { ActorType, AuditOutcome, Prisma } from '@prisma/client';
+import { buildCursorWhere, encodeCursor } from 'src/common/dto/pagination.dto';
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
@@ -78,12 +79,11 @@ export class AuditService {
     resourceId?: string;
     startDate?: Date;
     endDate?: Date;
+    cursor?: string;
     page?: number;
     limit?: number;
   }) {
-    const page = Math.max(1, filters.page || 1);
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, filters.limit || DEFAULT_PAGE_SIZE));
-    const skip = (page - 1) * limit;
 
     const where: Prisma.AuditLogWhereInput = {};
     if (filters.actorUserId) where.actorUserId = filters.actorUserId;
@@ -97,11 +97,62 @@ export class AuditService {
       if (filters.endDate) where.recordedAt.lte = filters.endDate;
     }
 
+    const mapItem = (item: any) => {
+      const actorName =
+        item.actorUser?.adminProfile?.fullName ||
+        (item.actorUser?.role === 'admin' ? 'Name not set' : null);
+      return {
+        ...item,
+        actorName,
+        actorUser: item.actorUser
+          ? {
+              ...item.actorUser,
+              fullName: actorName,
+            }
+          : null,
+      };
+    };
+
+    if (filters.cursor) {
+      const cursorWhere = buildCursorWhere(filters.cursor, 'recordedAt');
+      const rows = await this.auditRepository.findMany({
+        where: cursorWhere ? { AND: [where, cursorWhere] } : where,
+        orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        include: {
+          actorUser: {
+            select: {
+              id: true,
+              email: true,
+              phone: true,
+              role: true,
+              adminProfile: { select: { fullName: true } },
+            },
+          },
+        },
+      });
+      const hasMore = rows.length > limit;
+      const sliced = hasMore ? rows.slice(0, limit) : rows;
+      const last = sliced.length > 0 ? sliced[sliced.length - 1] : null;
+      const mapped = sliced.map(mapItem);
+      return {
+        data: mapped,
+        items: mapped,
+        meta: {
+          nextCursor: hasMore && last ? encodeCursor(last.recordedAt, last.id) : null,
+          limit,
+        },
+      };
+    }
+
+    const page = Math.max(1, filters.page || 1);
+    const skip = (page - 1) * limit;
+
     const [total, items] = await Promise.all([
       this.auditRepository.count(where),
       this.auditRepository.findMany({
         where,
-        orderBy: { recordedAt: 'desc' },
+        orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
         include: {
@@ -120,27 +171,18 @@ export class AuditService {
       }),
     ]);
 
+    const mapped = items.map(mapItem);
+    const last = items.length > 0 ? items[items.length - 1] : null;
+    const hasMore = skip + items.length < total;
     return {
-      items: items.map((item) => {
-        const actorName =
-          item.actorUser?.adminProfile?.fullName ||
-          (item.actorUser?.role === 'admin' ? 'Name not set' : null);
-        return {
-          ...item,
-          actorName,
-          actorUser: item.actorUser
-            ? {
-                ...item.actorUser,
-                fullName: actorName,
-              }
-            : null,
-        };
-      }),
+      data: mapped,
+      items: mapped,
       meta: {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+        nextCursor: hasMore && last ? encodeCursor(last.recordedAt, last.id) : null,
       },
     };
   }
