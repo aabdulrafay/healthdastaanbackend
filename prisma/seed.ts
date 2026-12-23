@@ -166,6 +166,7 @@ async function main() {
     { key: 'consents.grant', description: 'Patient consent grant operations' },
     { key: 'consents.withdraw', description: 'Patient consent withdrawal operations' },
     { key: 'ai_assistant_preview', description: 'AI Assistant preview entry on patient home' },
+    { key: 'instant_consultation', description: 'Doctor online availability and instant consultation requests' },
   ];
 
   const isProdSeed = process.env.NODE_ENV === 'production';

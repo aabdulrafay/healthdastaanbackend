@@ -3003,6 +3003,13 @@ export class AuthService {
       currentMfaVerified,
     );
 
+    if (targetRole !== 'practitioner' && user.practitioner?.id) {
+      await this.authRepository.setPractitionerOfflineByUserId?.(
+        user.id,
+        'switched_to_patient_mode',
+      );
+    }
+
     void this.auditService?.log({
       actorUserId: user.id,
       actionCode: 'AUTH_SWITCH_ROLE',
@@ -3038,6 +3045,10 @@ export class AuthService {
       if (existingToken) {
         await this.sessions.revokeLogout(existingToken.userId, existingToken.familyId);
         revokedSomething = true;
+        await this.authRepository.setPractitionerOfflineByUserId?.(
+          existingToken.userId,
+          'signed_out',
+        );
         void this.auditService?.log({
           actorUserId: existingToken.userId,
           actionCode: 'AUTH_LOGOUT',
@@ -3071,6 +3082,10 @@ export class AuthService {
           } else if (decoded?.fid && !revokedSomething) {
             await this.sessions.revokeLogout(decoded.sub, decoded.fid);
             revokedSomething = true;
+            await this.authRepository.setPractitionerOfflineByUserId?.(
+              decoded.sub,
+              'signed_out',
+            );
             void this.auditService?.log({
               actorUserId: decoded.sub,
               actionCode: 'AUTH_LOGOUT',

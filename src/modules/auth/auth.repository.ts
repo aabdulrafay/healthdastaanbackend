@@ -1199,4 +1199,20 @@ export class AuthRepository {
       data: { revokedAt: new Date() },
     });
   }
+
+  async setPractitionerOfflineByUserId(userId: string, reason: string): Promise<void> {
+    await this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.practitioner.updateMany({
+        where: {
+          userId,
+          availabilityStatus: { not: 'offline' },
+        },
+        data: {
+          availabilityStatus: 'offline',
+          offlineReason: reason,
+          availabilityChangedAt: new Date(),
+        },
+      }),
+    );
+  }
 }

@@ -1120,6 +1120,19 @@ export class AppointmentsService {
           action: 'upsert',
         });
 
+        if (practitioner.availabilityStatus === 'busy') {
+          const nextStatus = dto.nextAvailabilityStatus ?? 'offline';
+          await tx.practitioner.update({
+            where: { id: practitioner.id },
+            data: {
+              availabilityStatus: nextStatus,
+              availabilityChangedAt: now,
+              offlineReason: nextStatus === 'offline' ? 'manual' : null,
+              ...(nextStatus === 'online' ? { lastHeartbeatAt: now } : {}),
+            },
+          });
+        }
+
         await this.recordAuditInTx(tx, {
           actorUserId: user.id,
           patientId: appointment.patientId,

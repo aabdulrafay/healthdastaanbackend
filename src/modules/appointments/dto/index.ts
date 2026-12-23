@@ -6,6 +6,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsISO8601,
   IsNotEmpty,
@@ -224,4 +225,92 @@ export class CompleteAppointmentDto {
   @IsString()
   @MaxLength(2000)
   notes?: string;
+
+  @ApiPropertyOptional({ enum: ['online', 'offline'], description: 'Optional next availability status after completing an instant consultation' })
+  @IsOptional()
+  @IsIn(['online', 'offline'])
+  nextAvailabilityStatus?: 'online' | 'offline';
+}
+
+export class UpdateAvailabilityDto {
+  @ApiProperty({ enum: ['online', 'offline'] })
+  @IsIn(['online', 'offline'])
+  status!: 'online' | 'offline';
+}
+
+export class QueryAvailablePractitionersDto {
+  @ApiPropertyOptional({ example: 'psychiatrist' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  category?: string;
+
+  @ApiPropertyOptional({ enum: ['online', 'in_person', 'both'] })
+  @IsOptional()
+  @IsIn(['online', 'in_person', 'both'])
+  serviceMode?: 'online' | 'in_person' | 'both';
+
+  @ApiPropertyOptional({ example: 'Ayesha' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+}
+
+export class CreateConsultationRequestDto {
+  @ApiProperty({ description: 'Approved online practitioner UUID' })
+  @IsUUID('4')
+  practitionerId!: string;
+
+  @ApiPropertyOptional({ enum: AppointmentType, default: AppointmentType.online })
+  @IsOptional()
+  @IsEnum(AppointmentType)
+  appointmentType?: AppointmentType;
+
+  @ApiPropertyOptional({ example: 'Need urgent follow-up for anxiety medication side effects' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class DeclineRequestDto {
+  @ApiPropertyOptional({ example: 'In a scheduled session right now' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class CreateAppointmentRequestDto {
+  @ApiProperty({ description: 'Approved practitioner UUID' })
+  @IsUUID('4')
+  practitionerId!: string;
+
+  @ApiProperty({ example: '2026-12-25T15:00:00.000Z', description: 'Preferred start timestamp (ISO 8601 UTC, >= 2 hours in future)' })
+  @IsISO8601()
+  requestedStartTime!: string;
+
+  @ApiPropertyOptional({ enum: AppointmentType, default: AppointmentType.online })
+  @IsOptional()
+  @IsEnum(AppointmentType)
+  appointmentType?: AppointmentType;
+
+  @ApiPropertyOptional({ example: 'Prefer evening consultation after work' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class ProposeAppointmentTimeDto {
+  @ApiProperty({ example: '2026-12-25T16:00:00.000Z', description: 'Proposed start timestamp (ISO 8601 UTC, >= 2 hours in future)' })
+  @IsISO8601()
+  proposedStartTime!: string;
+
+  @ApiPropertyOptional({ example: 'Available one hour later' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
 }
