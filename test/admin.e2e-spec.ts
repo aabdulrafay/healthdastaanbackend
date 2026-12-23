@@ -297,6 +297,92 @@ describe('Admin & Feature Flags System (e2e)', () => {
     });
   });
 
+  describe('Practitioner category availability & capability governance', () => {
+    it('returns only the 3 active categories publicly and all categories to admin', async () => {
+      const publicRes = await request(app.getHttpServer())
+        .get('/v1/reference/practitioner-categories')
+        .expect(200);
+      const publicCodes = (publicRes.body.data as Array<{ code: string }>).map((c) => c.code);
+      expect(publicCodes.sort()).toEqual([
+        'clinical_psychologist',
+        'counselor',
+        'psychiatrist',
+      ]);
+
+      const adminRes = await request(app.getHttpServer())
+        .get('/v1/admin/reference/practitioner-categories')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .expect(200);
+      const adminList = adminRes.body.data as Array<{ code: string; active: boolean }>;
+      expect(adminList.length).toBeGreaterThanOrEqual(10);
+      expect(adminList.find((c) => c.code === 'medical_doctor')?.active).toBe(false);
+    });
+
+    it('rejects practitioner registration with an inactive category using PRACTITIONER_CATEGORY_INACTIVE', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/register/practitioner')
+        .send({
+          fullName: 'Dr. Inactive Category Test',
+          email: `inactive_cat_${testRunId}@example.com`,
+          phone: `0301${testRunId.padStart(7, '0')}`,
+          nationality_code: 'PK',
+          password: 'StrongPassword123!',
+          registrationNumber: `9${testRunId.slice(-4)}-P`,
+          category: 'general_physician',
+          categoryReferenceCode: 'medical_doctor',
+          qualificationCodes: ['MBBS'],
+          specializationCodes: ['General Medicine'],
+        })
+        .expect(400);
+
+      expect(res.body.errorCode).toBe('PRACTITIONER_CATEGORY_INACTIVE');
+    });
+
+    it('allows super_admin to toggle category active status with an audited reason and denies non-super_admin', async () => {
+      const verifEmail = `verifcat_${testRunId}@test.com`;
+      const verifCreate = await request(app.getHttpServer())
+        .post('/v1/admin/admins')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({
+          fullName: 'Verification Category Admin',
+          email: verifEmail,
+          password,
+          roles: [AdminRole.verification_admin],
+        })
+        .expect(201);
+      const verifLogin = await loginAdminWithMfa(app, verifEmail, password, { prisma });
+
+      await request(app.getHttpServer())
+        .patch('/v1/admin/reference/practitioner-categories/medical_doctor/active')
+        .set('Authorization', `Bearer ${verifLogin.accessToken}`)
+        .send({ active: true, reason: 'Non super admin should be rejected' })
+        .expect(403);
+
+      await prisma.refreshToken.deleteMany({ where: { userId: verifLogin.user.id } });
+      await prisma.user.update({ where: { id: verifLogin.user.id }, data: { status: UserStatus.blocked } });
+
+      const enableRes = await request(app.getHttpServer())
+        .patch('/v1/admin/reference/practitioner-categories/medical_doctor/active')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({ active: true, reason: 'Temporarily enabling medical_doctor in E2E' })
+        .expect(200);
+      expect(enableRes.body.data.active).toBe(true);
+
+      const disableRes = await request(app.getHttpServer())
+        .patch('/v1/admin/reference/practitioner-categories/medical_doctor/active')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({ active: false, reason: 'Restoring inactive state after E2E' })
+        .expect(200);
+      expect(disableRes.body.data.active).toBe(false);
+
+      const auditRes = await request(app.getHttpServer())
+        .get('/v1/admin/audit-logs?actionCode=PRACTITIONER_CATEGORY_STATUS_UPDATED')
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .expect(200);
+      expect((auditRes.body.items as unknown[]).length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
   describe('Admin Privilege & Role Control', () => {
     it('POST /v1/admin/admins should allow super_admin to create privileged admin', async () => {
       const res = await request(app.getHttpServer())

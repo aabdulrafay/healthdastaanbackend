@@ -3,6 +3,7 @@ import { AuditOutcome } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { UpdateCapabilitiesDto } from './dto/update-capabilities.dto';
+import { UpdateCategoryStatusDto } from './dto/update-category-status.dto';
 
 const CAPABILITY_FIELDS = [
   'canPrescribeMedicines',
@@ -37,6 +38,70 @@ export class ReferenceService {
         },
       }),
     );
+  }
+
+  async listAllPractitionerCategories() {
+    return this.prisma.withContext({ systemContext: true, isAdmin: true }, (tx) =>
+      tx.practitionerCategoryReference.findMany({
+        orderBy: [{ active: 'desc' }, { display: 'asc' }],
+        include: {
+          qualifications: {
+            include: { qualification: true },
+            orderBy: { qualificationCode: 'asc' },
+          },
+          specializations: {
+            include: { specialization: true },
+            orderBy: { specializationCode: 'asc' },
+          },
+        },
+      }),
+    );
+  }
+
+  async updateCategoryStatus(
+    categoryCode: string,
+    userId: string,
+    dto: UpdateCategoryStatusDto,
+    ipAddress?: string,
+  ) {
+    const reason = dto.reason?.trim();
+    if (!reason) {
+      throw new BadRequestException({
+        errorCode: 'CAPABILITY_CHANGE_REQUIRED',
+        message: 'A reason is required to change category availability.',
+      });
+    }
+
+    return this.prisma.withContext({ systemContext: true, isAdmin: true }, async (tx) => {
+      const current = await tx.practitionerCategoryReference.findUnique({
+        where: { code: categoryCode },
+      });
+      if (!current) {
+        throw new NotFoundException({
+          errorCode: 'REFERENCE_NOT_FOUND',
+          message: 'Practitioner category was not found.',
+        });
+      }
+
+      const updated = await tx.practitionerCategoryReference.update({
+        where: { code: categoryCode },
+        data: { active: dto.active },
+      });
+      await this.auditService.logInTransaction(tx, {
+        actorUserId: userId,
+        actionCode: 'PRACTITIONER_CATEGORY_STATUS_UPDATED',
+        resourceType: 'practitioner_categories',
+        resourceId: categoryCode,
+        outcome: AuditOutcome.success,
+        ipAddress,
+        metadata: {
+          reason,
+          before: { active: current.active },
+          after: { active: updated.active },
+        },
+      });
+      return updated;
+    });
   }
 
   async listQualifications() {

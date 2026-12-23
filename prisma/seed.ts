@@ -198,6 +198,7 @@ async function main() {
     });
   }
   for (const cat of PRACTITIONER_REFERENCE_PROPOSALS) {
+    const isActive = cat.active ?? true;
     await prisma.practitionerCategoryReference.upsert({
       where: { code: cat.code },
       update: {
@@ -206,7 +207,7 @@ async function main() {
         canOrderLabTests: cat.proposedCapabilities.canOrderLabTests,
         canRecordDiagnoses: cat.proposedCapabilities.canRecordDiagnoses,
         canWriteClinicalNotes: cat.proposedCapabilities.canWriteClinicalNotes,
-        active: true,
+        active: isActive,
       },
       create: {
         code: cat.code,
@@ -215,7 +216,7 @@ async function main() {
         canOrderLabTests: cat.proposedCapabilities.canOrderLabTests,
         canRecordDiagnoses: cat.proposedCapabilities.canRecordDiagnoses,
         canWriteClinicalNotes: cat.proposedCapabilities.canWriteClinicalNotes,
-        active: true,
+        active: isActive,
       },
     });
     for (const qual of cat.acceptableQualifications) {

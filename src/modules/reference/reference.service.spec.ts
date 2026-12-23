@@ -42,12 +42,64 @@ describe('ReferenceService capability administration', () => {
     );
   });
 
-  it('only exposes capability updates to super administrators', () => {
-    const roles = new Reflector().get<string[]>(
-      ROLES_KEY,
-      ReferenceAdminController,
+  it('only exposes capability and status updates to super administrators', () => {
+    const reflector = new Reflector();
+    expect(
+      reflector.get<string[]>(ROLES_KEY, ReferenceAdminController.prototype.updateCapabilities),
+    ).toEqual(['super_admin']);
+    expect(
+      reflector.get<string[]>(ROLES_KEY, ReferenceAdminController.prototype.updateCategoryStatus),
+    ).toEqual(['super_admin']);
+    expect(
+      reflector.get<string[]>(ROLES_KEY, ReferenceAdminController.prototype.listAllPractitionerCategories),
+    ).toContain('verification_admin');
+  });
+
+  it('lists only active categories publicly and all categories for admin', async () => {
+    tx.practitionerCategoryReference.findMany = jest.fn().mockResolvedValue([]);
+    await service.listPractitionerCategories();
+    expect(tx.practitionerCategoryReference.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { active: true } }),
     );
-    expect(roles).toEqual(['super_admin']);
+
+    tx.practitionerCategoryReference.findMany.mockClear();
+    await service.listAllPractitionerCategories();
+    const adminCall = tx.practitionerCategoryReference.findMany.mock.calls[0][0];
+    expect(adminCall.where).toBeUndefined();
+  });
+
+  it('requires a reason to change category active status and audits the change', async () => {
+    tx.practitionerCategoryReference.findUnique.mockResolvedValue({
+      code: 'medical_doctor',
+      active: false,
+    });
+    await expect(
+      service.updateCategoryStatus('medical_doctor', 'admin-1', { active: true, reason: '  ' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await service.updateCategoryStatus(
+      'medical_doctor',
+      'admin-1',
+      { active: true, reason: 'Opening general physicians after launch' },
+      '127.0.0.1',
+    );
+    expect(tx.practitionerCategoryReference.update).toHaveBeenCalledWith({
+      where: { code: 'medical_doctor' },
+      data: { active: true },
+    });
+    expect(auditService.logInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorUserId: 'admin-1',
+        actionCode: 'PRACTITIONER_CATEGORY_STATUS_UPDATED',
+        resourceId: 'medical_doctor',
+        metadata: expect.objectContaining({
+          reason: 'Opening general physicians after launch',
+          before: { active: false },
+          after: { active: true },
+        }),
+      }),
+    );
   });
 
   it('requires a reason and at least one capability flag', async () => {
