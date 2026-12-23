@@ -19,11 +19,18 @@ export interface EnvelopeResponse<T = any> {
  * Formats data and pagination metadata consistently across HTTP controllers.
  */
 export function envelope<T>(data: T, req: Request): EnvelopeResponse<T> {
-  const isPaginated =
-    data !== null &&
-    typeof data === 'object' &&
-    'items' in (data as any) &&
-    'meta' in (data as any);
+  const obj = data as Record<string, unknown> | null;
+  const isObject = obj !== null && typeof obj === 'object' && !Array.isArray(obj);
+  const hasItemsPagination =
+    isObject &&
+    'items' in obj &&
+    'meta' in obj &&
+    Object.keys(obj).every((k) => k === 'items' || k === 'meta');
+  const hasDataPagination =
+    isObject &&
+    Array.isArray(obj.data) &&
+    'meta' in obj &&
+    Object.keys(obj).every((k) => k === 'data' || k === 'meta');
 
   const requestId =
     (req as any)?.requestId ||
@@ -31,12 +38,20 @@ export function envelope<T>(data: T, req: Request): EnvelopeResponse<T> {
     (req as any)?.id ||
     'unknown';
 
-  if (isPaginated) {
-    const p = data as any;
+  if (hasItemsPagination) {
     return {
       success: true,
-      data: p.items,
-      meta: p.meta,
+      data: obj.items as T,
+      meta: obj.meta as EnvelopeMeta,
+      requestId,
+    };
+  }
+
+  if (hasDataPagination) {
+    return {
+      success: true,
+      data: obj.data as T,
+      meta: obj.meta as EnvelopeMeta,
       requestId,
     };
   }

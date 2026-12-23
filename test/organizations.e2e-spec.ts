@@ -286,8 +286,9 @@ describe('Organizations & API Clients System (e2e)', () => {
         .set('Authorization', `Bearer ${orgAdminToken}`);
 
       expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      const found = res.body.find((c: any) => c.clientId === createdClientId);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.meta).toBeDefined();
+      const found = res.body.data.find((c: any) => c.clientId === createdClientId);
       expect(found).toBeDefined();
       expect(found.secretHash).toBeUndefined();
     });
