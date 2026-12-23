@@ -3877,7 +3877,9 @@ export class AuthService {
       if (primaryRole?.feeAmount === null || primaryRole?.feeAmount === undefined) {
         missingFields.push('fee');
       }
-      if (!primaryRole?.organization?.address?.trim()) missingFields.push('practice_address');
+      if (primaryRole?.serviceMode !== 'online' && !primaryRole?.organization?.address?.trim()) {
+        missingFields.push('practice_address');
+      }
       if (!practitioner?.credentials?.length) missingFields.push('credential_documents');
       if (!user.phoneVerifiedAt) missingFields.push('verified_phone');
       if (!user.emailVerifiedAt) missingFields.push('verified_email');

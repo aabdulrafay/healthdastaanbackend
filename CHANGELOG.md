@@ -10,6 +10,7 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ### Added
 
+- Added `GET /v1/phr/observations/latest` returning the latest active observation per vital sign LOINC code, plus `ai_assistant_preview` feature flag (enabled by default in non-production) and `valueNumeric ?? value` / glucose (`2339-0`) validation support in `vital-observation.util.ts`.
 - Added `GET /v1/admin/reference/practitioner-categories` (all admin roles) and `PATCH /v1/admin/reference/practitioner-categories/:code/active` (`super_admin` with required audited reason) plus `PRACTITIONER_CATEGORY_INACTIVE` error code (`ERROR_CATALOGUE.md`, `error-codes.json`).
 - Added ADR-041 (`docs/07-decisions/DECISIONS.md`) for launching with three active mental-health practitioner categories (`psychiatrist`, `clinical_psychologist`, `counselor`) and keeping all other categories inactive in `prisma/seed.ts`.
 - Added patient-only `POST /v1/phr/me/medication-statements/:id/doses` and `GET /v1/phr/me/medication-statements/:id/doses` (`FR-022`) with 7-day and 30-day adherence summary, unit/E2E tests, and OpenAPI/API catalogue updates.

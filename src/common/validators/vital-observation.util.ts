@@ -68,7 +68,7 @@ function getBloodPressureComponent(
     ) as Record<string, unknown> | undefined;
     if (component) {
       return {
-        value: numericValue(component.valueNumeric, `components.${name}`),
+        value: numericValue(component.valueNumeric ?? component.value, `components.${name}`),
         unit: typeof component.unit === 'string' ? component.unit : undefined,
       };
     }
@@ -90,7 +90,8 @@ export function normalizeVitalObservation(
   dateOfBirth?: Date | null,
 ): NormalizedVitalObservation {
   const category = input.category.toLowerCase().replace(/_/g, '-');
-  if (category !== 'vital-signs') {
+  const isGlucoseVital = input.code === '2339-0';
+  if (category !== 'vital-signs' && !isGlucoseVital) {
     const effectiveTime = input.effectiveTime ? new Date(input.effectiveTime) : new Date();
     return {
       valueNumeric: input.valueNumeric ?? null,

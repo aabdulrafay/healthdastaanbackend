@@ -151,6 +151,16 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlagDescriptor[] = [
       'Mandatory patient privacy and safety safeguard cannot be disabled (BR-M9-09).',
     affectedApis: ['/v1/consents/:id/withdraw'],
   },
+  {
+    key: 'ai_assistant_preview',
+    name: 'AI Assistant Preview',
+    description: 'Show non-functional AI mood & support assistant preview card on patient home',
+    category: 'infrastructure',
+    criticality: 'low',
+    isProtected: false,
+    protectedReason: null,
+    affectedApis: [],
+  },
 ];
 
 const FEATURE_FLAG_CATALOGUE = new Map<string, FeatureFlagDescriptor>(
@@ -201,10 +211,11 @@ export class FeatureFlagsService implements OnModuleInit {
         });
 
         if (!existing) {
+          const isProd = process.env.NODE_ENV === 'production';
           await this.prisma.systemFeatureFlag.create({
             data: {
               key: flag.key,
-              isEnabled: true,
+              isEnabled: flag.key === 'ai_assistant_preview' ? !isProd : true,
             },
           });
           this.logger.log(`[Feature Flag] Seeded default flag: ${flag.key}`);
