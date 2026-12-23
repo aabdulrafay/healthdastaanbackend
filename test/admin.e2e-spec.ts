@@ -299,26 +299,28 @@ describe('Admin & Feature Flags System (e2e)', () => {
 
   describe('Practitioner category availability & capability governance', () => {
     beforeAll(async () => {
-      for (const cat of [
-        { code: 'psychiatrist', display: 'Psychiatrist', active: true, canPrescribeMedicines: true },
-        { code: 'clinical_psychologist', display: 'Clinical Psychologist', active: true, canPrescribeMedicines: false },
-        { code: 'counselor', display: 'Counselor', active: true, canPrescribeMedicines: false },
-        { code: 'medical_doctor', display: 'Medical doctor', active: false, canPrescribeMedicines: true },
-      ]) {
-        await prisma.practitionerCategoryReference.upsert({
-          where: { code: cat.code },
-          update: { active: cat.active, display: cat.display, canPrescribeMedicines: cat.canPrescribeMedicines },
-          create: {
-            code: cat.code,
-            display: cat.display,
-            active: cat.active,
-            canPrescribeMedicines: cat.canPrescribeMedicines,
-            canOrderLabTests: false,
-            canRecordDiagnoses: false,
-            canWriteClinicalNotes: false,
-          },
-        });
-      }
+      await prisma.withContext({ isAdmin: true }, async (tx) => {
+        for (const cat of [
+          { code: 'psychiatrist', display: 'Psychiatrist', active: true, canPrescribeMedicines: true },
+          { code: 'clinical_psychologist', display: 'Clinical Psychologist', active: true, canPrescribeMedicines: false },
+          { code: 'counselor', display: 'Counselor', active: true, canPrescribeMedicines: false },
+          { code: 'medical_doctor', display: 'Medical doctor', active: false, canPrescribeMedicines: true },
+        ]) {
+          await tx.practitionerCategoryReference.upsert({
+            where: { code: cat.code },
+            update: { active: cat.active, display: cat.display, canPrescribeMedicines: cat.canPrescribeMedicines },
+            create: {
+              code: cat.code,
+              display: cat.display,
+              active: cat.active,
+              canPrescribeMedicines: cat.canPrescribeMedicines,
+              canOrderLabTests: false,
+              canRecordDiagnoses: false,
+              canWriteClinicalNotes: false,
+            },
+          });
+        }
+      });
     });
 
     it('returns only active categories publicly and all categories to admin', async () => {
