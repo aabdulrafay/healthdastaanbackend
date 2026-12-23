@@ -239,3 +239,27 @@ The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appoin
 | `GET` | `/v1/payments/appointments/:id/status` | Owning patient, assigned doctor or appointment organization staff | Returns only `{ status }`. |
 | `POST` | `/v1/payments/appointments/:id/paid-at-clinic` | Assigned doctor or appointment organization staff | Records clinic payment and returns status only. |
 | `GET` | `/v1/admin/payments` | MFA-verified support, compliance or super admin | Read-only paginated payment summaries. |
+
+## Part C — Online Availability, Instant Consultations & Slotless Appointment Requests (G4, G6)
+
+| Method | Path | Access | Current behavior |
+|---|---|---|---|
+| `GET` | `/v1/practitioners/me/availability` | Approved practitioner | Returns current availability (`online`/`offline`/`busy`), heartbeat timestamp, `offlineReason`, and `instantConsultationEnabled` after lazy offline checks. |
+| `PATCH` | `/v1/practitioners/me/availability` | Approved practitioner | Sets doctor `online` or `offline`. |
+| `POST` | `/v1/practitioners/me/heartbeat` | Approved practitioner | Refreshes `lastHeartbeatAt` for an online/busy practitioner (10-min lazy auto-offline timeout). |
+| `GET` | `/v1/directory/practitioners/available-now` | Public (`instant_consultation` flag) | Lists approved, online practitioners with computed current day/night fee and ratings. |
+| `POST` | `/v1/consultation-requests` | Patient (`instant_consultation` flag) | Sends a 60-second instant consultation request to an online doctor (max 1 open request per patient). |
+| `GET` | `/v1/consultation-requests/me` | Patient (`instant_consultation` flag) | Lists patient's instant consultation requests. |
+| `POST` | `/v1/consultation-requests/:id/cancel` | Owning patient | Cancels an open instant consultation request. |
+| `GET` | `/v1/practitioners/me/consultation-requests` | Approved practitioner | Lists incoming instant consultation requests. |
+| `POST` | `/v1/practitioners/me/consultation-requests/:id/accept` | Assigned practitioner | Atomically accepts request, creates `booked` (`pay_at_clinic`) appointment with Jitsi link (`https://meet.jit.si/...`), auto-declines competing requests with `"Doctor is now busy"`, and sets doctor `busy`. Note: `meet.jit.si` may ask the first participant to sign in. |
+| `POST` | `/v1/practitioners/me/consultation-requests/:id/decline` | Assigned practitioner | Declines an incoming instant consultation request with optional reason. |
+| `POST` | `/v1/appointment-requests` | Patient (`appointments` flag) | Requests an appointment without a slot (`>= 2h` in future; `expiresAt = min(created + 24h, start - 1h)`). |
+| `GET` | `/v1/appointment-requests/me` | Patient (`appointments` flag) | Lists patient's slotless appointment requests. |
+| `POST` | `/v1/appointment-requests/:id/accept-proposal` | Owning patient | Accepts a doctor-proposed time and books the appointment (`pay_at_clinic`). |
+| `POST` | `/v1/appointment-requests/:id/decline-proposal` | Owning patient | Declines a doctor-proposed time. |
+| `POST` | `/v1/appointment-requests/:id/cancel` | Owning patient | Cancels a pending/proposed slotless appointment request. |
+| `GET` | `/v1/practitioners/me/appointment-requests` | Approved practitioner | Lists incoming slotless appointment requests. |
+| `POST` | `/v1/practitioners/me/appointment-requests/:id/confirm` | Assigned practitioner | Confirms the patient's requested time and books the appointment (`pay_at_clinic`). |
+| `POST` | `/v1/practitioners/me/appointment-requests/:id/propose` | Assigned practitioner | Proposes an alternative time (`>= 2h` in future) with updated day/night fee. |
+| `POST` | `/v1/practitioners/me/appointment-requests/:id/decline` | Assigned practitioner | Declines a slotless appointment request with optional reason. |

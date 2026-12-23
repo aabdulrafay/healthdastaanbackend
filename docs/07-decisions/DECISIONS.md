@@ -929,6 +929,7 @@ The backend provides a suite of reusable, cross-cutting security utilities and i
 | **ADR-031** | Client Portals, Application Ecosystem & Target User Boundaries | **P0** | Platform Architecture, Nginx Routing, CORS | **Complete** | Cross-origin guards & domain specifications |
 | **ADR-032** | Temporary Console OTP for Testing | **P1** | `src/modules/notifications/`, `src/modules/mail/`, `src/config/` | **Accepted (Temporary)** | `notifications.service.spec.ts`, `mail.service.spec.ts`, `auth.e2e-spec.ts` |
 | **ADR-040** | Human-Only Commit Authorship | **P1** | `.githooks/`, `.github/workflows/commit-policy.yml` | **Accepted** | Hook and workflow behaviour tests |
+| **ADR-042** | Lazy Auto-Offline & Slotless Time Requests (Part C) | **P1** | `availability-requests.service.ts`, `20261223200000_part_c_availability_and_requests` | **Accepted** | `availability-requests.service.spec.ts` |
 
 ### B6 closure notes for ADR-035 and ADR-036
 

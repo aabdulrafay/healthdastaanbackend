@@ -7207,6 +7207,751 @@
         ]
       }
     },
+    "/v1/practitioners/me/availability": {
+      "get": {
+        "operationId": "PractitionerAvailabilityController_getAvailability",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Availability status returned"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Get current practitioner availability status and offline reason",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      },
+      "patch": {
+        "operationId": "PractitionerAvailabilityController_updateAvailability",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAvailabilityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Availability status updated"
+          },
+          "403": {
+            "description": "Approved practitioner or feature flag required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Set practitioner availability online or offline",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/heartbeat": {
+      "post": {
+        "operationId": "PractitionerAvailabilityController_heartbeat",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Heartbeat recorded"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Refresh online practitioner heartbeat timestamp",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/consultation-requests": {
+      "get": {
+        "operationId": "PractitionerAvailabilityController_listIncomingConsultations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Consultation requests returned"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List incoming instant consultation requests for the practitioner",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/consultation-requests/{id}/accept": {
+      "post": {
+        "operationId": "PractitionerAvailabilityController_acceptConsultation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Consultation request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request accepted and appointment created"
+          },
+          "409": {
+            "description": "Request expired or no longer actionable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Accept an instant consultation request atomically and book appointment",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/consultation-requests/{id}/decline": {
+      "post": {
+        "operationId": "PractitionerAvailabilityController_declineConsultation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Consultation request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Request declined"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Decline an instant consultation request",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/appointment-requests": {
+      "get": {
+        "operationId": "PractitionerAvailabilityController_listIncomingAppointmentRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Appointment requests returned"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List incoming slotless appointment time requests for the practitioner",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/appointment-requests/{id}/confirm": {
+      "post": {
+        "operationId": "PractitionerAvailabilityController_confirmAppointmentRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Appointment request confirmed"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Confirm a slotless appointment request and book appointment",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/appointment-requests/{id}/propose": {
+      "post": {
+        "operationId": "PractitionerAvailabilityController_proposeAppointmentTime",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeAppointmentTimeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Alternative time proposed"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Propose an alternative time for a slotless appointment request",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/practitioners/me/appointment-requests/{id}/decline": {
+      "post": {
+        "operationId": "PractitionerAvailabilityController_declineAppointmentRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Appointment request declined"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Decline a slotless appointment request",
+        "tags": [
+          "Practitioner Availability"
+        ]
+      }
+    },
+    "/v1/directory/practitioners/available-now": {
+      "get": {
+        "operationId": "DirectoryAvailabilityController_availableNow",
+        "parameters": [
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "psychiatrist",
+              "type": "string"
+            }
+          },
+          {
+            "name": "serviceMode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "online",
+                "in_person",
+                "both"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "Ayesha",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Online practitioners returned with computed current fee"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List approved practitioners currently online for instant consultation",
+        "tags": [
+          "Public Practitioner Directory"
+        ]
+      }
+    },
+    "/v1/consultation-requests": {
+      "post": {
+        "operationId": "ConsultationRequestsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConsultationRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Instant consultation request created"
+          },
+          "409": {
+            "description": "Already have open request or doctor offline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Send an instant consultation request to an online practitioner",
+        "tags": [
+          "Instant Consultation Requests"
+        ]
+      }
+    },
+    "/v1/consultation-requests/me": {
+      "get": {
+        "operationId": "ConsultationRequestsController_listMine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Consultation requests returned"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List patient instant consultation requests",
+        "tags": [
+          "Instant Consultation Requests"
+        ]
+      }
+    },
+    "/v1/consultation-requests/{id}/cancel": {
+      "post": {
+        "operationId": "ConsultationRequestsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Consultation request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Consultation request cancelled"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Cancel a pending instant consultation request",
+        "tags": [
+          "Instant Consultation Requests"
+        ]
+      }
+    },
+    "/v1/appointment-requests": {
+      "post": {
+        "operationId": "AppointmentRequestsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAppointmentRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Appointment time request created"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Request an appointment without an existing slot",
+        "tags": [
+          "Slotless Appointment Requests"
+        ]
+      }
+    },
+    "/v1/appointment-requests/me": {
+      "get": {
+        "operationId": "AppointmentRequestsController_listMine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Appointment requests returned"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List patient slotless appointment requests",
+        "tags": [
+          "Slotless Appointment Requests"
+        ]
+      }
+    },
+    "/v1/appointment-requests/{id}/accept-proposal": {
+      "post": {
+        "operationId": "AppointmentRequestsController_acceptProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proposal accepted and appointment booked"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Accept a doctor-proposed alternative time and book appointment",
+        "tags": [
+          "Slotless Appointment Requests"
+        ]
+      }
+    },
+    "/v1/appointment-requests/{id}/decline-proposal": {
+      "post": {
+        "operationId": "AppointmentRequestsController_declineProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proposal declined"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Decline a doctor-proposed alternative time",
+        "tags": [
+          "Slotless Appointment Requests"
+        ]
+      }
+    },
+    "/v1/appointment-requests/{id}/cancel": {
+      "post": {
+        "operationId": "AppointmentRequestsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment request UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Appointment request cancelled"
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Cancel a pending slotless appointment request",
+        "tags": [
+          "Slotless Appointment Requests"
+        ]
+      }
+    },
     "/v1/payments": {
       "post": {
         "operationId": "PaymentsController_checkout",
@@ -13987,6 +14732,14 @@
           "notes": {
             "type": "string",
             "example": "Consultation completed; vitals reviewed and advice given."
+          },
+          "nextAvailabilityStatus": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline"
+            ],
+            "description": "Optional next availability status after completing an instant consultation"
           }
         }
       },
@@ -14064,6 +14817,101 @@
             "description": "Target organization UUID for doctors with multiple affiliations"
           }
         }
+      },
+      "UpdateAvailabilityDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "DeclineRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "In a scheduled session right now"
+          }
+        }
+      },
+      "ProposeAppointmentTimeDto": {
+        "type": "object",
+        "properties": {
+          "proposedStartTime": {
+            "type": "string",
+            "example": "2026-12-25T16:00:00.000Z",
+            "description": "Proposed start timestamp (ISO 8601 UTC, >= 2 hours in future)"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Available one hour later"
+          }
+        },
+        "required": [
+          "proposedStartTime"
+        ]
+      },
+      "CreateConsultationRequestDto": {
+        "type": "object",
+        "properties": {
+          "practitionerId": {
+            "type": "string",
+            "description": "Approved online practitioner UUID"
+          },
+          "appointmentType": {
+            "type": "string",
+            "enum": [
+              "online",
+              "in_person"
+            ],
+            "default": "online"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Need urgent follow-up for anxiety medication side effects"
+          }
+        },
+        "required": [
+          "practitionerId"
+        ]
+      },
+      "CreateAppointmentRequestDto": {
+        "type": "object",
+        "properties": {
+          "practitionerId": {
+            "type": "string",
+            "description": "Approved practitioner UUID"
+          },
+          "requestedStartTime": {
+            "type": "string",
+            "example": "2026-12-25T15:00:00.000Z",
+            "description": "Preferred start timestamp (ISO 8601 UTC, >= 2 hours in future)"
+          },
+          "appointmentType": {
+            "type": "string",
+            "enum": [
+              "online",
+              "in_person"
+            ],
+            "default": "online"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Prefer evening consultation after work"
+          }
+        },
+        "required": [
+          "practitionerId",
+          "requestedStartTime"
+        ]
       },
       "PaymentSummaryDto": {
         "type": "object",
