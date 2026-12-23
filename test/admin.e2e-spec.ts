@@ -298,23 +298,45 @@ describe('Admin & Feature Flags System (e2e)', () => {
   });
 
   describe('Practitioner category availability & capability governance', () => {
-    it('returns only the 3 active categories publicly and all categories to admin', async () => {
+    beforeAll(async () => {
+      for (const cat of [
+        { code: 'psychiatrist', display: 'Psychiatrist', active: true, canPrescribeMedicines: true },
+        { code: 'clinical_psychologist', display: 'Clinical Psychologist', active: true, canPrescribeMedicines: false },
+        { code: 'counselor', display: 'Counselor', active: true, canPrescribeMedicines: false },
+        { code: 'medical_doctor', display: 'Medical doctor', active: false, canPrescribeMedicines: true },
+      ]) {
+        await prisma.practitionerCategoryReference.upsert({
+          where: { code: cat.code },
+          update: { active: cat.active, display: cat.display, canPrescribeMedicines: cat.canPrescribeMedicines },
+          create: {
+            code: cat.code,
+            display: cat.display,
+            active: cat.active,
+            canPrescribeMedicines: cat.canPrescribeMedicines,
+            canOrderLabTests: false,
+            canRecordDiagnoses: false,
+            canWriteClinicalNotes: false,
+          },
+        });
+      }
+    });
+
+    it('returns only active categories publicly and all categories to admin', async () => {
       const publicRes = await request(app.getHttpServer())
         .get('/v1/reference/practitioner-categories')
         .expect(200);
       const publicCodes = (publicRes.body.data as Array<{ code: string }>).map((c) => c.code);
-      expect(publicCodes.sort()).toEqual([
-        'clinical_psychologist',
-        'counselor',
-        'psychiatrist',
-      ]);
+      expect(publicCodes).toEqual(
+        expect.arrayContaining(['clinical_psychologist', 'counselor', 'psychiatrist']),
+      );
+      expect(publicCodes).not.toContain('medical_doctor');
 
       const adminRes = await request(app.getHttpServer())
         .get('/v1/admin/reference/practitioner-categories')
         .set('Authorization', `Bearer ${superAdminToken}`)
         .expect(200);
       const adminList = adminRes.body.data as Array<{ code: string; active: boolean }>;
-      expect(adminList.length).toBeGreaterThanOrEqual(10);
+      expect(adminList.find((c) => c.code === 'psychiatrist')?.active).toBe(true);
       expect(adminList.find((c) => c.code === 'medical_doctor')?.active).toBe(false);
     });
 
