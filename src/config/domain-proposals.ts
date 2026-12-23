@@ -1,6 +1,7 @@
 export interface PractitionerReferenceProposal {
   code: string;
   display: string;
+  active?: boolean;
   acceptableQualifications: string[];
   requiredQualifications?: string[];
   requiredQualificationAnyOf?: string[];
@@ -23,8 +24,78 @@ const NO_UNAPPROVED_CAPABILITIES = {
 
 export const PRACTITIONER_REFERENCE_PROPOSALS: PractitionerReferenceProposal[] = [
   {
+    code: 'psychiatrist',
+    display: 'Psychiatrist',
+    active: true,
+    acceptableQualifications: [
+      'MBBS',
+      'FCPS Psychiatry',
+      'MD Psychiatry',
+      'MCPS Psychiatry',
+      'MRCPsych',
+    ],
+    requiredQualificationAnyOf: ['MBBS'],
+    acceptablePostgraduateQualifications: [
+      'FCPS Psychiatry',
+      'MD Psychiatry',
+      'MCPS Psychiatry',
+      'MRCPsych',
+    ],
+    specializations: [
+      'General Psychiatry',
+      'Child and Adolescent Psychiatry',
+      'Addiction Psychiatry',
+    ],
+    proposedCapabilities: {
+      canPrescribeMedicines: true,
+      ...NO_UNAPPROVED_CAPABILITIES,
+    },
+    otherQualificationRequiresFreeTextAndAdminApproval: true,
+  },
+  {
+    code: 'clinical_psychologist',
+    display: 'Clinical Psychologist',
+    active: true,
+    acceptableQualifications: [
+      'MS/MPhil Clinical Psychology',
+      'PhD Clinical Psychology',
+      'ADCP',
+    ],
+    specializations: [
+      'Adult Psychology',
+      'Child Psychology',
+      'Psychotherapy (CBT and others)',
+    ],
+    proposedCapabilities: {
+      canPrescribeMedicines: false,
+      ...NO_UNAPPROVED_CAPABILITIES,
+    },
+    otherQualificationRequiresFreeTextAndAdminApproval: true,
+  },
+  {
+    code: 'counselor',
+    display: 'Counselor',
+    active: true,
+    acceptableQualifications: [
+      'BS/MS Psychology',
+      'Diploma in Counseling',
+      'MS in Counseling',
+    ],
+    specializations: [
+      'Student Counseling',
+      'Family and Couples Counseling',
+      'Career Counseling',
+    ],
+    proposedCapabilities: {
+      canPrescribeMedicines: false,
+      ...NO_UNAPPROVED_CAPABILITIES,
+    },
+    otherQualificationRequiresFreeTextAndAdminApproval: true,
+  },
+  {
     code: 'medical_doctor',
     display: 'Medical doctor',
+    active: false,
     acceptableQualifications: ['MBBS', 'MD', 'MS'],
     requiredQualificationAnyOf: ['MBBS'],
     specializations: ['General Medicine'],
@@ -37,6 +108,7 @@ export const PRACTITIONER_REFERENCE_PROPOSALS: PractitionerReferenceProposal[] =
   {
     code: 'specialist_doctor',
     display: 'Specialist doctor',
+    active: false,
     acceptableQualifications: ['MBBS', 'FCPS', 'MCPS', 'MD', 'MS', 'MRCP', 'FRCS'],
     requiredQualificationAnyOf: ['FCPS', 'MCPS', 'MD', 'MS', 'MRCP', 'FRCS'],
     specializations: [
@@ -55,6 +127,7 @@ export const PRACTITIONER_REFERENCE_PROPOSALS: PractitionerReferenceProposal[] =
   {
     code: 'dental_surgeon',
     display: 'Dental surgeon',
+    active: false,
     acceptableQualifications: [
       'BDS',
       'FCPS (Oral & Maxillofacial Surgery)',
@@ -77,19 +150,9 @@ export const PRACTITIONER_REFERENCE_PROPOSALS: PractitionerReferenceProposal[] =
     otherQualificationRequiresFreeTextAndAdminApproval: true,
   },
   {
-    code: 'clinical_psychologist',
-    display: 'Clinical psychologist',
-    acceptableQualifications: ['MS Clinical Psychology'],
-    specializations: ['Clinical Psychology'],
-    proposedCapabilities: {
-      canPrescribeMedicines: false,
-      ...NO_UNAPPROVED_CAPABILITIES,
-    },
-    otherQualificationRequiresFreeTextAndAdminApproval: true,
-  },
-  {
     code: 'physiotherapist',
     display: 'Physiotherapist',
+    active: false,
     acceptableQualifications: ['DPT'],
     specializations: ['Physiotherapy'],
     proposedCapabilities: {
@@ -101,6 +164,7 @@ export const PRACTITIONER_REFERENCE_PROPOSALS: PractitionerReferenceProposal[] =
   {
     code: 'nutritionist',
     display: 'Nutritionist',
+    active: false,
     acceptableQualifications: ['Other'],
     specializations: ['Nutrition'],
     proposedCapabilities: {
@@ -112,6 +176,7 @@ export const PRACTITIONER_REFERENCE_PROPOSALS: PractitionerReferenceProposal[] =
   {
     code: 'nurse',
     display: 'Nurse',
+    active: false,
     acceptableQualifications: ['BS Nursing'],
     requiredQualifications: ['BS Nursing'],
     specializations: ['Nursing'],
@@ -124,6 +189,7 @@ export const PRACTITIONER_REFERENCE_PROPOSALS: PractitionerReferenceProposal[] =
   {
     code: 'pharmacist',
     display: 'Pharmacist',
+    active: false,
     acceptableQualifications: ['Pharm-D'],
     requiredQualifications: ['Pharm-D'],
     specializations: ['Pharmacy'],
@@ -152,10 +218,29 @@ export const QUALIFICATION_REFERENCE_PROPOSALS = [
   'FCPS (Operative Dentistry)',
   'FCPS (Orthodontics)',
   'FCPS (Prosthodontics)',
+  'FCPS Psychiatry',
+  'MD Psychiatry',
+  'MCPS Psychiatry',
+  'MRCPsych',
+  'MS/MPhil Clinical Psychology',
+  'PhD Clinical Psychology',
+  'ADCP',
+  'BS/MS Psychology',
+  'Diploma in Counseling',
+  'MS in Counseling',
   'Other',
 ] as const;
 
 export const SPECIALIZATION_REFERENCE_PROPOSALS = [
+  'General Psychiatry',
+  'Child and Adolescent Psychiatry',
+  'Addiction Psychiatry',
+  'Adult Psychology',
+  'Child Psychology',
+  'Psychotherapy (CBT and others)',
+  'Student Counseling',
+  'Family and Couples Counseling',
+  'Career Counseling',
   'General Medicine',
   'Cardiology',
   'Paediatrics',

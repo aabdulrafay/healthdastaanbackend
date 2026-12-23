@@ -801,6 +801,16 @@
       ]
     },
     {
+      "code": "PRACTITIONER_CATEGORY_INACTIVE",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Selected practitioner category is currently inactive",
+      "when": "Applicant or practitioner submits an inactive practitioner category",
+      "messageEn": "This category is not available yet. Please choose another category.",
+      "messageUr": "یہ زمرہ ابھی دستیاب نہیں ہے۔ براہِ کرم کوئی دوسرا زمرہ منتخب کریں۔",
+      "clientAction": "Select one of the currently active practitioner categories."
+    },
+    {
       "code": "PRACTITIONER_REFERENCE_UNAVAILABLE",
       "httpStatus": 400,
       "availability": "current",

@@ -9648,6 +9648,26 @@
         ]
       }
     },
+    "/v1/admin/reference/practitioner-categories": {
+      "get": {
+        "operationId": "ReferenceAdminController_listAllPractitionerCategories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Full practitioner category reference list"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List all practitioner categories including inactive ones for admin portal",
+        "tags": [
+          "Reference Administration"
+        ]
+      }
+    },
     "/v1/admin/reference/practitioner-categories/{code}/capabilities": {
       "patch": {
         "operationId": "ReferenceAdminController_updateCapabilities",
@@ -9685,6 +9705,48 @@
           }
         ],
         "summary": "Update practitioner capabilities with an audited reason",
+        "tags": [
+          "Reference Administration"
+        ]
+      }
+    },
+    "/v1/admin/reference/practitioner-categories/{code}/active": {
+      "patch": {
+        "operationId": "ReferenceAdminController_updateCategoryStatus",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Category availability updated"
+          },
+          "403": {
+            "description": "Super admin role required"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Enable or disable a practitioner category with an audited reason",
         "tags": [
           "Reference Administration"
         ]
@@ -14590,6 +14652,24 @@
             "maxLength": 1000
           }
         }
+      },
+      "UpdateCategoryStatusDto": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Whether the practitioner category is open for registration and profile updates"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "active",
+          "reason"
+        ]
       },
       "UpdatePractitionerProfileDto": {
         "type": "object",

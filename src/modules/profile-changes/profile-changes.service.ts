@@ -698,14 +698,21 @@ export class ProfileChangesService {
     } else if (field === 'category') {
       if (typeof value !== 'string') throw this.invalidValue(field);
       const category = await tx.practitionerCategoryReference.findFirst({
-        where: { code: value, active: true },
-        select: { code: true },
+        where: { code: value },
+        select: { code: true, active: true },
       });
       if (!category) {
         throw new ConflictException({
           errorCode: 'PRACTITIONER_REFERENCE_UNAVAILABLE',
           field,
           message: 'The requested practitioner category has not been approved and activated.',
+        });
+      }
+      if (!category.active) {
+        throw new BadRequestException({
+          errorCode: 'PRACTITIONER_CATEGORY_INACTIVE',
+          field,
+          message: 'This category is not available yet. Please choose another category.',
         });
       }
       await tx.practitioner.update({

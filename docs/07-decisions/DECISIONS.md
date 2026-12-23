@@ -2,7 +2,17 @@
 
 > **Status:** Partial · **Last updated:** 2026-12-13 · **Owner:** Abdul Rafay · **Source of truth for:** Backend and cross-platform Architecture Decision Records (ADR-001..040 & ADR-BE-001..015), newest-first with superseded decisions marked
 
-## Part 1: Core Architecture Decisions (ADR-040 to ADR-001, Newest First)
+## Part 1: Core Architecture Decisions (ADR-041 to ADR-001, Newest First)
+
+### ADR-041: Launch With Three Mental-Health Practitioner Categories
+- **Status**: Accepted & Implemented — 2026-12-23
+- **Context**: At launch, HealthDastaan is opening practitioner onboarding only for three mental-health categories (`psychiatrist`, `clinical_psychologist`, and `counselor`), while preserving all other seeded practitioner categories so a `super_admin` can enable them later without schema changes or data loss.
+- **Decision**:
+  1. Keep all category rows in `practitioner_categories` and use `active` (`true` for `psychiatrist`, `clinical_psychologist`, `counselor`; `false` for all other categories in the idempotent seed).
+  2. Return only `active: true` categories from public `GET /v1/reference/practitioner-categories`, while returning all categories (with `active`) from `GET /v1/admin/reference/practitioner-categories`.
+  3. Reject new registrations and profile category changes targeting an inactive category with `400 PRACTITIONER_CATEGORY_INACTIVE`, while leaving existing practitioners in inactive categories unaffected.
+  4. Allow `super_admin` to toggle `active` via `PATCH /v1/admin/reference/practitioner-categories/:code/active` with a mandatory audited reason (`PRACTITIONER_CATEGORY_STATUS_UPDATED`).
+- **Consequences**: Clients display only the three active categories and filter qualifications/specializations per category; a super admin can activate additional categories from the admin portal at any time.
 
 ### ADR-040: Human-Only Commit Authorship
 - **Status**: Accepted — 2026-12-13
