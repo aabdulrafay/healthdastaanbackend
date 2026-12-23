@@ -341,14 +341,18 @@ export class OrganizationsService {
     };
   }
 
-  async listApiClients(userId: string, organizationId?: string) {
+  async listApiClients(
+    userId: string,
+    organizationId?: string,
+    query?: { page?: number; limit?: number },
+  ) {
     const membership = await this.resolveMemberMembership(userId, organizationId);
     if (membership.organization.status !== OrganizationStatus.verified) {
       throw new ForbiddenException(
         `Organization '${membership.organization.name}' is not verified (current status: ${membership.organization.status})`,
       );
     }
-    return this.orgRepository.findApiClientsByOrg(membership.organizationId);
+    return this.orgRepository.findApiClientsByOrg(membership.organizationId, query);
   }
 
   async deleteApiClient(userId: string, apiClientId: string, ipAddress?: string) {

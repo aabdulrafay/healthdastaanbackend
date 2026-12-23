@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -47,11 +48,12 @@ export class ListPractitionersQueryDto {
   @Min(1)
   page?: number = 1;
 
-  @ApiPropertyOptional({ default: 20, example: 20 })
+  @ApiPropertyOptional({ default: 20, example: 20, minimum: 1, maximum: 100 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100, { message: 'limit cannot exceed 100 (PAGINATION_LIMIT_EXCEEDED)' })
   limit?: number = 20;
 }
 

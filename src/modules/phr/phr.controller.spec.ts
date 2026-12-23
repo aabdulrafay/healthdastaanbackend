@@ -152,6 +152,7 @@ describe('PhrController', () => {
         mockUser,
         'observation',
         'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        {},
         mockReq,
       );
 
@@ -159,6 +160,7 @@ describe('PhrController', () => {
         mockUser,
         'observation',
         'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        {},
       );
       expect(result).toMatchObject({ success: true, data: history, requestId: 'req-123' });
     });

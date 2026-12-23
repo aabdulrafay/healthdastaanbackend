@@ -3,6 +3,13 @@ import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ListAuditLogsQueryDto {
+  @ApiPropertyOptional({
+    description: 'Opaque cursor for keyset pagination (recordedAt, id)',
+  })
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
   @ApiPropertyOptional({ example: 1, default: 1 })
   @IsOptional()
   @Type(() => Number)
@@ -15,7 +22,7 @@ export class ListAuditLogsQueryDto {
   @Type(() => Number)
   @IsInt({ message: 'limit must be an integer' })
   @Min(1, { message: 'limit must be at least 1' })
-  @Max(100, { message: 'limit cannot exceed 100' })
+  @Max(100, { message: 'limit cannot exceed 100 (PAGINATION_LIMIT_EXCEEDED)' })
   limit?: number = 20;
 
   @ApiPropertyOptional({

@@ -1042,6 +1042,16 @@
       "messageEn": "This time conflicts with an existing appointment or booked slot.",
       "messageUr": "یہ وقت کسی موجودہ اپائنٹمنٹ یا بک شدہ سلاٹ سے متصادم ہے۔",
       "clientAction": "Choose a different date or time."
+    },
+    {
+      "code": "PAGINATION_LIMIT_EXCEEDED",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Requested page size exceeds maximum allowed limit (100)",
+      "when": "A client supplies a limit parameter greater than 100",
+      "messageEn": "Page size cannot exceed 100 items.",
+      "messageUr": "ایک صفحے میں 100 سے زیادہ آئٹمز کی درخواست نہیں کی جا سکتی۔",
+      "clientAction": "Reduce limit to 100 or fewer."
     }
   ]
 }

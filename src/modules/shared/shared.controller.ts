@@ -23,6 +23,7 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 import { envelope } from 'src/common/utils/envelope.util';
+import { PaginationQueryDto } from 'src/common/dto/pagination.dto';
 import { pipeSecureDocumentResponse } from 'src/common/utils/document-stream.util';
 import { RequireCompleteProfile } from 'src/common/decorators/require-complete-profile.decorator';
 import { RequireCapability } from 'src/common/decorators/require-capability.decorator';
@@ -43,8 +44,12 @@ export class SharedController {
   })
   @ApiResponse({ status: 200, description: 'Minimal identity + consent scope list' })
   @ApiResponse({ status: 403, description: 'Forbidden', type: ErrorResponseDto })
-  async listSharedPatients(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
-    const data = await this.sharedService.listSharedPatients(user);
+  async listSharedPatients(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: PaginationQueryDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.sharedService.listSharedPatients(user, query);
     return envelope(data, req);
   }
 
@@ -68,9 +73,10 @@ export class SharedController {
   async listObservations(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Query() query: PaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.sharedService.listSharedObservations(user, patientId);
+    const data = await this.sharedService.listSharedObservations(user, patientId, query);
     return envelope(data, req);
   }
 
@@ -80,9 +86,10 @@ export class SharedController {
   async listConditions(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Query() query: PaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.sharedService.listSharedConditions(user, patientId);
+    const data = await this.sharedService.listSharedConditions(user, patientId, query);
     return envelope(data, req);
   }
 
@@ -92,9 +99,10 @@ export class SharedController {
   async listAllergies(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Query() query: PaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.sharedService.listSharedAllergies(user, patientId);
+    const data = await this.sharedService.listSharedAllergies(user, patientId, query);
     return envelope(data, req);
   }
 
@@ -104,9 +112,10 @@ export class SharedController {
   async listMedications(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Query() query: PaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.sharedService.listSharedMedications(user, patientId);
+    const data = await this.sharedService.listSharedMedications(user, patientId, query);
     return envelope(data, req);
   }
 
@@ -116,9 +125,10 @@ export class SharedController {
   async listDocuments(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Query() query: PaginationQueryDto,
     @Req() req: Request,
   ) {
-    const data = await this.sharedService.listSharedDocuments(user, patientId);
+    const data = await this.sharedService.listSharedDocuments(user, patientId, query);
     return envelope(data, req);
   }
 
