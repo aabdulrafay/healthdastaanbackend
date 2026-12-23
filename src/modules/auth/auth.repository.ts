@@ -26,6 +26,7 @@ import { PrismaService } from 'src/database/prisma.service';
 const practitionerProfileCategory = {
   select: {
     active: true,
+    requiresRegistrationNumber: true,
     qualifications: {
       where: { qualification: { active: true } },
       select: { qualificationCode: true },

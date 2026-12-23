@@ -15,11 +15,14 @@ export class PractitionerProfileSummaryDto {
   @ApiProperty({ example: 'pending', enum: ['pending', 'approved', 'rejected'] })
   verificationStatus: string;
 
-  @ApiProperty({ example: 'PMDC-12345' })
-  registrationNumber: string;
+  @ApiPropertyOptional({ example: 'PMDC-12345', nullable: true })
+  registrationNumber?: string | null;
 
   @ApiPropertyOptional({ example: 'PMDC' })
   registrationAuthority?: string | null;
+
+  @ApiPropertyOptional({ example: true })
+  requiresRegistrationNumber?: boolean;
 
   @ApiProperty({ example: 'psychiatrist' })
   category: string;

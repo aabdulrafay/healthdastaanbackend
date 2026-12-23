@@ -54,6 +54,18 @@ const COMPLETABLE_STATUSES = new Set<AppointmentStatus>([
   AppointmentStatus.arrived,
 ]);
 
+export interface FeeScheduleConfig {
+  dayStartHour: number;
+  nightStartHour: number;
+  timezone: string;
+}
+
+export const DEFAULT_FEE_SCHEDULE: FeeScheduleConfig = {
+  dayStartHour: 8,
+  nightStartHour: 20,
+  timezone: 'Asia/Karachi',
+};
+
 export interface ComputedSlotFee {
   feeAmount: number | null;
   feeCurrency: string;
@@ -69,8 +81,8 @@ export class AppointmentsService {
   ) {}
 
   /**
-   * Computes consultation fee and band from the practitioner role and slot start time.
-   * Night band = 22:00-06:00 Asia/Karachi (hours 22, 23, 00..05); else day band.
+   * Computes consultation fee and band from the practitioner role, slot start time, and fee schedule.
+   * Default night band = 20:00-08:00 Asia/Karachi (hours >= 20 or < 8); else day band.
    */
   computeSlotFee(
     role: {
@@ -79,10 +91,23 @@ export class AppointmentsService {
       feeCurrency?: string | null;
     },
     startTime: Date,
+    schedule: FeeScheduleConfig = DEFAULT_FEE_SCHEDULE,
   ): ComputedSlotFee {
-    const hourStr = KARACHI_HOUR_FORMATTER.format(startTime);
+    const formatter =
+      schedule.timezone === 'Asia/Karachi'
+        ? KARACHI_HOUR_FORMATTER
+        : new Intl.DateTimeFormat('en-GB', {
+            timeZone: schedule.timezone || 'Asia/Karachi',
+            hour: '2-digit',
+            hourCycle: 'h23',
+          });
+    const hourStr = formatter.format(startTime);
     const hour = Number.parseInt(hourStr, 10);
-    const feeBand = hour >= 22 || hour < 6 ? FeeBand.night : FeeBand.day;
+    const isNight =
+      schedule.nightStartHour > schedule.dayStartHour
+        ? hour >= schedule.nightStartHour || hour < schedule.dayStartHour
+        : hour >= schedule.nightStartHour && hour < schedule.dayStartHour;
+    const feeBand = isNight ? FeeBand.night : FeeBand.day;
 
     const dayAmount =
       role.feeAmount !== null && role.feeAmount !== undefined ? Number(role.feeAmount) : null;
@@ -346,6 +371,8 @@ export class AppointmentsService {
 
     const allDoctorRoleIds = practitioner.roles.map((r) => r.id);
 
+    const feeSchedule =
+      (await this.appointmentsRepository.getFeeSchedule?.()) ?? DEFAULT_FEE_SCHEDULE;
     const created = await this.appointmentsRepository.withContext(
       { userId: user.id, practitionerId: practitioner.id },
       async (tx) => {
@@ -391,7 +418,7 @@ export class AppointmentsService {
             },
           });
           inserted.push(
-            this.formatSlot(row, this.computeSlotFee(candidate.role, row.startTime)),
+            this.formatSlot(row, this.computeSlotFee(candidate.role, row.startTime, feeSchedule)),
           );
         }
 
@@ -445,9 +472,11 @@ export class AppointmentsService {
       { userId: user.id, practitionerId: practitioner.id },
     );
 
+    const feeSchedule =
+      (await this.appointmentsRepository.getFeeSchedule?.()) ?? DEFAULT_FEE_SCHEDULE;
     return {
       items: items.map((slot) =>
-        this.formatSlot(slot, this.computeSlotFee(slot.practitionerRole, slot.startTime)),
+        this.formatSlot(slot, this.computeSlotFee(slot.practitionerRole, slot.startTime, feeSchedule)),
       ),
       meta: {
         page,
@@ -579,9 +608,11 @@ export class AppointmentsService {
       take: limit,
     });
 
+    const feeSchedule =
+      (await this.appointmentsRepository.getFeeSchedule?.()) ?? DEFAULT_FEE_SCHEDULE;
     return {
       items: items.map((slot) => {
-        const fee = this.computeSlotFee(slot.practitionerRole, slot.startTime);
+        const fee = this.computeSlotFee(slot.practitionerRole, slot.startTime, feeSchedule);
         const formatted = this.formatSlot(slot, fee);
         // Never leak online meeting link before booking
         delete (formatted as any).meetingLink;
@@ -644,7 +675,9 @@ export class AppointmentsService {
       });
     }
 
-    const fee = this.computeSlotFee(role, slot.startTime);
+    const feeSchedule =
+      (await this.appointmentsRepository.getFeeSchedule?.()) ?? DEFAULT_FEE_SCHEDULE;
+    const fee = this.computeSlotFee(role, slot.startTime, feeSchedule);
     const paymentMethod = dto.paymentMethod ? await this.payments!.bookingPayment(dto.paymentMethod) : undefined;
     const isHeld = paymentMethod === 'online_test';
     const amountMinor = paymentMethod ? this.payments!.amountMinor(fee.feeAmount, fee.feeCurrency) : undefined;

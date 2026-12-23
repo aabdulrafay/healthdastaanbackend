@@ -255,6 +255,14 @@ export class AdminService {
     } = practitioner;
     return {
       ...rest,
+      registrationNumber:
+        rest.registrationAuthority?.toUpperCase() === 'NONE' ? null : rest.registrationNumber,
+      requiresRegistrationNumber:
+        rest.categoryReference?.requiresRegistrationNumber ??
+        (rest.registrationAuthority?.toUpperCase() !== 'NONE'),
+      credentialRequirements: Array.isArray(rest.categoryReference?.credentialRequirements)
+        ? rest.categoryReference.credentialRequirements
+        : [],
       hasNationalId: Boolean(nationalIdEncrypted),
       credentials: Array.isArray(credentials)
         ? credentials.map((c: any) => ({
@@ -344,10 +352,13 @@ export class AdminService {
     if (!practitioner) {
       throw new NotFoundException(`Practitioner with ID '${practitionerId}' not found`);
     }
-    if (practitioner.registrationAuthority?.trim().toUpperCase() !== 'PMDC') {
+    if (
+      practitioner.categoryReference?.requiresRegistrationNumber === false ||
+      practitioner.registrationAuthority?.trim().toUpperCase() !== 'PMDC'
+    ) {
       throw new BadRequestException({
         errorCode: 'PMDC_CHECK_NOT_APPLICABLE',
-        message: 'This registration authority is not PMDC; do not use the PMDC checklist.',
+        message: 'This category or registration authority does not use the PMDC checklist.',
       });
     }
     if (!reason.trim()) {
@@ -466,8 +477,9 @@ export class AdminService {
     }
 
     if (params.status === ApprovalStatus.approved) {
+      const requiresReg = existing.categoryReference?.requiresRegistrationNumber ?? true;
       const authority = existing.registrationAuthority?.trim().toUpperCase() || 'PMDC';
-      if (authority === 'PMDC' &&
+      if (requiresReg && authority === 'PMDC' &&
         (!existing.pmdcRegisterCheckedByUserId || !existing.pmdcRegisterCheckedAt)) {
         throw new BadRequestException({
           errorCode: 'PMDC_CHECK_REQUIRED',
@@ -883,6 +895,71 @@ export class AdminService {
   // ---------------------------------------------------------------------------
   // Sanitization Helper
   // ---------------------------------------------------------------------------
+
+  async listSettings() {
+    return this.adminRepository.listSystemSettings();
+  }
+
+  async updateSetting(
+    key: string,
+    dto: { valueJson: Record<string, unknown>; reason: string },
+    adminUserId: string,
+    ipAddress?: string,
+  ) {
+    const reason = dto.reason?.trim();
+    if (!reason || reason.length < 3) {
+      throw new BadRequestException({
+        errorCode: 'REJECTION_REASON_REQUIRED',
+        field: 'reason',
+        message: 'A reason is required to update system settings.',
+      });
+    }
+    if (key === 'fee_schedule') {
+      const dayStartHour = Number(dto.valueJson?.dayStartHour);
+      const nightStartHour = Number(dto.valueJson?.nightStartHour);
+      if (
+        !Number.isInteger(dayStartHour) ||
+        !Number.isInteger(nightStartHour) ||
+        dayStartHour < 0 ||
+        dayStartHour > 23 ||
+        nightStartHour < 0 ||
+        nightStartHour > 23 ||
+        dayStartHour === nightStartHour
+      ) {
+        throw new BadRequestException({
+          errorCode: 'VALIDATION_FAILED',
+          field: 'valueJson',
+          message: 'dayStartHour and nightStartHour must be distinct integers between 0 and 23.',
+        });
+      }
+    }
+    const valueJson =
+      key === 'fee_schedule'
+        ? {
+            dayStartHour: Number(dto.valueJson.dayStartHour),
+            nightStartHour: Number(dto.valueJson.nightStartHour),
+            timezone:
+              typeof dto.valueJson.timezone === 'string' && dto.valueJson.timezone.trim()
+                ? dto.valueJson.timezone.trim()
+                : 'Asia/Karachi',
+          }
+        : (dto.valueJson as any);
+    return this.adminRepository.upsertSystemSettingWithAudit(
+      key,
+      valueJson,
+      adminUserId,
+      async (tx, before) => {
+        await this.auditService.logInTransaction(tx, {
+          actorUserId: adminUserId,
+          actionCode: 'SYSTEM_SETTING_UPDATED',
+          resourceType: 'system_settings',
+          resourceId: key,
+          ipAddress,
+          metadata: { reason, before, after: valueJson },
+        });
+      },
+    );
+  }
 
   private sanitizeUser(user: any) {
     if (!user) return null;
