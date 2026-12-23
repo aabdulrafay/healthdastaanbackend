@@ -308,7 +308,17 @@ export class PaymentsService {
         tx.payment.count(),
         tx.payment.findMany({ take: limit, skip: (page - 1) * limit, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
       ]);
-      return { items: rows.map((row) => this.summary(row)), meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+      const summaryRows = rows.map((row) => this.summary(row));
+      return {
+        data: summaryRows,
+        items: summaryRows,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+        },
+      };
     });
   }
 }

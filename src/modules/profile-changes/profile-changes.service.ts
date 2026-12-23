@@ -233,26 +233,43 @@ export class ProfileChangesService {
     });
   }
 
-  async listOwn(user: AuthenticatedUser) {
+  async listOwn(user: AuthenticatedUser, query?: { page?: number; limit?: number }) {
     this.getRequesterRole(user);
-    return this.prisma.withContext(this.context(user), (tx) =>
-      tx.profileChangeRequest.findMany({
-        where: { userId: user.id },
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          role: true,
-          field: true,
-          status: true,
-          reason: true,
-          supportingDocumentId: true,
-          supportingCredentialId: true,
-          reviewedAt: true,
-          note: true,
-          createdAt: true,
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    return this.prisma.withContext(this.context(user), async (tx) => {
+      const [total, data] = await Promise.all([
+        tx.profileChangeRequest.count({ where: { userId: user.id } }),
+        tx.profileChangeRequest.findMany({
+          where: { userId: user.id },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip,
+          take: limit,
+          select: {
+            id: true,
+            role: true,
+            field: true,
+            status: true,
+            reason: true,
+            supportingDocumentId: true,
+            supportingCredentialId: true,
+            reviewedAt: true,
+            note: true,
+            createdAt: true,
+          },
+        }),
+      ]);
+      return {
+        data,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: total === 0 ? 0 : Math.ceil(total / limit),
         },
-      }),
-    );
+      };
+    });
   }
 
   async cancel(user: AuthenticatedUser, id: string, ipAddress?: string) {
@@ -288,34 +305,51 @@ export class ProfileChangesService {
     });
   }
 
-  async listForReview(user: AuthenticatedUser) {
+  async listForReview(user: AuthenticatedUser, query?: { page?: number; limit?: number }) {
     this.assertReviewer(user);
-    return this.prisma.withContext(this.context(user), (tx) =>
-      tx.profileChangeRequest.findMany({
-        where: { status: ProfileChangeRequestStatus.pending },
-        orderBy: { createdAt: 'asc' },
-        select: {
-          id: true,
-          userId: true,
-          patientId: true,
-          practitionerId: true,
-          organizationId: true,
-          role: true,
-          field: true,
-          newValue: true,
-          newValueEncrypted: true,
-          reason: true,
-          supportingDocumentId: true,
-          supportingCredentialId: true,
-          createdAt: true,
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    return this.prisma.withContext(this.context(user), async (tx) => {
+      const where = { status: ProfileChangeRequestStatus.pending };
+      const [total, items] = await Promise.all([
+        tx.profileChangeRequest.count({ where }),
+        tx.profileChangeRequest.findMany({
+          where,
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          skip,
+          take: limit,
+          select: {
+            id: true,
+            userId: true,
+            patientId: true,
+            practitionerId: true,
+            organizationId: true,
+            role: true,
+            field: true,
+            newValue: true,
+            newValueEncrypted: true,
+            reason: true,
+            supportingDocumentId: true,
+            supportingCredentialId: true,
+            createdAt: true,
+          },
+        }),
+      ]);
+      const data = items.map(({ newValueEncrypted, ...item }) => ({
+        ...item,
+        valueProvided: Boolean(newValueEncrypted || item.newValue),
+      }));
+      return {
+        data,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: total === 0 ? 0 : Math.ceil(total / limit),
         },
-      }).then((items) =>
-        items.map(({ newValueEncrypted, ...item }) => ({
-          ...item,
-          valueProvided: Boolean(newValueEncrypted || item.newValue),
-        })),
-      ),
-    );
+      };
+    });
   }
 
   async review(

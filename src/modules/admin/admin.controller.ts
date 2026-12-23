@@ -40,6 +40,7 @@ import {
   ListAuditLogsQueryDto,
   RecordPmdcCheckDto,
 } from './dto';
+import { PaginationQueryDto } from 'src/common/dto/pagination.dto';
 import { ListOrganizationsQueryDto, UpdateOrganizationStatusDto } from '../organizations/dto';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
@@ -141,8 +142,8 @@ export class AdminController {
   @ApiResponse({ status: HttpStatus.OK, description: 'Admin list retrieved' })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
   @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Forbidden', type: ErrorResponseDto })
-  async listAdmins() {
-    return this.adminService.listAdmins();
+  async listAdmins(@Query() query: PaginationQueryDto) {
+    return this.adminService.listAdmins(query);
   }
 
   @Post('admins')

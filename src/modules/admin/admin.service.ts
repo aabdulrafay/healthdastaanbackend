@@ -607,9 +607,12 @@ export class AdminService {
   // Admin Management (Master Admin / super_admin only)
   // ---------------------------------------------------------------------------
 
-  async listAdmins() {
-    const admins = await this.adminRepository.findAdmins();
-    return admins.map((admin) => this.sanitizeUser(admin));
+  async listAdmins(query?: { page?: number; limit?: number }) {
+    const result = await this.adminRepository.findAdmins(query);
+    return {
+      data: result.data.map((admin) => this.sanitizeUser(admin)),
+      meta: result.meta,
+    };
   }
 
   async createAdmin(dto: CreateAdminDto, adminUserId: string, ipAddress?: string) {
@@ -887,6 +890,7 @@ export class AdminService {
       resourceType: query.resourceType,
       startDate: query.startDate ? new Date(query.startDate) : undefined,
       endDate: query.endDate ? new Date(query.endDate) : undefined,
+      cursor: query.cursor,
       page: query.page,
       limit: query.limit,
     });

@@ -38,6 +38,13 @@ export class QueryAccessLogDto {
   to?: string;
 
   @ApiPropertyOptional({
+    description: 'Opaque cursor for keyset pagination (recordedAt, id)',
+  })
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
+  @ApiPropertyOptional({
     description: 'Pagination page number (1-based)',
     default: 1,
     minimum: 1,
@@ -58,6 +65,6 @@ export class QueryAccessLogDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(100)
+  @Max(100, { message: 'limit cannot exceed 100 (PAGINATION_LIMIT_EXCEEDED)' })
   limit?: number = 20;
 }

@@ -71,6 +71,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
         if (Array.isArray(resp.message)) {
           message = resp.message.join('; ');
+          if (
+            statusCode === HttpStatus.BAD_REQUEST &&
+            !resp.errorCode &&
+            resp.message.some(
+              (m) =>
+                typeof m === 'string' &&
+                (m.includes('PAGINATION_LIMIT_EXCEEDED') ||
+                  m.includes('limit cannot exceed 100') ||
+                  m.includes('limit must not be greater than 100')),
+            )
+          ) {
+            errorCode = 'PAGINATION_LIMIT_EXCEEDED';
+          }
         } else if (typeof resp.message === 'string') {
           message = resp.message;
         }

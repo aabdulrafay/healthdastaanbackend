@@ -1624,7 +1624,10 @@ export class PhrService {
     });
   }
 
-  async listRecordCorrections(user: AuthenticatedUser) {
+  async listRecordCorrections(
+    user: AuthenticatedUser,
+    query?: { page?: number; limit?: number },
+  ) {
     const ctx = await this.buildQueryContext(user);
     const requests = await this.phrRepository.findCorrectionRequests(ctx, user.id);
     const visible = [];
@@ -1644,7 +1647,19 @@ export class PhrService {
         visible.push(request);
       }
     }
-    return visible;
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const total = visible.length;
+    return {
+      data: visible.slice(skip, skip + limit),
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    };
   }
 
   async reviewRecordCorrection(
@@ -1787,7 +1802,12 @@ export class PhrService {
     return null;
   }
 
-  async getRecordHistory(user: AuthenticatedUser, recordType: string, recordId: string) {
+  async getRecordHistory(
+    user: AuthenticatedUser,
+    recordType: string,
+    recordId: string,
+    query?: { page?: number; limit?: number },
+  ) {
     const dataType = {
       observation: ConsentDataType.vitals,
       condition: ConsentDataType.conditions,
@@ -1815,12 +1835,25 @@ export class PhrService {
       record.patientId,
       dataType,
     );
-    return this.phrRepository.findRecordVersions(
+    const all = await this.phrRepository.findRecordVersions(
       record.patientId,
       recordType,
       recordId,
       authorizedContext,
     );
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const total = all.length;
+    return {
+      data: all.slice(skip, skip + limit),
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    };
   }
 
   private findRecordForHistory(
@@ -1944,7 +1977,11 @@ export class PhrService {
     return created;
   }
 
-  async listMedicationDoseLogs(user: AuthenticatedUser, medicationStatementId: string) {
+  async listMedicationDoseLogs(
+    user: AuthenticatedUser,
+    medicationStatementId: string,
+    query?: { page?: number; limit?: number },
+  ) {
     const { patientId, ctx } = await this.resolvePatientContext(user);
     const statement = await this.phrRepository.findMedicationStatementById(
       medicationStatementId,
@@ -1987,9 +2024,22 @@ export class PhrService {
       };
     };
 
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const total = items.length;
+    const paged = items.slice(skip, skip + limit);
+
     return {
       medicationStatementId,
-      items,
+      data: paged,
+      items: paged,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
       adherence: {
         last7Days: computeWindow(7),
         last30Days: computeWindow(30),

@@ -87,8 +87,15 @@ export class OrganizationsController {
   async listApiClients(
     @CurrentUser() user: AuthenticatedUser,
     @Query('organizationId') organizationId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.orgService.listApiClients(user.id, organizationId);
+    const parsedPage = page ? Number.parseInt(page, 10) : 1;
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : 20;
+    return this.orgService.listApiClients(user.id, organizationId, {
+      page: Number.isNaN(parsedPage) ? 1 : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
   }
 
   @Post('me/api-clients')
