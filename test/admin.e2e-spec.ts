@@ -320,6 +320,16 @@ describe('Admin & Feature Flags System (e2e)', () => {
             },
           });
         }
+        await tx.qualificationReference.upsert({
+          where: { code: 'MBBS' },
+          update: { active: true },
+          create: { code: 'MBBS', display: 'MBBS', active: true },
+        });
+        await tx.specializationReference.upsert({
+          where: { code: 'General Medicine' },
+          update: { active: true },
+          create: { code: 'General Medicine', display: 'General Medicine', active: true },
+        });
       });
     });
 
