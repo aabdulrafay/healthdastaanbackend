@@ -924,4 +924,88 @@ describe('PHR (Personal Health Record) Module (e2e)', () => {
         .expect(404);
     });
   });
+
+  describe('Vitals logging, validation, editing, and latest endpoint', () => {
+    it('logs all seven vital types, returns latest per type, and enforces edit/time rules', async () => {
+      const bpCreate = await request(app.getHttpServer())
+        .post('/v1/phr/observations')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          category: 'vital_signs',
+          code: '85354-9',
+          codeSystem: 'http://loinc.org',
+          unitCode: 'mm[Hg]',
+          codeDisplay: 'Blood pressure',
+          unit: 'mmHg',
+          components: [
+            { code: '8480-6', value: 122, unit: 'mmHg', unitCode: 'mm[Hg]' },
+            { code: '8462-4', valueNumeric: 82, unit: 'mmHg', unitCode: 'mm[Hg]' },
+          ],
+        })
+        .expect(201);
+
+      const bpId = bpCreate.body.data.id as string;
+      expect(bpCreate.body.data.components).toHaveLength(2);
+
+      for (const sample of [
+        { category: 'vital_signs', code: '8867-4', valueNumeric: 72, unit: 'bpm', unitCode: '/min' },
+        { category: 'laboratory', code: '2339-0', valueNumeric: 95, unit: 'mg/dL', unitCode: 'mg/dL' },
+        { category: 'vital_signs', code: '8310-5', valueNumeric: 37.0, unit: '°C', unitCode: 'Cel' },
+        { category: 'vital_signs', code: '59408-5', valueNumeric: 98, unit: '%', unitCode: '%' },
+        { category: 'vital_signs', code: '29463-7', valueNumeric: 70, unit: 'kg', unitCode: 'kg' },
+        { category: 'vital_signs', code: '8302-2', valueNumeric: 170, unit: 'cm', unitCode: 'cm' },
+      ]) {
+        await request(app.getHttpServer())
+          .post('/v1/phr/observations')
+          .set('Authorization', `Bearer ${tokenA}`)
+          .send({ ...sample, codeSystem: 'http://loinc.org' })
+          .expect(201);
+      }
+
+      const latestRes = await request(app.getHttpServer())
+        .get('/v1/phr/observations/latest')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+      expect(Object.keys(latestRes.body.data.byCode)).toEqual(
+        expect.arrayContaining(['85354-9', '8867-4', '2339-0', '8310-5', '59408-5', '29463-7', '8302-2']),
+      );
+
+      // Edit BP inside edit window succeeds
+      await request(app.getHttpServer())
+        .patch(`/v1/phr/observations/${bpId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          components: [
+            { code: '8480-6', valueNumeric: 118, unit: 'mmHg', unitCode: 'mm[Hg]' },
+            { code: '8462-4', valueNumeric: 76, unit: 'mmHg', unitCode: 'mm[Hg]' },
+          ],
+        })
+        .expect(200);
+
+      // Rejects systolic <= diastolic and future effectiveTime
+      await request(app.getHttpServer())
+        .patch(`/v1/phr/observations/${bpId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          components: [
+            { code: '8480-6', valueNumeric: 70, unit: 'mmHg', unitCode: 'mm[Hg]' },
+            { code: '8462-4', valueNumeric: 90, unit: 'mmHg', unitCode: 'mm[Hg]' },
+          ],
+        })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post('/v1/phr/observations')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          category: 'vital_signs',
+          code: '8867-4',
+          valueNumeric: 72,
+          unit: 'bpm',
+          unitCode: '/min',
+          effectiveTime: new Date(Date.now() + 3600_000).toISOString(),
+        })
+        .expect(400);
+    });
+  });
 });

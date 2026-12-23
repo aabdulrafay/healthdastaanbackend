@@ -328,6 +328,22 @@ export class PhrController {
     return this.envelope(data, req);
   }
 
+  @Get('observations/latest')
+  @Roles('patient')
+  @ApiOperation({
+    summary: 'Get the latest active observation for each supported vital sign',
+  })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Latest vitals map and list', type: PhrEnvelopeResponseDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, description: 'Unauthorized', type: ErrorResponseDto })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'Patient role required', type: ErrorResponseDto })
+  async getLatestVitals(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.getLatestVitals(user);
+    return this.envelope(data, req);
+  }
+
   @Get('observations/:id')
   @Roles('patient')
   @ApiParam({ name: 'id', description: 'Observation UUID', example: 'a0000000-0000-4000-8000-000000000001' })

@@ -1079,6 +1079,53 @@
         ]
       }
     },
+    "/v1/phr/observations/latest": {
+      "get": {
+        "operationId": "PhrController_getLatestVitals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Latest vitals map and list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Patient role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Get the latest active observation for each supported vital sign",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      }
+    },
     "/v1/phr/observations/{id}": {
       "get": {
         "operationId": "PhrController_getObservation",

@@ -529,6 +529,25 @@ export class PhrRepository {
     });
   }
 
+  async findLatestVitals(patientId: string, codes: string[], ctx: DbContext) {
+    return this.prisma.withContext(ctx, (tx) =>
+      tx.observation.findMany({
+        where: {
+          patientId,
+          isActive: true,
+          status: { not: 'entered_in_error' },
+          code: { in: codes },
+        },
+        distinct: ['code'],
+        orderBy: [{ effectiveTime: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          organization: { select: { id: true, name: true } },
+          encounter: { select: { id: true, status: true } },
+        },
+      }),
+    );
+  }
+
   async findObservationById(id: string, ctx: DbContext) {
     return this.prisma.withContext(ctx, (tx) =>
       tx.observation.findFirst({
