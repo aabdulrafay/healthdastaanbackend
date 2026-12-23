@@ -14,6 +14,24 @@ export class AppointmentsRepository {
     return this.prisma.withContext(ctx, fn);
   }
 
+  async getFeeSchedule(): Promise<{ dayStartHour: number; nightStartHour: number; timezone: string }> {
+    const setting = await this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.systemSetting.findUnique({ where: { key: 'fee_schedule' } }),
+    );
+    const val = (setting?.valueJson as Record<string, unknown> | null) ?? {};
+    const dayStartHour =
+      typeof val.dayStartHour === 'number' && val.dayStartHour >= 0 && val.dayStartHour <= 23
+        ? val.dayStartHour
+        : 8;
+    const nightStartHour =
+      typeof val.nightStartHour === 'number' && val.nightStartHour >= 0 && val.nightStartHour <= 23
+        ? val.nightStartHour
+        : 20;
+    const timezone =
+      typeof val.timezone === 'string' && val.timezone.trim() ? val.timezone.trim() : 'Asia/Karachi';
+    return { dayStartHour, nightStartHour, timezone };
+  }
+
   async findPractitionerByUserId(userId: string) {
     return this.prisma.practitioner.findUnique({
       where: { userId },

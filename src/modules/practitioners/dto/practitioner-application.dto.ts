@@ -9,6 +9,11 @@ import {
 
 export const ALLOWED_PRACTITIONER_CREDENTIAL_DOC_TYPES = [
   'pmdc_license',
+  'mbbs_degree',
+  'postgrad_degree',
+  'membership_certificate',
+  'training_certificate',
+  'cnic_copy',
   'license',
   'degree',
   'cnic_front',

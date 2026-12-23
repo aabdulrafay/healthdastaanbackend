@@ -138,12 +138,12 @@ export class RegisterPractitionerDto {
   })
   gender?: 'male' | 'female' | 'other' | 'unknown';
 
-  @ApiProperty({ example: '12345-P', description: 'Medical council registration / license number' })
-  @IsNotEmpty({ message: 'registrationNumber is required' })
+  @ApiPropertyOptional({ example: '12345-P', description: 'Medical council registration / license number (required for PMDC categories)' })
+  @IsOptional()
   @IsString()
   @Transform(({ value, obj }) => normalizeRegistrationNumber(value, obj))
   @IsPmdcNumberForAuthority()
-  registrationNumber: string;
+  registrationNumber?: string;
 
   @ApiPropertyOptional({ example: 'PMDC', default: 'PMDC' })
   @IsOptional()

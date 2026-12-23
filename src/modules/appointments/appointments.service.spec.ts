@@ -116,34 +116,34 @@ describe('AppointmentsService', () => {
   describe('computeSlotFee (Asia/Karachi day/night band)', () => {
     const role = { feeAmount: 1500, feeNightAmount: 2500, feeCurrency: 'PKR' };
 
-    it('classifies 21:59 Asia/Karachi as day band and 22:00 Asia/Karachi as night band', () => {
-      // Asia/Karachi is UTC+5: 21:59 PKT = 16:59 UTC; 22:00 PKT = 17:00 UTC
-      const at2159Pkt = new Date('2026-12-10T16:59:00.000Z');
-      const at2200Pkt = new Date('2026-12-10T17:00:00.000Z');
+    it('classifies 19:59 Asia/Karachi as day band and 20:00 Asia/Karachi as night band', () => {
+      // Asia/Karachi is UTC+5: 19:59 PKT = 14:59 UTC; 20:00 PKT = 15:00 UTC
+      const at1959Pkt = new Date('2026-12-10T14:59:00.000Z');
+      const at2000Pkt = new Date('2026-12-10T15:00:00.000Z');
 
-      expect(service.computeSlotFee(role, at2159Pkt)).toEqual({
+      expect(service.computeSlotFee(role, at1959Pkt)).toEqual({
         feeAmount: 1500,
         feeCurrency: 'PKR',
         feeBand: FeeBand.day,
       });
-      expect(service.computeSlotFee(role, at2200Pkt)).toEqual({
+      expect(service.computeSlotFee(role, at2000Pkt)).toEqual({
         feeAmount: 2500,
         feeCurrency: 'PKR',
         feeBand: FeeBand.night,
       });
     });
 
-    it('classifies 05:59 Asia/Karachi as night band and 06:00 Asia/Karachi as day band', () => {
-      // Asia/Karachi is UTC+5: 05:59 PKT = 00:59 UTC; 06:00 PKT = 01:00 UTC
-      const at0559Pkt = new Date('2026-12-10T00:59:00.000Z');
-      const at0600Pkt = new Date('2026-12-10T01:00:00.000Z');
+    it('classifies 07:59 Asia/Karachi as night band and 08:00 Asia/Karachi as day band', () => {
+      // Asia/Karachi is UTC+5: 07:59 PKT = 02:59 UTC; 08:00 PKT = 03:00 UTC
+      const at0759Pkt = new Date('2026-12-10T02:59:00.000Z');
+      const at0800Pkt = new Date('2026-12-10T03:00:00.000Z');
 
-      expect(service.computeSlotFee(role, at0559Pkt)).toEqual({
+      expect(service.computeSlotFee(role, at0759Pkt)).toEqual({
         feeAmount: 2500,
         feeCurrency: 'PKR',
         feeBand: FeeBand.night,
       });
-      expect(service.computeSlotFee(role, at0600Pkt)).toEqual({
+      expect(service.computeSlotFee(role, at0800Pkt)).toEqual({
         feeAmount: 1500,
         feeCurrency: 'PKR',
         feeBand: FeeBand.day,

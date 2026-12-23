@@ -566,4 +566,28 @@ export class AdminRepository {
       return revoked.count;
     });
   }
+
+  async listSystemSettings() {
+    return this.prisma.withContext({ systemContext: true, isAdmin: true }, (tx) =>
+      tx.systemSetting.findMany({ orderBy: { key: 'asc' } }),
+    );
+  }
+
+  async upsertSystemSettingWithAudit(
+    key: string,
+    valueJson: Prisma.InputJsonValue,
+    adminUserId: string,
+    auditFn: (tx: Prisma.TransactionClient, before: unknown) => Promise<void>,
+  ) {
+    return this.prisma.withContext({ systemContext: true, isAdmin: true }, async (tx) => {
+      const existing = await tx.systemSetting.findUnique({ where: { key } });
+      const updated = await tx.systemSetting.upsert({
+        where: { key },
+        create: { key, valueJson, updatedByUserId: adminUserId },
+        update: { valueJson, updatedByUserId: adminUserId },
+      });
+      await auditFn(tx, existing?.valueJson ?? null);
+      return updated;
+    });
+  }
 }

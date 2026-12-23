@@ -8389,6 +8389,55 @@
         ]
       }
     },
+    "/v1/admin/settings": {
+      "get": {
+        "operationId": "AdminController_listSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "System settings retrieved"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List system settings (e.g. fee_schedule)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/v1/admin/settings/{key}": {
+      "patch": {
+        "operationId": "AdminController_updateSetting",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "System setting updated"
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Update a system setting (super_admin only, reason required)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/v1/admin/audit-logs": {
       "get": {
         "operationId": "AdminController_listAuditLogs",
@@ -9695,6 +9744,21 @@
         ]
       }
     },
+    "/v1/reference/fee-schedule": {
+      "get": {
+        "operationId": "ReferenceController_getFeeSchedule",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Day and night fee schedule hours and timezone"
+          }
+        },
+        "summary": "Get active day/night consultation fee schedule",
+        "tags": [
+          "Reference"
+        ]
+      }
+    },
     "/v1/admin/reference/practitioner-categories": {
       "get": {
         "operationId": "ReferenceAdminController_listAllPractitionerCategories",
@@ -9920,6 +9984,11 @@
                     "type": "string",
                     "enum": [
                       "pmdc_license",
+                      "mbbs_degree",
+                      "postgrad_degree",
+                      "membership_certificate",
+                      "training_certificate",
+                      "cnic_copy",
                       "license",
                       "degree",
                       "cnic_front",
@@ -12369,7 +12438,7 @@
           "registrationNumber": {
             "type": "string",
             "example": "12345-P",
-            "description": "Medical council registration / license number"
+            "description": "Medical council registration / license number (required for PMDC categories)"
           },
           "registrationAuthority": {
             "type": "string",
@@ -12479,7 +12548,6 @@
           "phone",
           "password",
           "nationality_code",
-          "registrationNumber",
           "category"
         ]
       },
@@ -12704,12 +12772,17 @@
             ]
           },
           "registrationNumber": {
-            "type": "string",
-            "example": "PMDC-12345"
+            "type": "object",
+            "example": "PMDC-12345",
+            "nullable": true
           },
           "registrationAuthority": {
             "type": "object",
             "example": "PMDC"
+          },
+          "requiresRegistrationNumber": {
+            "type": "boolean",
+            "example": true
           },
           "category": {
             "type": "string",
@@ -12719,7 +12792,6 @@
         "required": [
           "id",
           "verificationStatus",
-          "registrationNumber",
           "category"
         ]
       },

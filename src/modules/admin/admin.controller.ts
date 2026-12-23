@@ -259,6 +259,27 @@ export class AdminController {
     return this.adminService.updateFeatureFlag(key, dto, admin.id, this.getClientIp(req));
   }
 
+  @Get('settings')
+  @Roles('super_admin', 'api_control_admin', 'verification_admin', 'compliance_admin', 'support_admin')
+  @ApiOperation({ summary: 'List system settings (e.g. fee_schedule)' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'System settings retrieved' })
+  async listSettings() {
+    return this.adminService.listSettings();
+  }
+
+  @Patch('settings/:key')
+  @Roles('super_admin')
+  @ApiOperation({ summary: 'Update a system setting (super_admin only, reason required)' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'System setting updated' })
+  async updateSetting(
+    @Param('key') key: string,
+    @Body() dto: { valueJson: Record<string, unknown>; reason: string },
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateSetting(key, dto, admin.id, this.getClientIp(req));
+  }
+
   // ============================================================================
   // Audit Logs
   // ============================================================================
