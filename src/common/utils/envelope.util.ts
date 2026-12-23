@@ -21,16 +21,11 @@ export interface EnvelopeResponse<T = any> {
 export function envelope<T>(data: T, req: Request): EnvelopeResponse<T> {
   const obj = data as Record<string, unknown> | null;
   const isObject = obj !== null && typeof obj === 'object' && !Array.isArray(obj);
-  const hasItemsPagination =
+  const isPurePaginated =
     isObject &&
-    'items' in obj &&
     'meta' in obj &&
-    Object.keys(obj).every((k) => k === 'items' || k === 'meta');
-  const hasDataPagination =
-    isObject &&
-    Array.isArray(obj.data) &&
-    'meta' in obj &&
-    Object.keys(obj).every((k) => k === 'data' || k === 'meta');
+    (Array.isArray(obj.items) || Array.isArray(obj.data)) &&
+    Object.keys(obj).every((k) => k === 'data' || k === 'items' || k === 'meta');
 
   const requestId =
     (req as any)?.requestId ||
@@ -38,19 +33,10 @@ export function envelope<T>(data: T, req: Request): EnvelopeResponse<T> {
     (req as any)?.id ||
     'unknown';
 
-  if (hasItemsPagination) {
+  if (isPurePaginated) {
     return {
       success: true,
-      data: obj.items as T,
-      meta: obj.meta as EnvelopeMeta,
-      requestId,
-    };
-  }
-
-  if (hasDataPagination) {
-    return {
-      success: true,
-      data: obj.data as T,
+      data: (Array.isArray(obj.items) ? obj.items : obj.data) as T,
       meta: obj.meta as EnvelopeMeta,
       requestId,
     };
