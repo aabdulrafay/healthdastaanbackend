@@ -887,6 +887,23 @@ export class PhrService {
     return this.phrRepository.findObservations(patientId, query, ctx);
   }
 
+  async getLatestVitals(user: AuthenticatedUser, patientId?: string) {
+    const { patientId: targetPatientId, ctx } = await this.resolvePatientContext(
+      user,
+      patientId,
+      ConsentDataType.vitals,
+    );
+    const codes = ['85354-9', '8867-4', '2339-0', '8310-5', '59408-5', '29463-7', '8302-2'];
+    const items = await this.phrRepository.findLatestVitals(targetPatientId, codes, ctx);
+    const byCode: Record<string, (typeof items)[number]> = {};
+    for (const item of items) {
+      if (!byCode[item.code]) {
+        byCode[item.code] = item;
+      }
+    }
+    return { items, byCode };
+  }
+
   async getObservation(user: AuthenticatedUser, id: string) {
     const ctx = await this.buildQueryContext(user);
     const obs = await this.phrRepository.findObservationById(id, ctx);
@@ -937,7 +954,7 @@ export class PhrService {
     );
 
     const updateData: any = {};
-    const isVital = obs.category.toLowerCase().replace(/_/g, '-') === 'vital-signs';
+    const isVital = obs.category.toLowerCase().replace(/_/g, '-') === 'vital-signs' || obs.code === '2339-0';
     if (dto.status !== undefined) updateData.status = dto.status;
     if (isRemoval) {
       updateData.status = ObservationStatus.entered_in_error;

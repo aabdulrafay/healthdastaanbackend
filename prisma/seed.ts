@@ -165,8 +165,10 @@ async function main() {
     { key: 'organizations.register', description: 'Healthcare organization registration' },
     { key: 'consents.grant', description: 'Patient consent grant operations' },
     { key: 'consents.withdraw', description: 'Patient consent withdrawal operations' },
+    { key: 'ai_assistant_preview', description: 'AI Assistant preview entry on patient home' },
   ];
 
+  const isProdSeed = process.env.NODE_ENV === 'production';
   for (const flag of defaultFlags) {
     const existingFlag = await prisma.systemFeatureFlag.findUnique({
       where: { key: flag.key },
@@ -175,7 +177,7 @@ async function main() {
       await prisma.systemFeatureFlag.create({
         data: {
           key: flag.key,
-          isEnabled: true,
+          isEnabled: flag.key === 'ai_assistant_preview' ? !isProdSeed : true,
         },
       });
       console.log(`Seeded Feature Flag: ${flag.key}`);
