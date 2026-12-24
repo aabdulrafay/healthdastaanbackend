@@ -1,6 +1,10 @@
 # HealthDastaan Documentation Hub
 
-> **Status:** Current · **Last updated:** 2026-12-15 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
+> **Status:** Current · **Last updated:** 2026-12-24 · **Owner:** Abdul Rafay · **Source of truth for:** Master index and lookup guide for all HealthDastaan documentation across backend and clients
+
+## Phase 2 UX refinement
+
+[Phase 2 client verification](05-quality/reports/TEST_REPORT_2026-12-24.md) covers registration, theme and accessibility checks.
 
 `healthdastaanbackend/docs/` is the **single documentation hub** for the HealthDastaan platform. Client repositories (`healthdastaanweb`, `healthdastaanadmin`, `healthdastaanmobileapp`) maintain concise repository-specific architecture, design-implementation, decision, and deployment docs and link back here for requirements, standards, API contracts, data dictionary, and quality tracking.
 

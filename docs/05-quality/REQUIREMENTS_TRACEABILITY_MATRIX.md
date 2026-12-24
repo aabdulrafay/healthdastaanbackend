@@ -1,6 +1,10 @@
 # HealthDastaan Requirements Traceability Matrix (RTM — CR-02 Verification Update)
 
-- **Last updated:** 2026-12-22
+- **Last updated:** 2026-12-24
+
+## Phase 2 UX refinement
+
+UC-03 checks cover both required practitioner contacts. Organization registration checks also cover the required administrator phone. See [Phase 2 verification](reports/TEST_REPORT_2026-12-24.md) for client test evidence.
 
 - **Audit Date:** 2026-12-03 | **P2–P8 Updates:** 2026-12-04..2026-12-05 | **S2-6 Verification Update:** 2026-12-06..2026-12-07 ([TEST_REPORT_2026-12-06.md](reports/TEST_REPORT_2026-12-06.md), [TEST_REPORT_2026-12-07.md](reports/TEST_REPORT_2026-12-07.md)) | **CR-02-09..13 local verification:** 2026-12-10 ([TEST_REPORT_2026-12-10.md](reports/TEST_REPORT_2026-12-10.md)) | **Feature Check:** 2026-12-22 ([FEATURE_CHECK_2026-12-22.md](reports/FEATURE_CHECK_2026-12-22.md))
 - **Commits:** `healthdastaanbackend@bc2557a` | `healthdastaanweb@3c74ae1` | `healthdastaanadmin@d2c8d54` | `healthdastaanmobileapp@0cc71b9`

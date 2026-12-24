@@ -1,8 +1,12 @@
 # HealthDastaan UX standards
 
-> **Status:** Current standard · **Last updated:** 2026-12-05
+> **Status:** Current standard · **Last updated:** 2026-12-24
 
 Apply these rules to patient and doctor mobile flows, doctor and facility web portals, and admin tools. Use the [design system](../02-architecture/DESIGN_SYSTEM.md) for component details and the [error catalogue](../03-api/ERROR_CATALOGUE.md) for localized API errors.
+
+## Multi-step forms
+
+Show the current step and total. Validate visible controls before advancing and retain answers on Back. Keep server errors with the relevant field. Use plain-language data permissions while retaining their clinical scope identifiers.
 
 ## Voice and terminology
 
