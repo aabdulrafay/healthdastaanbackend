@@ -1,6 +1,10 @@
 # HealthDastaan design system
 
-> **Status:** Current standard · **Last updated:** 2026-12-14
+> **Status:** Current standard · **Last updated:** 2026-12-24
+
+## Phase 2 UX refinement
+
+The web and admin focus outline uses the shared 2px width and offset. Flutter surface containers interpolate from surface to muted surface at 25% intervals. The clinical card stripe starts and ends one corner radius from the edge.
 
 Applies to the HealthDastaan mobile, web and admin clients. See [UX standards](../01-requirements/UX_STANDARDS.md) for copy and interaction rules and [UI defects](../05-quality/DEFECTS.md#22-cross-client-ui-audit) for adoption gaps found in code.
 

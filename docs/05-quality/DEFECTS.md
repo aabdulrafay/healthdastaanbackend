@@ -1,10 +1,14 @@
 # Defects & Cross-Stack Mismatch Ledger
 
-> **Status:** Current · **Last updated:** 2026-12-15 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for U1 review and Tasks 1–7 walkthrough)
+> **Status:** Current · **Last updated:** 2026-12-24 · **Owner:** Abdul Rafay · **Source of truth for:** Team business decisions, cross-stack conflict resolutions, and Open / Closed defects across all four HealthDastaan repositories (updated for U1 review and Tasks 1–7 walkthrough)
 
 Restructured from `docs/contracts/MISMATCH_REPORT.md` (P2–P4 audit baseline + P5–P8 stabilization verification).
 
 ---
+
+## Closed registration mismatches
+
+Web request types now require both doctor contact channels and the organization administrator phone. The existing API, validation and verification rules remain unchanged.
 
 ## 1. Team Business Decisions & Conflict Resolutions (Authoritative)
 
