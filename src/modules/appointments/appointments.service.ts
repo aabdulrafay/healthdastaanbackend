@@ -1361,12 +1361,16 @@ export class AppointmentsService {
 
     let patient = null as any;
     if (dto.patientId) {
-      patient = await prisma.patient.findUnique({ where: { id: dto.patientId } });
+      patient = await this.appointmentsRepository.withContext({ systemContext: true }, (tx) =>
+        tx.patient.findUnique({ where: { id: dto.patientId } }),
+      );
     } else if (dto.patientEmail) {
-      const targetUser = await prisma.user.findUnique({
-        where: { email: dto.patientEmail.toLowerCase().trim() },
-        include: { patient: true },
-      });
+      const targetUser = await this.appointmentsRepository.withContext({ systemContext: true }, (tx) =>
+        tx.user.findUnique({
+          where: { email: dto.patientEmail!.toLowerCase().trim() },
+          include: { patient: true },
+        }),
+      );
       patient = targetUser?.patient ?? null;
     }
     if (!patient) {

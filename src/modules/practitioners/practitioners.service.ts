@@ -75,21 +75,23 @@ export class PractitionersService {
   }
 
   async getMyProfile(user: AuthenticatedUser) {
-    const practitioner = await this.prisma.practitioner.findUnique({
-      where: { userId: user.id },
-      include: {
-        roles: {
-          include: {
-            organization: {
-              select: { id: true, name: true, status: true, isIndividual: true, city: true, address: true },
-            },
-            department: {
-              select: { id: true, name: true, code: true },
+    const practitioner = await this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.practitioner.findUnique({
+        where: { userId: user.id },
+        include: {
+          roles: {
+            include: {
+              organization: {
+                select: { id: true, name: true, status: true, isIndividual: true, city: true, address: true },
+              },
+              department: {
+                select: { id: true, name: true, code: true },
+              },
             },
           },
         },
-      },
-    });
+      }),
+    );
 
     if (!practitioner) {
       throw new NotFoundException('Practitioner profile not found for this user account');
