@@ -20,6 +20,7 @@ import { getPkrFeePairErrors } from 'src/common/validators';
 import {
   QueryDirectoryPractitionersDto,
   UpdatePractitionerProfileDto,
+  CreateClinicDto,
 } from './dto/practitioners.dto';
 import {
   ResubmitPractitionerApplicationDto,
@@ -80,7 +81,10 @@ export class PractitionersService {
         roles: {
           include: {
             organization: {
-              select: { id: true, name: true, status: true, isIndividual: true },
+              select: { id: true, name: true, status: true, isIndividual: true, city: true, address: true },
+            },
+            department: {
+              select: { id: true, name: true, code: true },
             },
           },
         },
@@ -725,5 +729,130 @@ export class PractitionersService {
     });
 
     return this.sanitizeApplication(updated);
+  }
+
+  async listMyClinics(user: AuthenticatedUser) {
+    const practitioner = await this.prisma.practitioner.findUnique({
+      where: { userId: user.id },
+      include: {
+        roles: {
+          where: { isActive: true },
+          include: {
+            organization: true,
+            department: { select: { id: true, name: true, code: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+    if (!practitioner) {
+      throw new NotFoundException('Practitioner profile not found');
+    }
+    if (practitioner.verificationStatus !== ApprovalStatus.approved) {
+      throw new ForbiddenException({
+        errorCode: 'PRACTITIONER_NOT_APPROVED',
+        message: 'Only approved practitioners can manage clinics',
+      });
+    }
+    return practitioner.roles.map((r) => ({
+      roleId: r.id,
+      organizationId: r.organizationId,
+      name: r.organization.name,
+      typeCode: r.organization.typeCode,
+      status: r.organization.status,
+      isIndividual: r.organization.isIndividual,
+      city: r.organization.city,
+      address: r.organization.address,
+      department: r.department,
+      specialtyCode: r.specialtyCode,
+      feeAmount: r.feeAmount ? Number(r.feeAmount) : null,
+      feeNightAmount: r.feeNightAmount ? Number(r.feeNightAmount) : null,
+      feeCurrency: r.feeCurrency,
+    }));
+  }
+
+  async createClinic(user: AuthenticatedUser, dto: CreateClinicDto, ipAddress?: string) {
+    const practitioner = await this.prisma.practitioner.findUnique({
+      where: { userId: user.id },
+      include: {
+        roles: { take: 1, orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!practitioner) {
+      throw new NotFoundException('Practitioner profile not found');
+    }
+    if (practitioner.verificationStatus !== ApprovalStatus.approved) {
+      throw new ForbiddenException({
+        errorCode: 'PRACTITIONER_NOT_APPROVED',
+        message: 'Only approved practitioners can create a clinic',
+      });
+    }
+    const name = dto.name?.trim();
+    if (!name || name.length < 2) {
+      throw new BadRequestException('Clinic name must be at least 2 characters');
+    }
+
+    const baseRole = practitioner.roles[0];
+    const result = await this.prisma.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: {
+          name,
+          typeCode: 'clinic',
+          status: 'verified',
+          isIndividual: true,
+          city: dto.city?.trim() || 'Islamabad',
+          address: dto.address?.trim() || null,
+          contactEmail: user.email,
+          contactPhone: dto.contactPhone?.trim() || null,
+          country: 'PK',
+        },
+      });
+      await tx.organizationMember.create({
+        data: {
+          userId: user.id,
+          organizationId: org.id,
+          staffRole: 'owner',
+          status: 'active',
+        },
+      });
+      const role = await tx.practitionerRole.create({
+        data: {
+          practitionerId: practitioner.id,
+          organizationId: org.id,
+          specialtyCode: practitioner.category || baseRole?.specialtyCode || 'general',
+          languages: baseRole?.languages || ['en', 'ur'],
+          serviceMode: baseRole?.serviceMode || 'both',
+          feeAmount: baseRole?.feeAmount ?? null,
+          feeNightAmount: baseRole?.feeNightAmount ?? null,
+          feeCurrency: baseRole?.feeCurrency || 'PKR',
+          isActive: true,
+        },
+      });
+      return { org, role };
+    });
+
+    void this.auditService?.log({
+      actorUserId: user.id,
+      actionCode: 'CLINIC_CREATED',
+      resourceType: 'organizations',
+      resourceId: result.org.id,
+      ipAddress,
+      metadata: {
+        practitionerId: practitioner.id,
+        name: result.org.name,
+        city: result.org.city,
+      },
+    });
+
+    return {
+      roleId: result.role.id,
+      organizationId: result.org.id,
+      name: result.org.name,
+      typeCode: result.org.typeCode,
+      status: result.org.status,
+      isIndividual: result.org.isIndividual,
+      city: result.org.city,
+      address: result.org.address,
+    };
   }
 }

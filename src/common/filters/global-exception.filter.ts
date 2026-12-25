@@ -129,6 +129,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         if (Array.isArray(resp.missingFields) && resp.missingFields.every((field) => typeof field === 'string')) {
           extraFields.missingFields = resp.missingFields;
         }
+        if (resp.resourceType === 'OperationOutcome' && Array.isArray(resp.issue)) {
+          extraFields.resourceType = 'OperationOutcome';
+          extraFields.issue = resp.issue;
+        }
         if (
           statusCode === HttpStatus.FORBIDDEN &&
           errorCode === 'WRONG_PORTAL' &&

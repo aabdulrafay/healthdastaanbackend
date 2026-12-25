@@ -68,7 +68,7 @@ export class SharedService {
 
     const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
     for (const m of memberships) {
-      if (m.organization?.status !== 'verified') continue;
+      if (m.organization?.status !== 'verified' || m.staffRole === 'front_desk') continue;
       verifiedOrgIds.push(m.organizationId);
       grantees.push({
         granteeType: ConsentGranteeType.organization,

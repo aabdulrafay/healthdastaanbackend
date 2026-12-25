@@ -31,9 +31,12 @@ import {
   CreateAppointmentDto,
   CreateSlotItemDto,
   CreateSlotsDto,
+  FrontDeskBookAppointmentDto,
   QueryDoctorAppointmentsDto,
+  QueryOrgAppointmentsDto,
   QueryPatientAppointmentsDto,
   QuerySlotsDto,
+  RescheduleAppointmentDto,
 } from './dto';
 
 const KARACHI_HOUR_FORMATTER = new Intl.DateTimeFormat('en-GB', {
@@ -892,17 +895,21 @@ export class AppointmentsService {
       user.practitionerId && appointment.practitionerRole?.practitionerId === user.practitionerId,
     );
 
+    const isOrgFrontDesk = await this.isOrgSchedulerForOrg(user.id, appointment.organizationId);
+
     const activeRole = user.activeRole || user.role;
     let actingAsDoctor = false;
     if (activeRole === 'practitioner') {
-      if (!isDoctorMatch) {
+      if (!isDoctorMatch && !isOrgFrontDesk) {
         throw new ForbiddenException({
           errorCode: 'FORBIDDEN',
           message: 'You are not assigned to this appointment',
         });
       }
-      await this.requireApprovedPractitioner(user);
-      actingAsDoctor = true;
+      if (isDoctorMatch) {
+        await this.requireApprovedPractitioner(user);
+        actingAsDoctor = true;
+      }
     } else if (activeRole === 'patient') {
       if (!isPatientMatch) {
         throw new ForbiddenException({
@@ -913,7 +920,7 @@ export class AppointmentsService {
     } else if (isDoctorMatch) {
       await this.requireApprovedPractitioner(user);
       actingAsDoctor = true;
-    } else if (!isPatientMatch) {
+    } else if (!isPatientMatch && !isOrgFrontDesk) {
       throw new ForbiddenException({
         errorCode: 'FORBIDDEN',
         message: 'You are not authorized to cancel this appointment',
@@ -1182,6 +1189,348 @@ export class AppointmentsService {
             periodEnd: encounter.periodEnd,
           },
         };
+      },
+    );
+  }
+
+  // ============================================================================
+  // Clinic / Front-Desk Scheduling, Booking & Rescheduling (G3)
+  // ============================================================================
+
+  private async resolveOrgSchedulerMembership(userId: string, organizationId?: string) {
+    const memberships = await this.appointmentsRepository['prisma'].organizationMember.findMany({
+      where: {
+        userId,
+        status: 'active',
+        ...(organizationId ? { organizationId } : {}),
+        staffRole: { in: ['owner', 'admin', 'front_desk', 'practitioner'] },
+      },
+      include: { organization: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const verified = memberships.find((m: any) => m.organization?.status === 'verified');
+    if (!verified) {
+      throw new ForbiddenException('Active verified clinic or organization membership required');
+    }
+    return verified;
+  }
+
+  private async isOrgSchedulerForOrg(userId: string, organizationId: string): Promise<boolean> {
+    const prisma = this.appointmentsRepository?.['prisma'];
+    if (!prisma?.organizationMember?.findFirst) return false;
+    const m = await prisma.organizationMember.findFirst({
+      where: {
+        userId,
+        organizationId,
+        status: 'active',
+        staffRole: { in: ['owner', 'admin', 'front_desk'] },
+        organization: { status: 'verified' },
+      },
+    });
+    return Boolean(m);
+  }
+
+  async listOrgSlots(user: AuthenticatedUser, query: QueryOrgAppointmentsDto) {
+    const membership = await this.resolveOrgSchedulerMembership(user.id, query.organizationId);
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const where = {
+      organizationId: membership.organizationId,
+      startTime: { gt: new Date() },
+    };
+    const [total, slots] = await Promise.all([
+      this.appointmentsRepository['prisma'].availabilitySlot.count({ where }),
+      this.appointmentsRepository['prisma'].availabilitySlot.findMany({
+        where,
+        orderBy: [{ startTime: 'asc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        include: {
+          organization: { select: { id: true, name: true, city: true } },
+          practitionerRole: {
+            select: {
+              id: true,
+              specialtyCode: true,
+              feeAmount: true,
+              feeNightAmount: true,
+              feeCurrency: true,
+              practitioner: {
+                select: { id: true, givenName: true, familyName: true, category: true },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    return {
+      data: slots,
+      meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
+    };
+  }
+
+  async listOrgAppointments(user: AuthenticatedUser, query: QueryOrgAppointmentsDto) {
+    const membership = await this.resolveOrgSchedulerMembership(user.id, query.organizationId);
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const where: any = {
+      organizationId: membership.organizationId,
+      ...(query.status ? { status: query.status } : {}),
+    };
+    return this.appointmentsRepository.withContext(
+      { userId: user.id, organizationId: membership.organizationId, systemContext: true },
+      async (tx) => {
+        const [total, rows] = await Promise.all([
+          tx.appointment.count({ where }),
+          tx.appointment.findMany({
+            where,
+            orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
+            skip,
+            take: limit,
+            include: {
+              organization: { select: { id: true, name: true, city: true } },
+              patient: { select: { id: true, givenName: true, familyName: true, user: { select: { phone: true } } } },
+              practitionerRole: {
+                select: {
+                  id: true,
+                  specialtyCode: true,
+                  practitioner: { select: { id: true, givenName: true, familyName: true, category: true } },
+                },
+              },
+            },
+          }),
+        ]);
+        const data = rows.map((r: any) => ({
+          id: r.id,
+          organizationId: r.organizationId,
+          organizationName: r.organization?.name,
+          organizationCity: r.organization?.city,
+          patientId: r.patientId,
+          patientName: r.patient ? `${r.patient.givenName} ${r.patient.familyName}`.trim() : 'Patient',
+          patientPhone: r.patient?.user?.phone ?? null,
+          practitionerName: r.practitionerRole?.practitioner
+            ? `${r.practitionerRole.practitioner.givenName} ${r.practitionerRole.practitioner.familyName}`.trim()
+            : 'Doctor',
+          slotId: r.slotId,
+          departmentId: r.departmentId,
+          serviceId: r.serviceId,
+          bookedByUserId: r.bookedByUserId,
+          status: r.status,
+          appointmentType: r.appointmentType,
+          reason: r.reason,
+          startTime: r.startTime,
+          endTime: r.endTime,
+          feeAmount: r.feeAmount ? Number(r.feeAmount) : null,
+          feeCurrency: r.feeCurrency,
+          feeBand: r.feeBand,
+          paymentStatus: r.paymentStatus,
+        }));
+        return {
+          data,
+          meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
+        };
+      },
+    );
+  }
+
+  async bookClinicAppointment(
+    user: AuthenticatedUser,
+    dto: FrontDeskBookAppointmentDto,
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveOrgSchedulerMembership(user.id, dto.organizationId);
+    if (!['owner', 'admin', 'front_desk'].includes(membership.staffRole)) {
+      throw new ForbiddenException('Front desk, admin, or owner role required to book clinic appointments');
+    }
+
+    const prisma = this.appointmentsRepository['prisma'];
+    const slot = await prisma.availabilitySlot.findUnique({
+      where: { id: dto.slotId },
+      include: {
+        practitionerRole: { include: { practitioner: true } },
+        organization: true,
+      },
+    });
+    if (!slot || slot.organizationId !== membership.organizationId) {
+      throw new NotFoundException('Slot not found in this organization');
+    }
+    if (slot.startTime.getTime() <= Date.now()) {
+      throw new BadRequestException('Cannot book a slot in the past');
+    }
+
+    let patient = null as any;
+    if (dto.patientId) {
+      patient = await prisma.patient.findUnique({ where: { id: dto.patientId } });
+    } else if (dto.patientEmail) {
+      const targetUser = await prisma.user.findUnique({
+        where: { email: dto.patientEmail.toLowerCase().trim() },
+        include: { patient: true },
+      });
+      patient = targetUser?.patient ?? null;
+    }
+    if (!patient) {
+      throw new NotFoundException('Patient record not found for booking');
+    }
+
+    const feeSchedule =
+      (await this.appointmentsRepository.getFeeSchedule?.()) ?? DEFAULT_FEE_SCHEDULE;
+    const fee = this.computeSlotFee(slot.practitionerRole, slot.startTime, feeSchedule);
+
+    return this.appointmentsRepository.withContext(
+      { userId: user.id, patientId: patient.id, organizationId: membership.organizationId, systemContext: true },
+      async (tx) => {
+        const claimed = await tx.availabilitySlot.updateMany({
+          where: { id: slot.id, isBooked: false },
+          data: { isBooked: true },
+        });
+        if (claimed.count === 0) {
+          throw new ConflictException({
+            errorCode: 'SLOT_ALREADY_BOOKED',
+            message: 'This time slot has already been booked',
+          });
+        }
+        const created = await tx.appointment.create({
+          data: {
+            organizationId: slot.organizationId,
+            patientId: patient.id,
+            practitionerRoleId: slot.practitionerRoleId,
+            slotId: slot.id,
+            departmentId: slot.departmentId,
+            serviceId: dto.serviceId ?? slot.serviceId ?? null,
+            bookedByUserId: user.id,
+            status: AppointmentStatus.booked,
+            appointmentType: slot.slotType,
+            reason: dto.reason?.trim() || null,
+            startTime: slot.startTime,
+            endTime: slot.endTime,
+            jitsiLink: slot.slotType === AppointmentType.online ? slot.meetingLink : null,
+            feeAmount: fee.feeAmount,
+            feeCurrency: fee.feeCurrency,
+            feeBand: fee.feeBand,
+            paymentStatus: 'pending',
+            sourceSystem: 'healthdastaan-front-desk',
+          },
+          include: {
+            organization: { select: { id: true, name: true, city: true } },
+            practitionerRole: {
+              select: {
+                id: true,
+                specialtyCode: true,
+                practitioner: { select: { id: true, givenName: true, familyName: true, category: true, qualification: true } },
+              },
+            },
+            encounters: { select: { id: true, status: true, encounterClass: true } },
+          },
+        });
+        await this.recordAuditInTx(tx, {
+          actorUserId: user.id,
+          patientId: patient.id,
+          organizationId: slot.organizationId,
+          actionCode: 'APPOINTMENT_BOOKED_BY_FRONT_DESK',
+          resourceType: 'Appointment',
+          resourceId: created.id,
+          ipAddress,
+          metadata: { slotId: slot.id, bookedByUserId: user.id },
+        });
+        return this.formatAppointment(created);
+      },
+    );
+  }
+
+  async rescheduleAppointment(
+    user: AuthenticatedUser,
+    appointmentId: string,
+    dto: RescheduleAppointmentDto,
+    ipAddress?: string,
+  ) {
+    const appointment = await this.appointmentsRepository.findAppointmentByIdSystem(appointmentId);
+    if (!appointment) {
+      throw new NotFoundException('Appointment not found');
+    }
+    const isPatientMatch = Boolean(user.patientId && appointment.patientId === user.patientId);
+    const isDoctorMatch = Boolean(
+      user.practitionerId && appointment.practitionerRole?.practitionerId === user.practitionerId,
+    );
+    const isOrgFrontDesk = await this.isOrgSchedulerForOrg(user.id, appointment.organizationId);
+    if (!isPatientMatch && !isDoctorMatch && !isOrgFrontDesk) {
+      throw new ForbiddenException('Not authorized to reschedule this appointment');
+    }
+    if (!CANCELLABLE_STATUSES.has(appointment.status)) {
+      throw new BadRequestException('Only active booked appointments can be rescheduled');
+    }
+
+    const prisma = this.appointmentsRepository['prisma'];
+    const newSlot = await prisma.availabilitySlot.findUnique({
+      where: { id: dto.newSlotId },
+      include: { practitionerRole: true },
+    });
+    if (!newSlot || newSlot.organizationId !== appointment.organizationId) {
+      throw new NotFoundException('New slot not found in this clinic');
+    }
+    if (newSlot.startTime.getTime() <= Date.now()) {
+      throw new BadRequestException('New slot must be in the future');
+    }
+
+    const feeSchedule =
+      (await this.appointmentsRepository.getFeeSchedule?.()) ?? DEFAULT_FEE_SCHEDULE;
+    const fee = this.computeSlotFee(newSlot.practitionerRole, newSlot.startTime, feeSchedule);
+
+    return this.appointmentsRepository.withContext(
+      { userId: user.id, patientId: appointment.patientId, organizationId: appointment.organizationId, systemContext: true },
+      async (tx) => {
+        const claimed = await tx.availabilitySlot.updateMany({
+          where: { id: newSlot.id, isBooked: false },
+          data: { isBooked: true },
+        });
+        if (claimed.count === 0) {
+          throw new ConflictException({
+            errorCode: 'SLOT_ALREADY_BOOKED',
+            message: 'The selected new slot is already booked',
+          });
+        }
+        if (appointment.slotId) {
+          await tx.availabilitySlot.updateMany({
+            where: { id: appointment.slotId },
+            data: { isBooked: false },
+          });
+        }
+        const updated = await tx.appointment.update({
+          where: { id: appointment.id },
+          data: {
+            slotId: newSlot.id,
+            practitionerRoleId: newSlot.practitionerRoleId,
+            startTime: newSlot.startTime,
+            endTime: newSlot.endTime,
+            appointmentType: newSlot.slotType,
+            jitsiLink: newSlot.slotType === AppointmentType.online ? newSlot.meetingLink : null,
+            feeAmount: fee.feeAmount,
+            feeBand: fee.feeBand,
+            reason: dto.reason?.trim() || appointment.reason,
+          },
+          include: {
+            organization: { select: { id: true, name: true, city: true } },
+            practitionerRole: {
+              select: {
+                id: true,
+                specialtyCode: true,
+                practitioner: { select: { id: true, givenName: true, familyName: true, category: true, qualification: true } },
+              },
+            },
+            encounters: { select: { id: true, status: true, encounterClass: true } },
+          },
+        });
+        await this.recordAuditInTx(tx, {
+          actorUserId: user.id,
+          patientId: appointment.patientId,
+          organizationId: appointment.organizationId,
+          actionCode: 'APPOINTMENT_RESCHEDULED',
+          resourceType: 'Appointment',
+          resourceId: appointment.id,
+          ipAddress,
+          metadata: { previousSlotId: appointment.slotId, newSlotId: newSlot.id },
+        });
+        return this.formatAppointment(updated);
       },
     );
   }

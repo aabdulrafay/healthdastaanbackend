@@ -460,6 +460,458 @@ export class OrganizationsService {
     };
   }
 
+  async rotateApiClient(userId: string, apiClientId: string, ipAddress?: string) {
+    const client = await this.orgRepository.findApiClientById(apiClientId);
+    if (!client) {
+      throw new NotFoundException(`API Client with ID '${apiClientId}' not found`);
+    }
+    const membership = await this.resolveAdminMembership(userId, client.organizationId);
+    if (membership.organization.status !== OrganizationStatus.verified) {
+      throw new ForbiddenException(
+        `Organization '${membership.organization.name}' is not verified (current status: ${membership.organization.status})`,
+      );
+    }
+    if (client.status !== 'active') {
+      throw new BadRequestException('Cannot rotate secret of a revoked API client');
+    }
+
+    const rawSecret = `hd_sec_${crypto.randomBytes(24).toString('hex')}`;
+    const secretHash = await bcrypt.hash(rawSecret, 10);
+    await this.orgRepository.rotateApiClientSecret(client.id, secretHash);
+
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'API_CLIENT_ROTATED',
+      resourceType: 'api_clients',
+      resourceId: client.id,
+      ipAddress,
+      metadata: {
+        organizationId: client.organizationId,
+        clientId: client.clientId,
+      },
+    });
+
+    return {
+      id: client.id,
+      organizationId: client.organizationId,
+      name: client.name,
+      clientId: client.clientId,
+      clientSecret: rawSecret,
+      scopes: client.scopes,
+      status: client.status,
+      warning: 'Store this new clientSecret securely. It will never be shown again.',
+    };
+  }
+
+  // ============================================================================
+  // 5. Organization Staff, Practitioner Affiliations, Departments & Services (G1, G2)
+  // ============================================================================
+
+  async getMyOrganizationOverview(userId: string, organizationId?: string) {
+    const membership = await this.resolveMemberMembership(userId, organizationId);
+    return this.orgRepository.findOrganizationOverview(membership.organizationId);
+  }
+
+  async listMembers(
+    userId: string,
+    organizationId?: string,
+    query?: { page?: number; limit?: number; search?: string },
+  ) {
+    const membership = await this.resolveMemberMembership(userId, organizationId);
+    return this.orgRepository.listMembersByOrg(membership.organizationId, query);
+  }
+
+  async addMember(
+    userId: string,
+    dto: { organizationId?: string; email: string; staffRole: any; departmentId?: string },
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveAdminMembership(userId, dto.organizationId);
+    if (membership.organization.status !== OrganizationStatus.verified) {
+      throw new BadRequestException('Organization must be verified to add members');
+    }
+
+    const targetUser = await this.orgRepository.findUserByEmail(dto.email);
+    if (!targetUser) {
+      throw new NotFoundException(`No registered user found with email '${dto.email}'`);
+    }
+
+    if (dto.departmentId) {
+      const dept = await this.orgRepository.findDepartmentById(dto.departmentId);
+      if (!dept || dept.organizationId !== membership.organizationId) {
+        throw new BadRequestException('Department does not belong to this organization');
+      }
+    }
+
+    if (dto.staffRole === 'practitioner') {
+      if (!targetUser.practitioner || targetUser.practitioner.verificationStatus !== 'approved') {
+        throw new BadRequestException('Only verified practitioners can be added with practitioner role');
+      }
+    }
+
+    const member = await this.orgRepository.upsertOrgMember({
+      userId: targetUser.id,
+      organizationId: membership.organizationId,
+      staffRole: dto.staffRole,
+      status: 'active',
+      departmentId: dto.departmentId ?? null,
+      invitedByUserId: userId,
+    });
+
+    if (dto.staffRole === 'practitioner' && targetUser.practitioner) {
+      await this.orgRepository.upsertPractitionerAffiliation({
+        practitionerId: targetUser.practitioner.id,
+        organizationId: membership.organizationId,
+        specialtyCode: targetUser.practitioner.category || 'general',
+        departmentId: dto.departmentId ?? null,
+      });
+    }
+
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'ORG_MEMBER_ADDED',
+      resourceType: 'organization_members',
+      resourceId: member.id,
+      ipAddress,
+      metadata: {
+        organizationId: membership.organizationId,
+        targetUserId: targetUser.id,
+        staffRole: dto.staffRole,
+        departmentId: dto.departmentId ?? null,
+      },
+    });
+
+    return member;
+  }
+
+  async updateMember(
+    userId: string,
+    memberId: string,
+    dto: { staffRole?: any; status?: any; departmentId?: string | null },
+    ipAddress?: string,
+  ) {
+    const existing = await this.orgRepository.findMemberById(memberId);
+    if (!existing) {
+      throw new NotFoundException(`Organization member '${memberId}' not found`);
+    }
+    const adminMembership = await this.resolveAdminMembership(userId, existing.organizationId);
+
+    if (dto.departmentId) {
+      const dept = await this.orgRepository.findDepartmentById(dto.departmentId);
+      if (!dept || dept.organizationId !== adminMembership.organizationId) {
+        throw new BadRequestException('Department does not belong to this organization');
+      }
+    }
+
+    // Prevent removing/deactivating the last active owner
+    if (
+      existing.staffRole === 'owner' &&
+      existing.status === 'active' &&
+      ((dto.staffRole && dto.staffRole !== 'owner') || (dto.status && dto.status !== 'active'))
+    ) {
+      const activeOwners = await this.orgRepository.countActiveOwners(existing.organizationId);
+      if (activeOwners <= 1) {
+        throw new BadRequestException('Cannot demote or deactivate the last active organization owner');
+      }
+    }
+
+    const updated = await this.orgRepository.updateOrgMember(memberId, {
+      ...(dto.staffRole ? { staffRole: dto.staffRole } : {}),
+      ...(dto.status ? { status: dto.status } : {}),
+      ...(dto.status === 'suspended' ? { deactivatedAt: new Date() } : {}),
+      ...(dto.status === 'active' ? { deactivatedAt: null } : {}),
+      ...(dto.departmentId !== undefined
+        ? { departmentId: dto.departmentId === '' ? null : dto.departmentId }
+        : {}),
+    });
+
+    const actionCode =
+      dto.status === 'suspended'
+        ? 'ORG_MEMBER_DEACTIVATED'
+        : dto.status === 'active' && existing.status !== 'active'
+          ? 'ORG_MEMBER_REACTIVATED'
+          : 'ORG_MEMBER_UPDATED';
+
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode,
+      resourceType: 'organization_members',
+      resourceId: memberId,
+      ipAddress,
+      metadata: {
+        organizationId: existing.organizationId,
+        previousRole: existing.staffRole,
+        newRole: updated.staffRole,
+        previousStatus: existing.status,
+        newStatus: updated.status,
+        departmentId: updated.departmentId,
+      },
+    });
+
+    return updated;
+  }
+
+  async listPractitioners(userId: string, organizationId?: string, query?: { page?: number; limit?: number }) {
+    const membership = await this.resolveMemberMembership(userId, organizationId);
+    return this.orgRepository.listPractitionerRolesByOrg(membership.organizationId, query);
+  }
+
+  async affiliatePractitioner(
+    userId: string,
+    dto: {
+      organizationId?: string;
+      email: string;
+      specialtyCode?: string;
+      departmentId?: string;
+      serviceMode?: any;
+      feeAmount?: number;
+      feeNightAmount?: number;
+    },
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveAdminMembership(userId, dto.organizationId);
+    if (membership.organization.status !== OrganizationStatus.verified) {
+      throw new BadRequestException('Organization must be verified to affiliate practitioners');
+    }
+
+    const targetUser = await this.orgRepository.findUserByEmail(dto.email);
+    if (!targetUser || !targetUser.practitioner) {
+      throw new NotFoundException(`No practitioner found for email '${dto.email}'`);
+    }
+    if (targetUser.practitioner.verificationStatus !== 'approved') {
+      throw new BadRequestException('Practitioner must be verified/approved before affiliation');
+    }
+
+    if (dto.departmentId) {
+      const dept = await this.orgRepository.findDepartmentById(dto.departmentId);
+      if (!dept || dept.organizationId !== membership.organizationId) {
+        throw new BadRequestException('Department does not belong to this organization');
+      }
+    }
+
+    await this.orgRepository.upsertOrgMember({
+      userId: targetUser.id,
+      organizationId: membership.organizationId,
+      staffRole: 'practitioner',
+      status: 'active',
+      departmentId: dto.departmentId ?? null,
+      invitedByUserId: userId,
+    });
+
+    const role = await this.orgRepository.upsertPractitionerAffiliation({
+      practitionerId: targetUser.practitioner.id,
+      organizationId: membership.organizationId,
+      specialtyCode: dto.specialtyCode?.trim() || targetUser.practitioner.category || 'general',
+      departmentId: dto.departmentId ?? null,
+      serviceMode: dto.serviceMode,
+      feeAmount: dto.feeAmount,
+      feeNightAmount: dto.feeNightAmount,
+    });
+
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'ORG_PRACTITIONER_AFFILIATED',
+      resourceType: 'practitioner_roles',
+      resourceId: role.id,
+      ipAddress,
+      metadata: {
+        organizationId: membership.organizationId,
+        practitionerId: targetUser.practitioner.id,
+        departmentId: dto.departmentId ?? null,
+      },
+    });
+
+    return role;
+  }
+
+  async updatePractitionerAffiliation(
+    userId: string,
+    roleId: string,
+    dto: { departmentId?: string | null; isActive?: boolean },
+    ipAddress?: string,
+  ) {
+    const existing = await this.orgRepository.findPractitionerRoleById(roleId);
+    if (!existing) {
+      throw new NotFoundException(`Practitioner affiliation '${roleId}' not found`);
+    }
+    const adminMembership = await this.resolveAdminMembership(userId, existing.organizationId);
+
+    if (dto.departmentId) {
+      const dept = await this.orgRepository.findDepartmentById(dto.departmentId);
+      if (!dept || dept.organizationId !== adminMembership.organizationId) {
+        throw new BadRequestException('Department does not belong to this organization');
+      }
+    }
+
+    const updated = await this.orgRepository.updatePractitionerRole(roleId, {
+      ...(dto.departmentId !== undefined
+        ? { departmentId: dto.departmentId === '' ? null : dto.departmentId }
+        : {}),
+      ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+    });
+
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'ORG_PRACTITIONER_AFFILIATION_UPDATED',
+      resourceType: 'practitioner_roles',
+      resourceId: roleId,
+      ipAddress,
+      metadata: {
+        organizationId: existing.organizationId,
+        departmentId: updated.departmentId,
+        isActive: updated.isActive,
+      },
+    });
+
+    return updated;
+  }
+
+  async listDepartments(userId: string, organizationId?: string, query?: { page?: number; limit?: number }) {
+    const membership = await this.resolveMemberMembership(userId, organizationId);
+    return this.orgRepository.listDepartmentsByOrg(membership.organizationId, query);
+  }
+
+  async createDepartment(
+    userId: string,
+    dto: { organizationId?: string; name: string; code?: string; description?: string },
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveAdminMembership(userId, dto.organizationId);
+    const dept = await this.orgRepository.createDepartment({
+      organizationId: membership.organizationId,
+      name: dto.name.trim(),
+      code: dto.code?.trim() || null,
+      description: dto.description?.trim() || null,
+      isActive: true,
+    });
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'ORG_DEPARTMENT_CREATED',
+      resourceType: 'departments',
+      resourceId: dept.id,
+      ipAddress,
+      metadata: { organizationId: membership.organizationId, name: dept.name },
+    });
+    return dept;
+  }
+
+  async updateDepartment(
+    userId: string,
+    departmentId: string,
+    dto: { name?: string; code?: string; description?: string; isActive?: boolean },
+    ipAddress?: string,
+  ) {
+    const existing = await this.orgRepository.findDepartmentById(departmentId);
+    if (!existing) throw new NotFoundException(`Department '${departmentId}' not found`);
+    await this.resolveAdminMembership(userId, existing.organizationId);
+    const updated = await this.orgRepository.updateDepartment(departmentId, {
+      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+      ...(dto.code !== undefined ? { code: dto.code?.trim() || null } : {}),
+      ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+      ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+    });
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'ORG_DEPARTMENT_UPDATED',
+      resourceType: 'departments',
+      resourceId: departmentId,
+      ipAddress,
+      metadata: { organizationId: existing.organizationId, isActive: updated.isActive },
+    });
+    return updated;
+  }
+
+  async listServices(
+    userId: string,
+    organizationId?: string,
+    query?: { page?: number; limit?: number; departmentId?: string },
+  ) {
+    const membership = await this.resolveMemberMembership(userId, organizationId);
+    return this.orgRepository.listServicesByOrg(membership.organizationId, query);
+  }
+
+  async createService(
+    userId: string,
+    dto: {
+      organizationId?: string;
+      departmentId?: string;
+      name: string;
+      code?: string;
+      description?: string;
+      feeAmount?: number;
+    },
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveAdminMembership(userId, dto.organizationId);
+    if (dto.departmentId) {
+      const dept = await this.orgRepository.findDepartmentById(dto.departmentId);
+      if (!dept || dept.organizationId !== membership.organizationId) {
+        throw new BadRequestException('Department does not belong to this organization');
+      }
+    }
+    const service = await this.orgRepository.createOrgService({
+      organizationId: membership.organizationId,
+      departmentId: dto.departmentId ?? null,
+      name: dto.name.trim(),
+      code: dto.code?.trim() || null,
+      description: dto.description?.trim() || null,
+      feeAmount: dto.feeAmount ?? null,
+      isActive: true,
+    });
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'ORG_SERVICE_CREATED',
+      resourceType: 'organization_services',
+      resourceId: service.id,
+      ipAddress,
+      metadata: { organizationId: membership.organizationId, name: service.name },
+    });
+    return service;
+  }
+
+  async updateService(
+    userId: string,
+    serviceId: string,
+    dto: {
+      departmentId?: string | null;
+      name?: string;
+      code?: string;
+      description?: string;
+      feeAmount?: number;
+      isActive?: boolean;
+    },
+    ipAddress?: string,
+  ) {
+    const existing = await this.orgRepository.findServiceById(serviceId);
+    if (!existing) throw new NotFoundException(`Service '${serviceId}' not found`);
+    await this.resolveAdminMembership(userId, existing.organizationId);
+    if (dto.departmentId) {
+      const dept = await this.orgRepository.findDepartmentById(dto.departmentId);
+      if (!dept || dept.organizationId !== existing.organizationId) {
+        throw new BadRequestException('Department does not belong to this organization');
+      }
+    }
+    const updated = await this.orgRepository.updateOrgService(serviceId, {
+      ...(dto.departmentId !== undefined
+        ? { departmentId: dto.departmentId === '' ? null : dto.departmentId }
+        : {}),
+      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+      ...(dto.code !== undefined ? { code: dto.code?.trim() || null } : {}),
+      ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+      ...(dto.feeAmount !== undefined ? { feeAmount: dto.feeAmount } : {}),
+      ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+    });
+    await this.auditService.log({
+      actorUserId: userId,
+      actionCode: 'ORG_SERVICE_UPDATED',
+      resourceType: 'organization_services',
+      resourceId: serviceId,
+      ipAddress,
+      metadata: { organizationId: existing.organizationId, isActive: updated.isActive },
+    });
+    return updated;
+  }
+
   // ============================================================================
   // Helpers
   // ============================================================================

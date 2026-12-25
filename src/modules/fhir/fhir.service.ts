@@ -2,10 +2,12 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  BadRequestException,
   Logger,
   OnModuleInit,
   OnModuleDestroy,
 } from '@nestjs/common';
+import { queueFhirSyncInTx } from './outbox.util';
 import { PhrRepository } from '../phr/phr.repository';
 import { FhirRepository } from './fhir.repository';
 import { HapiFhirClient } from './hapi-fhir.client';
@@ -144,13 +146,31 @@ export class FhirService implements OnModuleInit, OnModuleDestroy {
 
     const memberships = await this.consentRepository.findUserOrganizationMemberships(user.id);
     for (const membership of memberships) {
-      if (membership.organization?.status && membership.organization.status !== 'verified') {
+      if (
+        (membership.organization?.status && membership.organization.status !== 'verified') ||
+        membership.staffRole === 'front_desk'
+      ) {
         continue;
       }
       candidateGrantees.push({
         granteeType: ConsentGranteeType.organization,
         granteeId: membership.organizationId,
       });
+    }
+
+    const isApiClient =
+      user.role === 'api_client' ||
+      user.activeRole === 'api_client' ||
+      (Array.isArray(user.roles) && user.roles.includes('api_client'));
+    if (isApiClient && Array.isArray(user.organizationIds)) {
+      for (const orgId of user.organizationIds) {
+        if (!candidateGrantees.some((c) => c.granteeType === ConsentGranteeType.organization && c.granteeId === orgId)) {
+          candidateGrantees.push({
+            granteeType: ConsentGranteeType.organization,
+            granteeId: orgId,
+          });
+        }
+      }
     }
 
     return candidateGrantees;
@@ -172,9 +192,11 @@ export class FhirService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const ownPatient = await this.phrRepository.findPatientByUserId(user.id);
-    if (ownPatient && ownPatient.id === targetPatientId) {
-      return;
+    if (user.role !== 'api_client') {
+      const ownPatient = await this.phrRepository.findPatientByUserId(user.id);
+      if (ownPatient && ownPatient.id === targetPatientId) {
+        return;
+      }
     }
 
     // 2. Resolve approved Practitioner or verified Organization grantees
@@ -186,6 +208,11 @@ export class FhirService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    const isApiClient =
+      user.role === 'api_client' ||
+      user.activeRole === 'api_client' ||
+      (Array.isArray(user.roles) && user.roles.includes('api_client'));
+
     // 3. Verify Active READ Consent across all verified grantee identities
     for (const candidate of candidateGrantees) {
       const hasConsent = await this.consentService.hasActiveConsent({
@@ -195,7 +222,7 @@ export class FhirService implements OnModuleInit, OnModuleDestroy {
         dataType,
         purpose,
         accessType: ConsentAccessType.read,
-        actorUserId: user.id,
+        actorUserId: isApiClient ? undefined : user.id,
         audit: options?.audit,
         bypassCache: options?.bypassCache ?? true,
       });
@@ -687,5 +714,280 @@ export class FhirService implements OnModuleInit, OnModuleDestroy {
    */
   async checkHapiFhirHealth() {
     return this.hapiFhirClient.checkHealth();
+  }
+
+  private operationOutcomeError(code: 'invalid' | 'forbidden' | 'not-found', diagnostics: string, errorCode: string) {
+    return {
+      resourceType: 'OperationOutcome',
+      issue: [{ severity: 'error', code, diagnostics }],
+      errorCode,
+      message: diagnostics,
+    };
+  }
+
+  async ingestFhirResource(
+    callingUser: AuthenticatedUser,
+    resourceTypeParam: string,
+    payload: Record<string, any>,
+  ): Promise<FhirResourceBase> {
+    const supportedWriteTypes = ['Observation', 'Condition', 'AllergyIntolerance', 'MedicationStatement', 'DocumentReference'];
+    const matchedType = supportedWriteTypes.find((t) => t.toLowerCase() === resourceTypeParam.toLowerCase());
+    if (!matchedType) {
+      throw new BadRequestException(
+        this.operationOutcomeError('invalid', `Unsupported FHIR resourceType '${resourceTypeParam}' for ingestion`, 'FHIR_VALIDATION_ERROR'),
+      );
+    }
+
+    if (!payload || typeof payload !== 'object' || payload.resourceType !== matchedType) {
+      throw new BadRequestException(
+        this.operationOutcomeError('invalid', `Payload resourceType must equal '${matchedType}'`, 'FHIR_VALIDATION_ERROR'),
+      );
+    }
+
+    const ref = typeof payload.subject?.reference === 'string' ? payload.subject.reference.trim() : '';
+    const refMatch = /^Patient\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(ref);
+    if (!refMatch) {
+      throw new BadRequestException(
+        this.operationOutcomeError('invalid', `subject.reference must be 'Patient/<uuid>'`, 'FHIR_VALIDATION_ERROR'),
+      );
+    }
+    const patientId = refMatch[1];
+
+    const candidates = await this.resolveGranteeCandidates(callingUser);
+    const orgCandidate = candidates.find((c) => c.granteeType === ConsentGranteeType.organization);
+    if (!orgCandidate) {
+      throw new ForbiddenException(
+        this.operationOutcomeError('forbidden', 'Verified organization or API client credentials required', 'FORBIDDEN'),
+      );
+    }
+    const organizationId = orgCandidate.granteeId;
+
+    const dataTypeMap: Record<string, ConsentDataType> = {
+      Observation: payload.category?.[0]?.coding?.[0]?.code === 'laboratory' ? ConsentDataType.labs : ConsentDataType.vitals,
+      Condition: ConsentDataType.conditions,
+      AllergyIntolerance: ConsentDataType.allergies,
+      MedicationStatement: ConsentDataType.medications,
+      DocumentReference: ConsentDataType.documents,
+    };
+    const requiredDataType = dataTypeMap[matchedType];
+
+    const isApiClient =
+      callingUser.role === 'api_client' ||
+      callingUser.activeRole === 'api_client' ||
+      (Array.isArray(callingUser.roles) && callingUser.roles.includes('api_client'));
+
+    let hasWriteConsent = false;
+    for (const candidate of candidates) {
+      const ok = await this.consentService.hasActiveConsent({
+        patientId,
+        granteeType: candidate.granteeType,
+        granteeId: candidate.granteeId,
+        dataType: requiredDataType,
+        purpose: ConsentPurpose.treatment,
+        accessType: ConsentAccessType.write,
+        actorUserId: isApiClient ? undefined : callingUser.id,
+        audit: true,
+        bypassCache: true,
+      });
+      if (ok) {
+        hasWriteConsent = true;
+        break;
+      }
+    }
+
+    if (!hasWriteConsent) {
+      throw new ForbiddenException(
+        this.operationOutcomeError(
+          'forbidden',
+          `Active write consent for '${requiredDataType}' is missing, expired, or revoked`,
+          'CONSENT_REQUIRED',
+        ),
+      );
+    }
+
+    const prisma = this.phrRepository['prisma'];
+    const patient = await prisma.patient.findUnique({ where: { id: patientId } });
+    if (!patient) {
+      throw new NotFoundException(
+        this.operationOutcomeError('not-found', `Patient '${patientId}' not found`, 'NOT_FOUND'),
+      );
+    }
+
+    const ctx: DbContext = {
+      userId: callingUser.id,
+      patientId,
+      organizationId,
+      authorizedPatientIds: [patientId],
+      systemContext: true,
+    };
+
+    if (matchedType === 'Observation') {
+      const coding = payload.code?.coding?.[0];
+      if (!coding?.code || !coding?.display) {
+        throw new BadRequestException(
+          this.operationOutcomeError('invalid', 'Observation requires code.coding[0].code and display', 'FHIR_VALIDATION_ERROR'),
+        );
+      }
+      const valNum = payload.valueQuantity?.value;
+      const valStr = payload.valueString;
+      if (valNum === undefined && !valStr && !Array.isArray(payload.component)) {
+        throw new BadRequestException(
+          this.operationOutcomeError('invalid', 'Observation requires valueQuantity, valueString, or component', 'FHIR_VALIDATION_ERROR'),
+        );
+      }
+      return prisma.withContext(ctx, async (tx: any) => {
+        const created = await tx.observation.create({
+          data: {
+            patientId,
+            organizationId,
+            status: 'final',
+            category: payload.category?.[0]?.coding?.[0]?.code === 'laboratory' ? 'laboratory' : 'vital_signs',
+            code: String(coding.code),
+            codeSystem: coding.system || 'http://loinc.org',
+            codeDisplay: String(coding.display),
+            valueNumeric: valNum !== undefined ? Number(valNum) : null,
+            valueString: valStr ? String(valStr) : null,
+            unit: payload.valueQuantity?.unit || null,
+            unitCode: payload.valueQuantity?.code || null,
+            effectiveTime: payload.effectiveDateTime ? new Date(payload.effectiveDateTime) : new Date(),
+            sourceSystem: 'fhir_api',
+          },
+        });
+        await queueFhirSyncInTx(tx, {
+          organizationId,
+          resourceType: 'Observation',
+          resourceId: created.id,
+          patientId,
+        });
+        return ObservationMapper.toFhir(created);
+      });
+    }
+
+    if (matchedType === 'Condition') {
+      const coding = payload.code?.coding?.[0];
+      const display = coding?.display || payload.code?.text;
+      if (!coding?.code || !display) {
+        throw new BadRequestException(
+          this.operationOutcomeError('invalid', 'Condition requires code.coding[0].code and display', 'FHIR_VALIDATION_ERROR'),
+        );
+      }
+      return prisma.withContext(ctx, async (tx: any) => {
+        const created = await tx.condition.create({
+          data: {
+            patientId,
+            organizationId,
+            code: String(coding.code),
+            codeSystem: coding.system || 'http://hl7.org/fhir/sid/icd-10',
+            codeDisplay: String(display),
+            clinicalStatus: payload.clinicalStatus?.coding?.[0]?.code || 'active',
+            verificationStatus: payload.verificationStatus?.coding?.[0]?.code || 'confirmed',
+            onsetDate: payload.onsetDateTime ? new Date(payload.onsetDateTime) : new Date(),
+            sourceSystem: 'fhir_api',
+          },
+        });
+        await queueFhirSyncInTx(tx, {
+          organizationId,
+          resourceType: 'Condition',
+          resourceId: created.id,
+          patientId,
+        });
+        return ConditionMapper.toFhir(created);
+      });
+    }
+
+    if (matchedType === 'AllergyIntolerance') {
+      const coding = payload.code?.coding?.[0];
+      const substance = coding?.display || payload.code?.text;
+      if (!substance) {
+        throw new BadRequestException(
+          this.operationOutcomeError('invalid', 'AllergyIntolerance requires code.coding[0].display or code.text', 'FHIR_VALIDATION_ERROR'),
+        );
+      }
+      return prisma.withContext(ctx, async (tx: any) => {
+        const created = await tx.allergyIntolerance.create({
+          data: {
+            patientId,
+            organizationId,
+            substance: String(substance),
+            code: coding?.code ? String(coding.code) : null,
+            codeSystem: coding?.system || null,
+            clinicalStatus: payload.clinicalStatus?.coding?.[0]?.code || 'active',
+            verificationStatus: 'confirmed',
+            criticality: payload.criticality === 'high' ? 'high' : 'low',
+            reaction: payload.reaction?.[0]?.manifestation?.[0]?.text || null,
+            sourceSystem: 'fhir_api',
+          },
+        });
+        await queueFhirSyncInTx(tx, {
+          organizationId,
+          resourceType: 'AllergyIntolerance',
+          resourceId: created.id,
+          patientId,
+        });
+        return AllergyIntoleranceMapper.toFhir(created);
+      });
+    }
+
+    if (matchedType === 'MedicationStatement') {
+      const medText =
+        payload.medicationCodeableConcept?.coding?.[0]?.display ||
+        payload.medicationCodeableConcept?.text;
+      if (!medText) {
+        throw new BadRequestException(
+          this.operationOutcomeError('invalid', 'MedicationStatement requires medicationCodeableConcept.text or coding[0].display', 'FHIR_VALIDATION_ERROR'),
+        );
+      }
+      return prisma.withContext(ctx, async (tx: any) => {
+        const created = await tx.medicationStatement.create({
+          data: {
+            patientId,
+            organizationId,
+            medicationName: String(medText),
+            code: payload.medicationCodeableConcept?.coding?.[0]?.code || null,
+            codeSystem: payload.medicationCodeableConcept?.coding?.[0]?.system || null,
+            status: payload.status || 'active',
+            dosageText: payload.dosage?.[0]?.text || null,
+            effectiveStart: payload.effectiveDateTime ? new Date(payload.effectiveDateTime) : new Date(),
+            sourceSystem: 'fhir_api',
+          },
+        });
+        await queueFhirSyncInTx(tx, {
+          organizationId,
+          resourceType: 'MedicationStatement',
+          resourceId: created.id,
+          patientId,
+        });
+        return MedicationStatementMapper.toFhir(created);
+      });
+    }
+
+    // DocumentReference
+    const attachment = payload.content?.[0]?.attachment;
+    if (!attachment?.contentType || !attachment?.url) {
+      throw new BadRequestException(
+        this.operationOutcomeError('invalid', 'DocumentReference requires content[0].attachment.contentType and url', 'FHIR_VALIDATION_ERROR'),
+      );
+    }
+    return prisma.withContext(ctx, async (tx: any) => {
+      const created = await tx.documentReference.create({
+        data: {
+          patientId,
+          organizationId,
+          docType: payload.type?.coding?.[0]?.code || 'clinical_note',
+          title: payload.description || attachment.title || 'External Document',
+          contentType: String(attachment.contentType),
+          storageKey: String(attachment.url),
+          sizeBytes: attachment.size ? Number(attachment.size) : 0,
+          sourceSystem: 'fhir_api',
+        },
+      });
+      await queueFhirSyncInTx(tx, {
+        organizationId,
+        resourceType: 'DocumentReference',
+        resourceId: created.id,
+        patientId,
+      });
+      return DocumentReferenceMapper.toFhir(created);
+    });
   }
 }

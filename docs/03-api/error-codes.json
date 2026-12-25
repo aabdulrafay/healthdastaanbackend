@@ -1052,6 +1052,26 @@
       "messageEn": "Page size cannot exceed 100 items.",
       "messageUr": "ایک صفحے میں 100 سے زیادہ آئٹمز کی درخواست نہیں کی جا سکتی۔",
       "clientAction": "Reduce limit to 100 or fewer."
+    },
+    {
+      "code": "INSUFFICIENT_SCOPE",
+      "httpStatus": 403,
+      "availability": "current",
+      "meaning": "OAuth2 API client token lacks the required FHIR scope",
+      "when": "An api_client token calls a FHIR endpoint without the required scope (fhir:read or fhir:write)",
+      "messageEn": "Your API client does not have the required scope for this action.",
+      "messageUr": "آپ کے API کلائنٹ کے پاس اس عمل کے لیے مطلوبہ اجازت (اسکوپ) موجود نہیں ہے۔",
+      "clientAction": "Use an API client provisioned with the required scope."
+    },
+    {
+      "code": "FHIR_VALIDATION_ERROR",
+      "httpStatus": 400,
+      "availability": "current",
+      "meaning": "Submitted FHIR R4 resource failed structural or code validation",
+      "when": "A FHIR ingestion request has an invalid resourceType, patient reference, or missing required fields",
+      "messageEn": "The submitted FHIR resource is invalid or incomplete.",
+      "messageUr": "جمع کرایا گیا FHIR ریسورس درست نہیں یا نامکمل ہے۔",
+      "clientAction": "Check OperationOutcome issues and fix the submitted FHIR resource."
     }
   ]
 }

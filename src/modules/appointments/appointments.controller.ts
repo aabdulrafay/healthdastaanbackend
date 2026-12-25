@@ -35,9 +35,12 @@ import {
   CompleteAppointmentDto,
   CreateAppointmentDto,
   CreateSlotsDto,
+  FrontDeskBookAppointmentDto,
   QueryDoctorAppointmentsDto,
+  QueryOrgAppointmentsDto,
   QueryPatientAppointmentsDto,
   QuerySlotsDto,
+  RescheduleAppointmentDto,
 } from './dto';
 
 @ApiTags('Appointments')
@@ -82,7 +85,7 @@ export class AppointmentsController {
   }
 
   @Post(':id/cancel')
-  @Roles('patient', 'practitioner')
+  @Roles('patient', 'practitioner', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'id', description: 'Appointment UUID' })
   @ApiOperation({ summary: 'Cancel an appointment before its start time and release the slot' })
@@ -126,6 +129,66 @@ export class AppointmentsController {
     @Req() req: Request,
   ) {
     const data = await this.appointmentsService.completeAppointment(user, id, dto, req.ip);
+    return envelope(data, req);
+  }
+
+  @Post(':id/reschedule')
+  @Roles('patient', 'practitioner', 'org_owner', 'org_admin', 'org_front_desk')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'id', description: 'Appointment UUID' })
+  @ApiOperation({ summary: 'Reschedule an active appointment to another open clinic slot' })
+  async reschedule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RescheduleAppointmentDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.rescheduleAppointment(user, id, dto, req.ip);
+    return envelope(data, req);
+  }
+}
+
+@ApiTags('Clinic & Front-Desk Scheduling')
+@ApiBearerAuth('JWT')
+@UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard)
+@Roles('org_owner', 'org_admin', 'org_front_desk', 'practitioner')
+@RequireFeatureFlag('appointments')
+@Controller('organizations/me')
+export class OrgAppointmentsController {
+  constructor(private readonly appointmentsService: AppointmentsService) {}
+
+  @Get('slots')
+  @ApiOperation({ summary: 'List clinic availability slots across practitioners (paginated)' })
+  async listClinicSlots(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryOrgAppointmentsDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.listOrgSlots(user, query);
+    return envelope(data, req);
+  }
+
+  @Get('appointments')
+  @ApiOperation({ summary: 'List clinic appointments without clinical records (paginated)' })
+  async listClinicAppointments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QueryOrgAppointmentsDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.listOrgAppointments(user, query);
+    return envelope(data, req);
+  }
+
+  @Post('appointments')
+  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Book a patient into a clinic slot via front desk' })
+  async bookClinicAppointment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: FrontDeskBookAppointmentDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.bookClinicAppointment(user, dto, req.ip);
     return envelope(data, req);
   }
 }

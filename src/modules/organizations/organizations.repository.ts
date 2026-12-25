@@ -338,4 +338,328 @@ export class OrganizationsRepository {
       },
     });
   }
+
+  async rotateApiClientSecret(id: string, secretHash: string): Promise<ApiClient> {
+    return this.prisma.apiClient.update({
+      where: { id },
+      data: { secretHash },
+    });
+  }
+
+  // ============================================================================
+  // 5. Organization Profile, Staff Members, Practitioner Affiliations, Departments & Services
+  // ============================================================================
+
+  async findOrganizationOverview(organizationId: string) {
+    return this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      include: {
+        _count: {
+          select: {
+            members: true,
+            practitionerRoles: true,
+            departments: true,
+            services: true,
+            apiClients: true,
+          },
+        },
+      },
+    });
+  }
+
+  async findUserByEmail(email: string) {
+    return this.prisma.user.findUnique({
+      where: { email: email.toLowerCase().trim() },
+      include: { practitioner: true },
+    });
+  }
+
+  async findMemberById(memberId: string) {
+    return this.prisma.organizationMember.findUnique({
+      where: { id: memberId },
+      include: {
+        user: { select: { id: true, email: true } },
+        department: { select: { id: true, name: true, code: true } },
+      },
+    });
+  }
+
+  async findMemberByUserAndOrg(userId: string, organizationId: string) {
+    return this.prisma.organizationMember.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+    });
+  }
+
+  async countActiveOwners(organizationId: string): Promise<number> {
+    return this.prisma.organizationMember.count({
+      where: {
+        organizationId,
+        staffRole: 'owner',
+        status: 'active',
+      },
+    });
+  }
+
+  async listMembersByOrg(organizationId: string, query?: { page?: number; limit?: number; search?: string }) {
+    const page = Math.max(1, query?.page ?? 1);
+    const rawLimit = query?.limit ?? 20;
+    if (rawLimit > 100) {
+      const { BadRequestException } = await import('@nestjs/common');
+      throw new BadRequestException({ errorCode: 'PAGINATION_LIMIT_EXCEEDED', message: 'Page size cannot exceed 100.' });
+    }
+    const limit = Math.max(1, rawLimit);
+    const skip = (page - 1) * limit;
+    const where: Prisma.OrganizationMemberWhereInput = { organizationId };
+    if (query?.search?.trim()) {
+      const q = query.search.trim();
+      where.user = {
+        OR: [
+          { email: { contains: q, mode: 'insensitive' } },
+          { practitioner: { givenName: { contains: q, mode: 'insensitive' } } },
+          { practitioner: { familyName: { contains: q, mode: 'insensitive' } } },
+        ],
+      };
+    }
+
+    const [total, data] = await Promise.all([
+      this.prisma.organizationMember.count({ where }),
+      this.prisma.organizationMember.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        include: {
+          user: { select: { id: true, email: true, phone: true, status: true, practitioner: { select: { givenName: true, familyName: true } }, patient: { select: { givenName: true, familyName: true } } } },
+          department: { select: { id: true, name: true, code: true } },
+        },
+      }),
+    ]);
+
+    return {
+      data,
+      meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
+    };
+  }
+
+  async upsertOrgMember(data: {
+    userId: string;
+    organizationId: string;
+    staffRole: any;
+    status: any;
+    departmentId?: string | null;
+    invitedByUserId?: string;
+    invitedAt?: Date;
+  }) {
+    return this.prisma.organizationMember.upsert({
+      where: { userId_organizationId: { userId: data.userId, organizationId: data.organizationId } },
+      create: {
+        userId: data.userId,
+        organizationId: data.organizationId,
+        staffRole: data.staffRole,
+        status: data.status,
+        departmentId: data.departmentId ?? null,
+        invitedByUserId: data.invitedByUserId ?? null,
+        invitedAt: data.invitedAt ?? new Date(),
+      },
+      update: {
+        staffRole: data.staffRole,
+        status: data.status,
+        departmentId: data.departmentId ?? undefined,
+        deactivatedAt: data.status === 'active' ? null : undefined,
+      },
+      include: {
+        user: { select: { id: true, email: true, phone: true, status: true, practitioner: { select: { givenName: true, familyName: true } }, patient: { select: { givenName: true, familyName: true } } } },
+        department: { select: { id: true, name: true, code: true } },
+      },
+    });
+  }
+
+  async updateOrgMember(memberId: string, data: Prisma.OrganizationMemberUncheckedUpdateInput) {
+    return this.prisma.organizationMember.update({
+      where: { id: memberId },
+      data,
+      include: {
+        user: { select: { id: true, email: true, phone: true, status: true, practitioner: { select: { givenName: true, familyName: true } }, patient: { select: { givenName: true, familyName: true } } } },
+        department: { select: { id: true, name: true, code: true } },
+      },
+    });
+  }
+
+  async listPractitionerRolesByOrg(organizationId: string, query?: { page?: number; limit?: number }) {
+    const page = Math.max(1, query?.page ?? 1);
+    const rawLimit = query?.limit ?? 20;
+    if (rawLimit > 100) {
+      const { BadRequestException } = await import('@nestjs/common');
+      throw new BadRequestException({ errorCode: 'PAGINATION_LIMIT_EXCEEDED', message: 'Page size cannot exceed 100.' });
+    }
+    const limit = Math.max(1, rawLimit);
+    const skip = (page - 1) * limit;
+    const where = { organizationId };
+
+    const [total, data] = await Promise.all([
+      this.prisma.practitionerRole.count({ where }),
+      this.prisma.practitionerRole.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        include: {
+          practitioner: {
+            include: { user: { select: { id: true, email: true } } },
+          },
+          department: { select: { id: true, name: true, code: true } },
+        },
+      }),
+    ]);
+
+    return {
+      data,
+      meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
+    };
+  }
+
+  async upsertPractitionerAffiliation(data: {
+    practitionerId: string;
+    organizationId: string;
+    specialtyCode: string;
+    departmentId?: string | null;
+    serviceMode?: any;
+    feeAmount?: number | null;
+    feeNightAmount?: number | null;
+  }) {
+    return this.prisma.practitionerRole.upsert({
+      where: {
+        practitionerId_organizationId_specialtyCode: {
+          practitionerId: data.practitionerId,
+          organizationId: data.organizationId,
+          specialtyCode: data.specialtyCode,
+        },
+      },
+      create: {
+        practitionerId: data.practitionerId,
+        organizationId: data.organizationId,
+        specialtyCode: data.specialtyCode,
+        languages: ['en', 'ur'],
+        departmentId: data.departmentId ?? null,
+        serviceMode: data.serviceMode ?? 'both',
+        feeAmount: data.feeAmount ?? null,
+        feeNightAmount: data.feeNightAmount ?? null,
+        isActive: true,
+      },
+      update: {
+        departmentId: data.departmentId ?? undefined,
+        serviceMode: data.serviceMode ?? undefined,
+        feeAmount: data.feeAmount ?? undefined,
+        feeNightAmount: data.feeNightAmount ?? undefined,
+        isActive: true,
+      },
+      include: {
+        practitioner: {
+          include: { user: { select: { id: true, email: true } } },
+        },
+        department: { select: { id: true, name: true, code: true } },
+      },
+    });
+  }
+
+  async findPractitionerRoleById(roleId: string) {
+    return this.prisma.practitionerRole.findUnique({
+      where: { id: roleId },
+      include: {
+        practitioner: { include: { user: { select: { id: true, email: true } } } },
+        department: { select: { id: true, name: true, code: true } },
+      },
+    });
+  }
+
+  async updatePractitionerRole(roleId: string, data: Prisma.PractitionerRoleUncheckedUpdateInput) {
+    return this.prisma.practitionerRole.update({
+      where: { id: roleId },
+      data,
+      include: {
+        practitioner: { include: { user: { select: { id: true, email: true } } } },
+        department: { select: { id: true, name: true, code: true } },
+      },
+    });
+  }
+
+  async listDepartmentsByOrg(organizationId: string, query?: { page?: number; limit?: number }) {
+    const page = Math.max(1, query?.page ?? 1);
+    const rawLimit = query?.limit ?? 20;
+    if (rawLimit > 100) {
+      const { BadRequestException } = await import('@nestjs/common');
+      throw new BadRequestException({ errorCode: 'PAGINATION_LIMIT_EXCEEDED', message: 'Page size cannot exceed 100.' });
+    }
+    const limit = Math.max(1, rawLimit);
+    const skip = (page - 1) * limit;
+    const where = { organizationId };
+    const [total, data] = await Promise.all([
+      this.prisma.department.count({ where }),
+      this.prisma.department.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        include: {
+          _count: { select: { members: true, practitionerRoles: true, services: true } },
+        },
+      }),
+    ]);
+    return { data, meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) } };
+  }
+
+  async findDepartmentById(id: string) {
+    return this.prisma.department.findUnique({ where: { id } });
+  }
+
+  async createDepartment(data: Prisma.DepartmentUncheckedCreateInput) {
+    return this.prisma.department.create({ data });
+  }
+
+  async updateDepartment(id: string, data: Prisma.DepartmentUncheckedUpdateInput) {
+    return this.prisma.department.update({ where: { id }, data });
+  }
+
+  async listServicesByOrg(organizationId: string, query?: { page?: number; limit?: number; departmentId?: string }) {
+    const page = Math.max(1, query?.page ?? 1);
+    const rawLimit = query?.limit ?? 20;
+    if (rawLimit > 100) {
+      const { BadRequestException } = await import('@nestjs/common');
+      throw new BadRequestException({ errorCode: 'PAGINATION_LIMIT_EXCEEDED', message: 'Page size cannot exceed 100.' });
+    }
+    const limit = Math.max(1, rawLimit);
+    const skip = (page - 1) * limit;
+    const where: Prisma.OrganizationServiceWhereInput = { organizationId };
+    if (query?.departmentId) where.departmentId = query.departmentId;
+    const [total, data] = await Promise.all([
+      this.prisma.organizationService.count({ where }),
+      this.prisma.organizationService.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        include: { department: { select: { id: true, name: true, code: true } } },
+      }),
+    ]);
+    return { data, meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) } };
+  }
+
+  async findServiceById(id: string) {
+    return this.prisma.organizationService.findUnique({ where: { id } });
+  }
+
+  async createOrgService(data: Prisma.OrganizationServiceUncheckedCreateInput) {
+    return this.prisma.organizationService.create({
+      data,
+      include: { department: { select: { id: true, name: true, code: true } } },
+    });
+  }
+
+  async updateOrgService(id: string, data: Prisma.OrganizationServiceUncheckedUpdateInput) {
+    return this.prisma.organizationService.update({
+      where: { id },
+      data,
+      include: { department: { select: { id: true, name: true, code: true } } },
+    });
+  }
 }

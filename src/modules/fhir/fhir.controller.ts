@@ -1,7 +1,9 @@
 import {
+  Body,
   Controller,
   Get,
   Param,
+  Post,
   UseGuards,
   HttpStatus,
   ParseUUIDPipe,
@@ -18,13 +20,15 @@ import { Response } from 'express';
 import { FhirService } from './fhir.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
+import { ScopesGuard } from 'src/common/guards/scopes.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
+import { RequireScopes } from 'src/common/decorators/require-scopes.decorator';
 import { CurrentUser, AuthenticatedUser } from 'src/common/decorators/current-user.decorator';
 import { ErrorResponseDto } from 'src/common/dto/api-response.dto';
 
 @ApiTags('FHIR Interoperability (HL7 FHIR R4)')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ScopesGuard)
 @Controller('fhir')
 export class FhirController {
   constructor(private readonly fhirService: FhirService) {}
@@ -64,7 +68,8 @@ export class FhirController {
   }
 
   @Get('patients/:id/\\$everything')
-  @Roles('practitioner', 'org_staff')
+  @Roles('practitioner', 'org_staff', 'api_client')
+  @RequireScopes('fhir:read')
   @ApiOperation({
     summary: 'Export Consented Patient Record ($everything)',
     description:
@@ -88,7 +93,8 @@ export class FhirController {
   }
 
   @Get(':resourceType/:id')
-  @Roles('patient', 'practitioner', 'org_staff')
+  @Roles('patient', 'practitioner', 'org_staff', 'api_client')
+  @RequireScopes('fhir:read')
   @ApiOperation({
     summary: 'Get Single FHIR Resource',
     description:
@@ -108,5 +114,26 @@ export class FhirController {
     const resource = await this.fhirService.exportSingleFhirResource(user, resourceType, id);
     res.setHeader('Content-Type', 'application/fhir+json');
     return res.status(HttpStatus.OK).json(resource);
+  }
+
+  @Post(':resourceType')
+  @Roles('api_client', 'org_staff', 'practitioner')
+  @RequireScopes('fhir:write')
+  @ApiOperation({
+    summary: 'Ingest a FHIR R4 clinical resource (Observation, Condition, AllergyIntolerance, MedicationStatement, DocumentReference)',
+  })
+  @ApiParam({ name: 'resourceType', description: 'FHIR Resource Type', example: 'Observation' })
+  @ApiResponse({ status: 201, description: 'FHIR R4 Resource persisted and queued for HAPI sync' })
+  @ApiResponse({ status: 400, description: 'OperationOutcome validation error' })
+  @ApiResponse({ status: 403, description: 'OperationOutcome missing consent or scope' })
+  async ingestResource(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('resourceType') resourceType: string,
+    @Body() payload: Record<string, any>,
+    @Res() res: Response,
+  ) {
+    const created = await this.fhirService.ingestFhirResource(user, resourceType, payload);
+    res.setHeader('Content-Type', 'application/fhir+json');
+    return res.status(HttpStatus.CREATED).json(created);
   }
 }
