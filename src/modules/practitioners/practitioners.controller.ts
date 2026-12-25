@@ -30,6 +30,7 @@ import { PractitionersService } from './practitioners.service';
 import {
   QueryDirectoryPractitionersDto,
   UpdatePractitionerProfileDto,
+  CreateClinicDto,
 } from './dto/practitioners.dto';
 import {
   ALLOWED_PRACTITIONER_CREDENTIAL_DOC_TYPES,
@@ -59,6 +60,25 @@ export class PractitionersController {
   @ApiResponse({ status: 403, description: 'Approved practitioner role required', type: ErrorResponseDto })
   async getMe(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
     const data = await this.practitionersService.getMyProfile(user);
+    return envelope(data, req);
+  }
+
+  @Get('me/clinics')
+  @ApiOperation({ summary: 'List clinics owned or affiliated by the authenticated practitioner' })
+  async listMyClinics(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const data = await this.practitionersService.listMyClinics(user);
+    return envelope(data, req);
+  }
+
+  @Post('me/clinics')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a new doctor-owned clinic' })
+  async createClinic(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateClinicDto,
+    @Req() req: Request,
+  ) {
+    const data = await this.practitionersService.createClinic(user, dto, req.ip);
     return envelope(data, req);
   }
 

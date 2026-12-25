@@ -770,3 +770,15 @@ The base payment table uses forced RLS. An owning patient can read own rows. Aud
 ### B6 qualification changes
 
 A retained `practitioner_qualifications` row keeps its `qualification_year` unless an approved request supplies a valid replacement. A new or changed year must respect the practitioner's date of birth and current-year bound. The request preserves prior qualification codes and years in its encrypted snapshot. Clinical reference records remain unseeded. See the [B6 migration package](../05-quality/reports/CR-02_MIGRATION_REVIEW.md).
+
+
+### G1–G3 Organizations, Departments, Services & Clinics (2026-12-25)
+
+| Table / Enum | Column / Value | Description |
+|---|---|---|
+| `OrgStaffRole` | `front_desk`, `practitioner` | Extended enum for clinic front-desk schedulers and affiliated practitioners alongside `owner`, `admin`, `staff`. |
+| `organization_members` | `department_id`, `invited_by_user_id`, `invited_at`, `deactivated_at` | Optional department assignment and invite/deactivation audit metadata. |
+| `practitioner_roles` | `department_id` | Optional department assignment visible to the practitioner via `/v1/practitioners/me`. |
+| `departments` | `id`, `organization_id`, `name`, `code`, `description`, `is_active`, `created_at`, `updated_at` | Organization clinical departments with forced RLS. |
+| `organization_services` | `id`, `organization_id`, `department_id`, `name`, `code`, `fee_amount`, `is_active`, `created_at`, `updated_at` | Organization services optionally linked to a department with forced RLS. |
+| `appointments` | `service_id`, `booked_by_user_id` | Nullable service reference and user ID of front-desk/patient creator. |

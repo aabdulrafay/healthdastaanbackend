@@ -236,8 +236,18 @@ export class ConsentRepository {
 
     if (filters.status) {
       where.status = filters.status;
+      if (filters.status === ConsentStatus.active) {
+        const now = new Date();
+        where.withdrawnAt = null;
+        where.periodStart = { lte: now };
+        where.periodEnd = { gt: now };
+      }
     } else {
+      const now = new Date();
       where.status = ConsentStatus.active;
+      where.withdrawnAt = null;
+      where.periodStart = { lte: now };
+      where.periodEnd = { gt: now };
     }
 
     if (filters.dataType) where.dataType = filters.dataType;

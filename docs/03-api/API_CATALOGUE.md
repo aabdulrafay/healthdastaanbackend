@@ -270,3 +270,30 @@ The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appoin
 - **Cursor-based growing lists** (`audit-logs`, `access-log/me`, `consultation-requests`, `appointment-requests`): `?cursor=<opaque>&limit=20` (max `100`). Returns `{ data, meta: { nextCursor, limit } }` (with `page` fallback preserved where existing admin tables use page numbers).
 - **Limit enforcement:** Requests with `limit > 100` are rejected with `400 PAGINATION_LIMIT_EXCEEDED` (English and Urdu in `ERROR_CATALOGUE.md` and `error-codes.json`).
 - **Small fixed-list exceptions:** `/v1/features`, `/v1/admin/feature-flags`, `/v1/admin/settings`, `/v1/reference/*`, `/v1/auth/sessions`, `/v1/phr/observations/latest`, `/v1/phr/me/identifiers`, and `/v1/phr/me/contacts` remain unpaginated because they are small bounded per-user or system-configuration sets.
+
+
+## FYP-I Gaps G1–G6 Endpoints (2026-12-25)
+
+| Method | Path | Caller / Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/v1/organizations/me` | `@Roles('org_staff')` | Returns active organization memberships and staff roles for the signed-in user. |
+| `GET` | `/v1/organizations/me/members` | `@Roles('org_staff')` | Paginated organization staff list (`owner`, `admin`, `front_desk`, `practitioner`, `staff`). |
+| `POST` | `/v1/organizations/me/members` | `org_staff` (`owner`/`admin`) | Add/invite registered user to organization with role & optional department (audited). |
+| `PATCH` | `/v1/organizations/me/members/:memberId` | `org_staff` (`owner`/`admin`) | Update member `staffRole`, `departmentId`, or `status` (`active`/`suspended`) (audited). |
+| `GET` | `/v1/organizations/me/practitioners` | `@Roles('org_staff')` | Paginated list of practitioners affiliated with the organization. |
+| `POST` | `/v1/organizations/me/practitioners` | `org_staff` (`owner`/`admin`) | Affiliate an approved practitioner with the organization and optional department (audited). |
+| `PATCH` | `/v1/organizations/me/practitioners/:roleId` | `org_staff` (`owner`/`admin`) | Update affiliated practitioner `departmentId`, `specialtyCode`, or `isActive` (audited). |
+| `GET` | `/v1/organizations/me/departments` | `@Roles('org_staff')` | Paginated organization departments. |
+| `POST` | `/v1/organizations/me/departments` | `org_staff` (`owner`/`admin`) | Create a department (`name`, `code`, `description`). |
+| `PATCH` | `/v1/organizations/me/departments/:id` | `org_staff` (`owner`/`admin`) | Update or deactivate/reactivate a department. |
+| `GET` | `/v1/organizations/me/services` | `@Roles('org_staff')` | Paginated organization services. |
+| `POST` | `/v1/organizations/me/services` | `org_staff` (`owner`/`admin`) | Create a service linked optionally to a department with `feeAmount`. |
+| `PATCH` | `/v1/organizations/me/services/:id` | `org_staff` (`owner`/`admin`) | Update or deactivate/reactivate a service. |
+| `POST` | `/v1/organizations/me/api-clients/:id/rotate` | `org_staff` (`owner`/`admin`) | Rotate an API client's secret (returns new secret once, invalidates old secret immediately, audited). |
+| `GET` | `/v1/practitioners/me/clinics` | `@Roles('practitioner')` | List doctor-owned clinics where the practitioner is owner/affiliated. |
+| `POST` | `/v1/practitioners/me/clinics` | `@Roles('practitioner')` | Create a doctor-owned clinic (`verified` for approved practitioner) + owner membership + practitioner role. |
+| `GET` | `/v1/organizations/me/slots` | `org_staff` (`owner`/`admin`/`front_desk`) | Paginated clinic availability slots across organization practitioners. |
+| `GET` | `/v1/organizations/me/appointments` | `org_staff` (`owner`/`admin`/`front_desk`) | Paginated clinic appointments (non-clinical metadata only). |
+| `POST` | `/v1/organizations/me/appointments` | `org_staff` (`owner`/`admin`/`front_desk`) | Front-desk booking of a patient into an open clinic slot. |
+| `POST` | `/v1/appointments/:id/reschedule` | Patient, assigned doctor, or org `front_desk`/`admin`/`owner` | Atomically reschedule a booked/pending appointment to another open slot. |
+| `POST` | `/v1/fhir/:resourceType` | `api_client` (`fhir:write`) | External FHIR R4 ingestion (`Observation`, `Condition`, `AllergyIntolerance`, `MedicationStatement`, `DocumentReference`) with `OperationOutcome` validation, active consent check, and HAPI outbox queuing. |

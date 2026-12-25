@@ -482,6 +482,7 @@ export class AuthController {
   // POST /v1/auth/client-credentials
   // ============================================================================
   @Post('client-credentials')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'OAuth2 Client Credentials Grant for system-to-system integrations',

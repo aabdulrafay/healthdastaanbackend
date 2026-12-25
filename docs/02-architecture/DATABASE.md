@@ -183,3 +183,8 @@ The migration uses one transaction. If it fails, the DDL is rolled back. If appl
 ### B6 reference data and record lifecycle
 
 The [B6 migration package](../05-quality/reports/CR-02_MIGRATION_REVIEW.md) contains two ordered additive migrations. The first commits the new identifier enum value. The second installs reference and lifecycle schema, checks, indexes and fail-closed RLS in one transaction. Legacy data must be reviewed with the separate read-only preflight. Clinical mapping activation and migration execution require separate approval.
+
+
+### G1–G3 Organization Staff, Departments, Services & Clinics (`20261225105500_org_staff_departments_clinics`)
+
+Additive migration adding `front_desk` and `practitioner` to `OrgStaffRole`, creating `departments` and `organization_services` with forced organization-scoped RLS policies, and adding nullable foreign-key/audit columns on `organization_members`, `practitioner_roles`, and `appointments`. Recovery note: if a rollback is ever required, drop the two new tables and nullable columns only after verifying zero rows depend on them; existing enum values in `OrgStaffRole` remain safe and unused.

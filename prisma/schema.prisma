@@ -64,6 +64,8 @@ enum OrgStaffRole {
   owner
   admin
   staff
+  front_desk
+  practitioner
 }
 
 enum Gender {
@@ -920,27 +922,75 @@ model Organization {
   reminders              Reminder[]
   lifestyleLogs          LifestyleLog[]
   profileChangeRequests  ProfileChangeRequest[]
+  departments            Department[]
+  services               OrganizationService[]
 
   @@index([parentOrganizationId])
   @@map("organizations")
 }
 
+model Department {
+  id             String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @map("name")
+  code           String?  @map("code")
+  description    String?  @map("description")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization      Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  members           OrganizationMember[]
+  practitionerRoles PractitionerRole[]
+  services          OrganizationService[]
+
+  @@index([organizationId, isActive], map: "departments_org_active_idx")
+  @@map("departments")
+}
+
+model OrganizationService {
+  id             String   @id @default(uuid()) @map("id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  departmentId   String?  @map("department_id") @db.Uuid
+  name           String   @map("name")
+  code           String?  @map("code")
+  description    String?  @map("description")
+  feeAmount      Decimal? @map("fee_amount") @db.Decimal(10, 2)
+  feeCurrency    String   @default("PKR") @map("fee_currency")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, isActive], map: "organization_services_org_active_idx")
+  @@index([departmentId], map: "organization_services_dept_idx")
+  @@map("organization_services")
+}
+
 model OrganizationMember {
-  id             String       @id @default(uuid()) @map("id") @db.Uuid
-  userId         String       @map("user_id") @db.Uuid
-  organizationId String       @map("organization_id") @db.Uuid
-  staffRole      OrgStaffRole @map("staff_role")
-  status         MemberStatus @default(invited) @map("status")
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String       @id @default(uuid()) @map("id") @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  organizationId  String       @map("organization_id") @db.Uuid
+  staffRole       OrgStaffRole @map("staff_role")
+  status          MemberStatus @default(invited) @map("status")
+  departmentId    String?      @map("department_id") @db.Uuid
+  invitedByUserId String?      @map("invited_by_user_id") @db.Uuid
+  invitedAt       DateTime?    @map("invited_at") @db.Timestamptz(6)
+  deactivatedAt   DateTime?    @map("deactivated_at") @db.Timestamptz(6)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
   user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
   @@unique([userId, organizationId])
   @@index([userId])
   @@index([organizationId])
+  @@index([departmentId], map: "organization_members_dept_idx")
   @@map("organization_members")
 }
 
@@ -1146,6 +1196,7 @@ model PractitionerRole {
   feeAmount      Decimal?    @map("fee_amount") @db.Decimal(10, 2)
   feeNightAmount Decimal?    @map("fee_night_amount") @db.Decimal(10, 2)
   feeCurrency    String      @default("PKR") @map("fee_currency")
+  departmentId   String?     @map("department_id") @db.Uuid
   isActive       Boolean     @default(true) @map("is_active")
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1153,6 +1204,7 @@ model PractitionerRole {
   // Relations
   practitioner       Practitioner        @relation(fields: [practitionerId], references: [id], onDelete: Restrict)
   organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department         Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   encounters         Encounter[]
   medicationRequests MedicationRequest[]
   availabilitySlots  AvailabilitySlot[]
@@ -1580,6 +1632,8 @@ model AvailabilitySlot {
   endTime            DateTime        @map("end_time") @db.Timestamptz(6)
   slotType           AppointmentType @default(in_person) @map("slot_type")
   meetingLink        String?         @map("meeting_link")
+  departmentId       String?         @map("department_id") @db.Uuid
+  serviceId          String?         @map("service_id") @db.Uuid
   isBooked           Boolean         @default(false) @map("is_booked")
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1602,6 +1656,9 @@ model Appointment {
   patientId          String            @map("patient_id") @db.Uuid
   practitionerRoleId String            @map("practitioner_role_id") @db.Uuid
   slotId             String?           @map("slot_id") @db.Uuid
+  departmentId       String?           @map("department_id") @db.Uuid
+  serviceId          String?           @map("service_id") @db.Uuid
+  bookedByUserId     String?           @map("booked_by_user_id") @db.Uuid
   status             AppointmentStatus @map("status")
   appointmentType    AppointmentType   @map("appointment_type")
   reason             String?           @map("reason")

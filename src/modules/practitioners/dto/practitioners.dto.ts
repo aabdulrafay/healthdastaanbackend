@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -97,4 +97,29 @@ export class QueryDirectoryPractitionersDto {
   @Min(1)
   @Max(100)
   limit?: number;
+}
+
+export class CreateClinicDto {
+  @ApiProperty({ example: 'Islamabad Mental Wellness Clinic' })
+  @IsString()
+  @MaxLength(150)
+  name!: string;
+
+  @ApiPropertyOptional({ example: 'Islamabad' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  city?: string;
+
+  @ApiPropertyOptional({ example: 'F-7 Markaz, Street 12' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string;
+
+  @ApiPropertyOptional({ example: '+923001234567' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  contactPhone?: string;
 }
