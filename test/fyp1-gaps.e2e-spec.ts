@@ -56,14 +56,16 @@ describe('FYP-I Gaps G1-G6 Integration (e2e)', () => {
     const rawRefresh = `fyp1_refresh_${crypto.randomUUID()}`;
     const tokenHash = crypto.createHash('sha256').update(rawRefresh).digest('hex');
 
-    await prisma.refreshToken.create({
-      data: {
-        userId,
-        tokenHash,
-        familyId,
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      },
-    });
+    await prisma.withContext({ systemContext: true }, (tx) =>
+      tx.refreshToken.create({
+        data: {
+          userId,
+          tokenHash,
+          familyId,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      }),
+    );
 
     return jwtService.sign({
       sub: userId,
@@ -87,130 +89,132 @@ describe('FYP-I Gaps G1-G6 Integration (e2e)', () => {
     jwtService = app.get(JwtService);
     passwordHash = await bcrypt.hash(password, 10);
 
-    // 1. Seed verified org + owner
-    const owner = await prisma.user.create({
-      data: {
-        email: `test.owner.${runId}@healthdastaan.local`,
-        phone: `+92300${Math.floor(1000000 + Math.random() * 8999999)}`,
-        passwordHash,
-        role: UserRole.org_staff,
-        status: UserStatus.active,
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    orgOwnerUserId = owner.id;
+    await prisma.withContext({ systemContext: true }, async (tx) => {
+      // 1. Seed verified org + owner
+      const owner = await tx.user.create({
+        data: {
+          email: `test.owner.${runId}@healthdastaan.local`,
+          phone: `+92300${Math.floor(1000000 + Math.random() * 8999999)}`,
+          passwordHash,
+          role: UserRole.org_staff,
+          status: UserStatus.active,
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      orgOwnerUserId = owner.id;
 
-    const org = await prisma.organization.create({
-      data: {
-        name: `Test Clinic ${runId}`,
-        typeCode: 'clinic',
-        address: '100 Test Road, Islamabad',
-        city: 'Islamabad',
-        status: OrganizationStatus.verified,
-        contactEmail: owner.email,
-        country: 'PK',
-      },
-    });
-    orgId = org.id;
+      const org = await tx.organization.create({
+        data: {
+          name: `Test Clinic ${runId}`,
+          typeCode: 'clinic',
+          address: '100 Test Road, Islamabad',
+          city: 'Islamabad',
+          status: OrganizationStatus.verified,
+          contactEmail: owner.email,
+          country: 'PK',
+        },
+      });
+      orgId = org.id;
 
-    const otherOrg = await prisma.organization.create({
-      data: {
-        name: `Other Clinic ${runId}`,
-        typeCode: 'clinic',
-        status: OrganizationStatus.verified,
-        contactEmail: `test.other.${runId}@healthdastaan.local`,
-        country: 'PK',
-      },
-    });
-    otherOrgId = otherOrg.id;
+      const otherOrg = await tx.organization.create({
+        data: {
+          name: `Other Clinic ${runId}`,
+          typeCode: 'clinic',
+          status: OrganizationStatus.verified,
+          contactEmail: `test.other.${runId}@healthdastaan.local`,
+          country: 'PK',
+        },
+      });
+      otherOrgId = otherOrg.id;
 
-    await prisma.organizationMember.create({
-      data: {
-        userId: orgOwnerUserId,
-        organizationId: orgId,
-        staffRole: 'owner',
-        status: 'active',
-      },
-    });
+      await tx.organizationMember.create({
+        data: {
+          userId: orgOwnerUserId,
+          organizationId: orgId,
+          staffRole: 'owner',
+          status: 'active',
+        },
+      });
 
-    // 2. Seed front-desk user (not yet added to org)
-    const fd = await prisma.user.create({
-      data: {
-        email: `test.frontdesk.${runId}@healthdastaan.local`,
-        phone: `+92301${Math.floor(1000000 + Math.random() * 8999999)}`,
-        passwordHash,
-        role: UserRole.org_staff,
-        status: UserStatus.active,
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    frontDeskUserId = fd.id;
+      // 2. Seed front-desk user (not yet added to org)
+      const fd = await tx.user.create({
+        data: {
+          email: `test.frontdesk.${runId}@healthdastaan.local`,
+          phone: `+92301${Math.floor(1000000 + Math.random() * 8999999)}`,
+          passwordHash,
+          role: UserRole.org_staff,
+          status: UserStatus.active,
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      frontDeskUserId = fd.id;
 
-    // 3. Seed approved practitioner
-    const docUser = await prisma.user.create({
-      data: {
-        email: `test.doctor.${runId}@healthdastaan.local`,
-        phone: `+92302${Math.floor(1000000 + Math.random() * 8999999)}`,
-        passwordHash,
-        role: UserRole.practitioner,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    doctorUserId = docUser.id;
-    const prac = await prisma.practitioner.create({
-      data: {
-        userId: doctorUserId,
-        givenName: 'Test',
-        familyName: 'Doctor',
-        gender: Gender.male,
-        registrationNumber: `9${Math.floor(1000 + Math.random() * 8999)}-P`,
-        registrationAuthority: 'PMDC',
-        category: 'psychiatrist',
-        qualification: 'MBBS, FCPS Psychiatry',
-        bio: 'Consultant psychiatrist',
-        verificationStatus: ApprovalStatus.approved,
-        verifiedAt: new Date(),
-      },
-    });
-    doctorPractitionerId = prac.id;
+      // 3. Seed approved practitioner
+      const docUser = await tx.user.create({
+        data: {
+          email: `test.doctor.${runId}@healthdastaan.local`,
+          phone: `+92302${Math.floor(1000000 + Math.random() * 8999999)}`,
+          passwordHash,
+          role: UserRole.practitioner,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      doctorUserId = docUser.id;
+      const prac = await tx.practitioner.create({
+        data: {
+          userId: doctorUserId,
+          givenName: 'Test',
+          familyName: 'Doctor',
+          gender: Gender.male,
+          registrationNumber: `9${Math.floor(1000 + Math.random() * 8999)}-P`,
+          registrationAuthority: 'PMDC',
+          category: 'psychiatrist',
+          qualification: 'MBBS, FCPS Psychiatry',
+          bio: 'Consultant psychiatrist',
+          verificationStatus: ApprovalStatus.approved,
+          verifiedAt: new Date(),
+        },
+      });
+      doctorPractitionerId = prac.id;
 
-    // 4. Seed patient
-    const patUser = await prisma.user.create({
-      data: {
-        email: `test.patient.${runId}@healthdastaan.local`,
-        phone: `+92303${Math.floor(1000000 + Math.random() * 8999999)}`,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    patientUserId = patUser.id;
-    const pat = await prisma.patient.create({
-      data: {
-        userId: patientUserId,
-        givenName: 'Test',
-        familyName: 'Patient',
-        gender: Gender.female,
-        dob: new Date('1995-01-01'),
-      },
-    });
-    patientId = pat.id;
-    await prisma.patientIdentifier.create({
-      data: {
-        patientId,
-        idType: 'cnic_hash',
-        system: 'urn:nadra:cnic_hash',
-        value: crypto.createHash('sha256').update(`35202-${runId}-1`).digest('hex'),
-        verifiedStatus: 'verified',
-      },
+      // 4. Seed patient
+      const patUser = await tx.user.create({
+        data: {
+          email: `test.patient.${runId}@healthdastaan.local`,
+          phone: `+92303${Math.floor(1000000 + Math.random() * 8999999)}`,
+          passwordHash,
+          role: UserRole.patient,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      patientUserId = patUser.id;
+      const pat = await tx.patient.create({
+        data: {
+          userId: patientUserId,
+          givenName: 'Test',
+          familyName: 'Patient',
+          gender: Gender.female,
+          dob: new Date('1995-01-01'),
+        },
+      });
+      patientId = pat.id;
+      await tx.patientIdentifier.create({
+        data: {
+          patientId,
+          idType: 'cnic_hash',
+          system: 'urn:nadra:cnic_hash',
+          value: crypto.createHash('sha256').update(`35202-${runId}-1`).digest('hex'),
+          verifiedStatus: 'verified',
+        },
+      });
     });
 
     orgOwnerToken = await issueUserToken(orgOwnerUserId, 'org_staff', ['org_staff', 'org_owner']);
@@ -312,10 +316,12 @@ describe('FYP-I Gaps G1-G6 Integration (e2e)', () => {
       .set('Authorization', `Bearer ${doctorToken}`)
       .send({ feeAmount: 1500, feeCurrency: 'PKR', serviceMode: 'both' })
       .expect(200);
-    await prisma.practitionerRole.updateMany({
-      where: { practitionerId: doctorPractitionerId },
-      data: { feeAmount: 1500 },
-    });
+    await prisma.withContext({ systemContext: true }, (tx) =>
+      tx.practitionerRole.updateMany({
+        where: { practitionerId: doctorPractitionerId },
+        data: { feeAmount: 1500 },
+      }),
+    );
 
     // Add front-desk user to the doctor's clinic
     await request(app.getHttpServer())
@@ -480,9 +486,11 @@ describe('FYP-I Gaps G1-G6 Integration (e2e)', () => {
       .expect(201);
     createdObsId = obsRes.body.id;
 
-    const outboxRow = await prisma.fhirSyncOutbox.findFirst({
-      where: { resourceId: createdObsId, organizationId: orgId },
-    });
+    const outboxRow = await prisma.withContext({ systemContext: true }, (tx) =>
+      tx.fhirSyncOutbox.findFirst({
+        where: { resourceId: createdObsId, organizationId: orgId },
+      }),
+    );
     expect(outboxRow).toBeDefined();
 
     // Grant read consent for vitals, then read back with api_client
