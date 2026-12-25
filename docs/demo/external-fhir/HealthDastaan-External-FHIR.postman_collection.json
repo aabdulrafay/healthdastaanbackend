@@ -1,0 +1,77 @@
+{
+  "info": {
+    "name": "HealthDastaan External FHIR R4 API (Viva Demo)",
+    "_postman_id": "hd-external-fhir-v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://api.healthdastaan.com/v1" },
+    { "key": "clientId", "value": "" },
+    { "key": "clientSecret", "value": "" },
+    { "key": "apiToken", "value": "" },
+    { "key": "patientId", "value": "" },
+    { "key": "patientToken", "value": "" },
+    { "key": "consentId", "value": "" },
+    { "key": "observationId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Get OAuth2 Token (client_credentials)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/client-credentials",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"clientId\": \"{{clientId}}\",\n  \"clientSecret\": \"{{clientSecret}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "2. Submit FHIR R4 Observation",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{apiToken}}" },
+          { "key": "Content-Type", "value": "application/fhir+json" }
+        ],
+        "url": "{{baseUrl}}/fhir/Observation",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"resourceType\": \"Observation\",\n  \"status\": \"final\",\n  \"category\": [{ \"coding\": [{ \"system\": \"http://terminology.hl7.org/CodeSystem/observation-category\", \"code\": \"vital-signs\" }] }],\n  \"code\": { \"coding\": [{ \"system\": \"http://loinc.org\", \"code\": \"8867-4\", \"display\": \"Heart rate\" }] },\n  \"subject\": { \"reference\": \"Patient/{{patientId}}\" },\n  \"valueQuantity\": { \"value\": 76, \"unit\": \"beats/min\", \"system\": \"http://unitsofmeasure.org\", \"code\": \"/min\" }\n}"
+        }
+      }
+    },
+    {
+      "name": "3. Read Observation Back",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{apiToken}}" }],
+        "url": "{{baseUrl}}/fhir/Observation/{{observationId}}"
+      }
+    },
+    {
+      "name": "4. Revoke Patient Consent",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{patientToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/consents/{{consentId}}/withdraw",
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"reason\": \"Viva demo revocation\" }"
+        }
+      }
+    },
+    {
+      "name": "5. Read Observation After Revocation (403)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{apiToken}}" }],
+        "url": "{{baseUrl}}/fhir/Observation/{{observationId}}"
+      }
+    }
+  ]
+}

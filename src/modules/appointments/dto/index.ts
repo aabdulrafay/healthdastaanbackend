@@ -219,6 +219,77 @@ export class CancelAppointmentDto {
   reason!: string;
 }
 
+export class RescheduleAppointmentDto {
+  @ApiProperty({ description: 'New available slot UUID' })
+  @IsUUID()
+  newSlotId!: string;
+
+  @ApiPropertyOptional({ example: 'Patient requested afternoon slot' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
+export class FrontDeskBookAppointmentDto {
+  @ApiPropertyOptional({ description: 'Organization UUID' })
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+
+  @ApiProperty({ description: 'Available slot UUID' })
+  @IsUUID()
+  slotId!: string;
+
+  @ApiPropertyOptional({ description: 'Patient UUID' })
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
+
+  @ApiPropertyOptional({ description: 'Patient email if patientId is omitted' })
+  @IsOptional()
+  @IsString()
+  patientEmail?: string;
+
+  @ApiPropertyOptional({ description: 'Visit reason (non-clinical administrative note)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  @ApiPropertyOptional({ description: 'Optional organization service UUID' })
+  @IsOptional()
+  @IsUUID()
+  serviceId?: string;
+}
+
+export class QueryOrgAppointmentsDto {
+  @ApiPropertyOptional({ description: 'Organization UUID' })
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+
+  @ApiPropertyOptional({ enum: AppointmentStatus })
+  @IsOptional()
+  @IsEnum(AppointmentStatus)
+  status?: AppointmentStatus;
+
+  @ApiPropertyOptional({ example: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ example: 20, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
 export class CompleteAppointmentDto {
   @ApiPropertyOptional({ example: 'Consultation completed; vitals reviewed and advice given.' })
   @IsOptional()

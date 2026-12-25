@@ -4,6 +4,7 @@ import { FeatureFlagsModule } from '../feature-flags';
 import {
   AppointmentsController,
   DirectorySlotsController,
+  OrgAppointmentsController,
   PractitionersAppointmentsController,
 } from './appointments.controller';
 import {
@@ -24,6 +25,7 @@ import { ProfileCompletionGuard } from 'src/common/guards/profile-completion.gua
   controllers: [
     AppointmentsController,
     PractitionersAppointmentsController,
+    OrgAppointmentsController,
     DirectorySlotsController,
     PractitionerAvailabilityController,
     DirectoryAvailabilityController,
