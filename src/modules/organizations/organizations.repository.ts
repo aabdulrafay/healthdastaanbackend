@@ -593,31 +593,42 @@ export class OrganizationsRepository {
     const limit = Math.max(1, rawLimit);
     const skip = (page - 1) * limit;
     const where = { organizationId };
-    const [total, data] = await Promise.all([
-      this.prisma.department.count({ where }),
-      this.prisma.department.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip,
-        take: limit,
-        include: {
-          _count: { select: { members: true, practitionerRoles: true, services: true } },
-        },
-      }),
-    ]);
+    const [total, data] = await this.prisma.withContext(
+      { organizationId, systemContext: true },
+      (tx) =>
+        Promise.all([
+          tx.department.count({ where }),
+          tx.department.findMany({
+            where,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            skip,
+            take: limit,
+            include: {
+              _count: { select: { members: true, practitionerRoles: true, services: true } },
+            },
+          }),
+        ]),
+    );
     return { data, meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) } };
   }
 
   async findDepartmentById(id: string) {
-    return this.prisma.department.findUnique({ where: { id } });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.department.findUnique({ where: { id } }),
+    );
   }
 
   async createDepartment(data: Prisma.DepartmentUncheckedCreateInput) {
-    return this.prisma.department.create({ data });
+    return this.prisma.withContext(
+      { organizationId: data.organizationId, systemContext: true },
+      (tx) => tx.department.create({ data }),
+    );
   }
 
   async updateDepartment(id: string, data: Prisma.DepartmentUncheckedUpdateInput) {
-    return this.prisma.department.update({ where: { id }, data });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.department.update({ where: { id }, data }),
+    );
   }
 
   async listServicesByOrg(organizationId: string, query?: { page?: number; limit?: number; departmentId?: string }) {
@@ -631,35 +642,47 @@ export class OrganizationsRepository {
     const skip = (page - 1) * limit;
     const where: Prisma.OrganizationServiceWhereInput = { organizationId };
     if (query?.departmentId) where.departmentId = query.departmentId;
-    const [total, data] = await Promise.all([
-      this.prisma.organizationService.count({ where }),
-      this.prisma.organizationService.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip,
-        take: limit,
-        include: { department: { select: { id: true, name: true, code: true } } },
-      }),
-    ]);
+    const [total, data] = await this.prisma.withContext(
+      { organizationId, systemContext: true },
+      (tx) =>
+        Promise.all([
+          tx.organizationService.count({ where }),
+          tx.organizationService.findMany({
+            where,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            skip,
+            take: limit,
+            include: { department: { select: { id: true, name: true, code: true } } },
+          }),
+        ]),
+    );
     return { data, meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) } };
   }
 
   async findServiceById(id: string) {
-    return this.prisma.organizationService.findUnique({ where: { id } });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.organizationService.findUnique({ where: { id } }),
+    );
   }
 
   async createOrgService(data: Prisma.OrganizationServiceUncheckedCreateInput) {
-    return this.prisma.organizationService.create({
-      data,
-      include: { department: { select: { id: true, name: true, code: true } } },
-    });
+    return this.prisma.withContext(
+      { organizationId: data.organizationId, systemContext: true },
+      (tx) =>
+        tx.organizationService.create({
+          data,
+          include: { department: { select: { id: true, name: true, code: true } } },
+        }),
+    );
   }
 
   async updateOrgService(id: string, data: Prisma.OrganizationServiceUncheckedUpdateInput) {
-    return this.prisma.organizationService.update({
-      where: { id },
-      data,
-      include: { department: { select: { id: true, name: true, code: true } } },
-    });
+    return this.prisma.withContext({ systemContext: true }, (tx) =>
+      tx.organizationService.update({
+        where: { id },
+        data,
+        include: { department: { select: { id: true, name: true, code: true } } },
+      }),
+    );
   }
 }

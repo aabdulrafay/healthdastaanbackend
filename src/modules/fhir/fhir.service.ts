@@ -806,7 +806,9 @@ export class FhirService implements OnModuleInit, OnModuleDestroy {
     }
 
     const prisma = this.phrRepository['prisma'];
-    const patient = await prisma.patient.findUnique({ where: { id: patientId } });
+    const patient = await prisma.withContext({ systemContext: true }, (tx: any) =>
+      tx.patient.findUnique({ where: { id: patientId } }),
+    );
     if (!patient) {
       throw new NotFoundException(
         this.operationOutcomeError('not-found', `Patient '${patientId}' not found`, 'NOT_FOUND'),
