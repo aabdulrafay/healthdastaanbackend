@@ -1344,14 +1344,15 @@ export class AppointmentsService {
       throw new ForbiddenException('Front desk, admin, or owner role required to book clinic appointments');
     }
 
-    const prisma = this.appointmentsRepository['prisma'];
-    const slot = await prisma.availabilitySlot.findUnique({
-      where: { id: dto.slotId },
-      include: {
-        practitionerRole: { include: { practitioner: true } },
-        organization: true,
-      },
-    });
+    const slot = await this.appointmentsRepository.withContext({ systemContext: true }, (tx) =>
+      tx.availabilitySlot.findUnique({
+        where: { id: dto.slotId },
+        include: {
+          practitionerRole: { include: { practitioner: true } },
+          organization: true,
+        },
+      }),
+    );
     if (!slot || slot.organizationId !== membership.organizationId) {
       throw new NotFoundException('Slot not found in this organization');
     }
@@ -1464,11 +1465,12 @@ export class AppointmentsService {
       throw new BadRequestException('Only active booked appointments can be rescheduled');
     }
 
-    const prisma = this.appointmentsRepository['prisma'];
-    const newSlot = await prisma.availabilitySlot.findUnique({
-      where: { id: dto.newSlotId },
-      include: { practitionerRole: true },
-    });
+    const newSlot = await this.appointmentsRepository.withContext({ systemContext: true }, (tx) =>
+      tx.availabilitySlot.findUnique({
+        where: { id: dto.newSlotId },
+        include: { practitionerRole: true },
+      }),
+    );
     if (!newSlot || newSlot.organizationId !== appointment.organizationId) {
       throw new NotFoundException('New slot not found in this clinic');
     }
