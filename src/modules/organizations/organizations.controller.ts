@@ -188,7 +188,7 @@ export class OrganizationsController {
 
   @Patch('me')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Update incomplete organization profile fields' })
   async updateMyOrganization(

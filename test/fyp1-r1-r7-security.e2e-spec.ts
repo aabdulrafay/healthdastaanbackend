@@ -690,10 +690,11 @@ describe('FYP-I Final Requirements R1-R7 & S1 Cross-Tenant Security (e2e)', () =
       .send({ contactPhone: '12345' })
       .expect(400);
 
-    // 6. Org admin can edit allowed non-locked fields (address/city) and audit log records oldValues/newValues
+    // 6. Org admin (including real UserRole.org_staff token from login) can edit allowed non-locked fields (address/city) and audit log records oldValues/newValues
+    const staffAdminToken = await issueUserToken(orgOwnerUserId, 'org_staff', ['org_staff']);
     const okRes = await request(app.getHttpServer())
       .patch('/v1/organizations/me')
-      .set('Authorization', `Bearer ${orgOwnerToken}`)
+      .set('Authorization', `Bearer ${staffAdminToken}`)
       .send({ address: 'Sector F-8/3', city: 'Islamabad' })
       .expect(200);
     expect(okRes.body.city).toBe('Islamabad');
