@@ -13,6 +13,7 @@ node_modules/
 # NestJS / TypeScript build output
 dist/
 *.tsbuildinfo
+.amplify-hosting/
 
 # Logs
 logs/
