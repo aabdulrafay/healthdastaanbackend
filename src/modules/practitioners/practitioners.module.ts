@@ -1,13 +1,14 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import {
   PractitionersController,
   DirectoryController,
 } from './practitioners.controller';
 import { PractitionersService } from './practitioners.service';
+import { OrganizationsModule } from '../organizations/organizations.module';
 
 @Module({
-  imports: [ConfigModule],
+  imports: [ConfigModule, forwardRef(() => OrganizationsModule)],
   controllers: [PractitionersController, DirectoryController],
   providers: [PractitionersService],
   exports: [PractitionersService],

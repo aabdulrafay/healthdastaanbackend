@@ -8,10 +8,13 @@ import {
   Req,
   Res,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
   ParseUUIDPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiProduces, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { SharedService } from './shared.service';
@@ -195,6 +198,26 @@ export class SharedController {
     @Req() req: Request,
   ) {
     const data = await this.sharedService.createSharedCondition(user, patientId, dto);
+    return envelope(data, req);
+  }
+
+  @Post('patients/:patientId/documents')
+  @UseInterceptors(FileInterceptor('file'))
+  @HttpCode(HttpStatus.CREATED)
+  @ApiParam({ name: 'patientId', description: 'Patient UUID' })
+  @ApiOperation({
+    summary: 'Upload a clinical document for a patient under organization write consent (blocks front_desk)',
+  })
+  @ApiResponse({ status: 201, description: 'Document uploaded and queued for DocumentReference FHIR sync' })
+  @ApiResponse({ status: 403, description: 'Active organization write consent for documents required', type: ErrorResponseDto })
+  async uploadDocument(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: { docType?: string; title?: string; description?: string },
+    @Req() req: Request,
+  ) {
+    const data = await this.sharedService.createSharedDocument(user, patientId, file, body || {});
     return envelope(data, req);
   }
 }

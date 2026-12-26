@@ -108,7 +108,7 @@ export class AppointmentsController {
   }
 
   @Post(':id/complete')
-  @Roles('practitioner')
+  @Roles('practitioner', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'id', description: 'Appointment UUID' })
   @ApiOperation({
@@ -120,7 +120,7 @@ export class AppointmentsController {
     description: 'Appointment cannot be completed yet or is inactive (APPOINTMENT_NOT_COMPLETABLE)',
     type: ErrorResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Assigned approved doctor required', type: ErrorResponseDto })
+  @ApiResponse({ status: 403, description: 'Assigned approved doctor or clinic staff required', type: ErrorResponseDto })
   @ApiResponse({ status: 404, description: 'Appointment not found', type: ErrorResponseDto })
   async complete(
     @CurrentUser() user: AuthenticatedUser,
@@ -129,6 +129,34 @@ export class AppointmentsController {
     @Req() req: Request,
   ) {
     const data = await this.appointmentsService.completeAppointment(user, id, dto, req.ip);
+    return envelope(data, req);
+  }
+
+  @Post(':id/arrive')
+  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'id', description: 'Appointment UUID' })
+  @ApiOperation({ summary: 'Mark a booked appointment as arrived at the clinic front desk' })
+  async arrive(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.arriveAppointment(user, id, req.ip);
+    return envelope(data, req);
+  }
+
+  @Post(':id/no-show')
+  @Roles('practitioner', 'org_owner', 'org_admin', 'org_front_desk')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'id', description: 'Appointment UUID' })
+  @ApiOperation({ summary: 'Mark a booked or arrived appointment as no-show' })
+  async noShow(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.noShowAppointment(user, id, req.ip);
     return envelope(data, req);
   }
 
@@ -189,6 +217,32 @@ export class OrgAppointmentsController {
     @Req() req: Request,
   ) {
     const data = await this.appointmentsService.bookClinicAppointment(user, dto, req.ip);
+    return envelope(data, req);
+  }
+
+  @Post('slots')
+  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create clinic availability slots for an affiliated doctor via front desk' })
+  async createClinicSlots(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateSlotsDto & { practitionerRoleId?: string; practitionerId?: string },
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.createOrgSlots(user, dto, req.ip);
+    return envelope(data, req);
+  }
+
+  @Delete('slots/:id')
+  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @ApiParam({ name: 'id', description: 'Availability slot UUID' })
+  @ApiOperation({ summary: 'Withdraw an unbooked clinic availability slot via front desk' })
+  async deleteClinicSlot(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.appointmentsService.deleteOrgSlot(user, id, req.ip);
     return envelope(data, req);
   }
 }

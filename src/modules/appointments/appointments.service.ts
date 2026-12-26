@@ -1039,7 +1039,6 @@ export class AppointmentsService {
     dto: CompleteAppointmentDto,
     ipAddress?: string,
   ) {
-    const practitioner = await this.requireApprovedPractitioner(user);
     const appointment = await this.appointmentsRepository.findAppointmentByIdSystem(appointmentId);
 
     if (!appointment) {
@@ -1048,11 +1047,25 @@ export class AppointmentsService {
         message: 'Appointment not found',
       });
     }
-    if (appointment.practitionerRole?.practitionerId !== practitioner.id) {
-      throw new ForbiddenException({
-        errorCode: 'FORBIDDEN',
-        message: 'Only the assigned doctor can complete this appointment',
-      });
+
+    let practitioner: { id: string; availabilityStatus: string } | null = null;
+    if (user.role === 'practitioner') {
+      const p = await this.requireApprovedPractitioner(user);
+      if (appointment.practitionerRole?.practitionerId !== p.id) {
+        throw new ForbiddenException({
+          errorCode: 'FORBIDDEN',
+          message: 'Only the assigned doctor can complete this appointment',
+        });
+      }
+      practitioner = p;
+    } else {
+      const membership = await this.resolveOrgSchedulerMembership(user.id, appointment.organizationId);
+      if (!['owner', 'admin', 'front_desk'].includes(membership.staffRole)) {
+        throw new ForbiddenException({
+          errorCode: 'FORBIDDEN',
+          message: 'Only the assigned doctor or clinic staff can complete this appointment',
+        });
+      }
     }
 
     const now = new Date();
@@ -1082,8 +1095,9 @@ export class AppointmentsService {
     return this.appointmentsRepository.withContext(
       {
         userId: user.id,
-        practitionerId: practitioner.id,
+        practitionerId: practitioner?.id ?? appointment.practitionerRole?.practitionerId,
         organizationId: appointment.organizationId,
+        systemContext: !practitioner,
       },
       async (tx) => {
         const updatedCount = await tx.appointment.updateMany({
@@ -1127,7 +1141,7 @@ export class AppointmentsService {
           action: 'upsert',
         });
 
-        if (practitioner.availabilityStatus === 'busy') {
+        if (practitioner && practitioner.availabilityStatus === 'busy') {
           const nextStatus = dto.nextAvailabilityStatus ?? 'offline';
           await tx.practitioner.update({
             where: { id: practitioner.id },
@@ -1151,7 +1165,7 @@ export class AppointmentsService {
           metadata: {
             encounterId: encounter.id,
             encounterClass,
-            practitionerId: practitioner.id,
+            practitionerId: practitioner?.id ?? appointment.practitionerRole?.practitionerId,
           },
         });
 
@@ -1537,6 +1551,283 @@ export class AppointmentsService {
           metadata: { previousSlotId: appointment.slotId, newSlotId: newSlot.id },
         });
         return this.formatAppointment(updated);
+      },
+    );
+  }
+
+  async arriveAppointment(
+    user: AuthenticatedUser,
+    appointmentId: string,
+    ipAddress?: string,
+  ) {
+    const appointment = await this.appointmentsRepository.findAppointmentByIdSystem(appointmentId);
+    if (!appointment) {
+      throw new NotFoundException({ errorCode: 'NOT_FOUND', message: 'Appointment not found' });
+    }
+    const membership = await this.resolveOrgSchedulerMembership(user.id, appointment.organizationId);
+    if (!['owner', 'admin', 'front_desk'].includes(membership.staffRole)) {
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Only clinic staff or front desk can mark a patient as arrived',
+      });
+    }
+    if (appointment.status !== AppointmentStatus.booked) {
+      throw new BadRequestException({
+        errorCode: 'APPOINTMENT_NOT_ARRIVABLE',
+        message: 'Only booked appointments can be marked as arrived',
+      });
+    }
+    return this.appointmentsRepository.withContext(
+      { userId: user.id, organizationId: appointment.organizationId, systemContext: true },
+      async (tx) => {
+        const updated = await tx.appointment.update({
+          where: { id: appointment.id },
+          data: { status: AppointmentStatus.arrived },
+          include: {
+            organization: { select: { id: true, name: true, city: true } },
+            practitionerRole: {
+              select: {
+                id: true,
+                specialtyCode: true,
+                practitioner: { select: { id: true, givenName: true, familyName: true, category: true, qualification: true } },
+              },
+            },
+            encounters: { select: { id: true, status: true, encounterClass: true } },
+          },
+        });
+        await this.recordAuditInTx(tx, {
+          actorUserId: user.id,
+          patientId: appointment.patientId,
+          organizationId: appointment.organizationId,
+          actionCode: 'APPOINTMENT_ARRIVED',
+          resourceType: 'Appointment',
+          resourceId: appointment.id,
+          ipAddress,
+        });
+        return this.formatAppointment(updated);
+      },
+    );
+  }
+
+  async noShowAppointment(
+    user: AuthenticatedUser,
+    appointmentId: string,
+    ipAddress?: string,
+  ) {
+    const appointment = await this.appointmentsRepository.findAppointmentByIdSystem(appointmentId);
+    if (!appointment) {
+      throw new NotFoundException({ errorCode: 'NOT_FOUND', message: 'Appointment not found' });
+    }
+    if (user.role === 'practitioner') {
+      const practitioner = await this.requireApprovedPractitioner(user);
+      if (appointment.practitionerRole?.practitionerId !== practitioner.id) {
+        throw new ForbiddenException({
+          errorCode: 'FORBIDDEN',
+          message: 'Only the assigned doctor can mark this appointment as no-show',
+        });
+      }
+    } else {
+      const membership = await this.resolveOrgSchedulerMembership(user.id, appointment.organizationId);
+      if (!['owner', 'admin', 'front_desk'].includes(membership.staffRole)) {
+        throw new ForbiddenException({
+          errorCode: 'FORBIDDEN',
+          message: 'Only clinic staff or the assigned doctor can mark an appointment as no-show',
+        });
+      }
+    }
+    if (!COMPLETABLE_STATUSES.has(appointment.status)) {
+      throw new BadRequestException({
+        errorCode: 'APPOINTMENT_NOT_NOSHOWABLE',
+        message: 'Only booked or arrived appointments can be marked as no-show',
+      });
+    }
+    return this.appointmentsRepository.withContext(
+      { userId: user.id, organizationId: appointment.organizationId, systemContext: true },
+      async (tx) => {
+        const updated = await tx.appointment.update({
+          where: { id: appointment.id },
+          data: { status: AppointmentStatus.noshow },
+          include: {
+            organization: { select: { id: true, name: true, city: true } },
+            practitionerRole: {
+              select: {
+                id: true,
+                specialtyCode: true,
+                practitioner: { select: { id: true, givenName: true, familyName: true, category: true, qualification: true } },
+              },
+            },
+            encounters: { select: { id: true, status: true, encounterClass: true } },
+          },
+        });
+        await this.recordAuditInTx(tx, {
+          actorUserId: user.id,
+          patientId: appointment.patientId,
+          organizationId: appointment.organizationId,
+          actionCode: 'APPOINTMENT_NO_SHOW',
+          resourceType: 'Appointment',
+          resourceId: appointment.id,
+          ipAddress,
+        });
+        return this.formatAppointment(updated);
+      },
+    );
+  }
+
+  async createOrgSlots(
+    user: AuthenticatedUser,
+    dto: CreateSlotsDto & { practitionerRoleId?: string; practitionerId?: string },
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveOrgSchedulerMembership(user.id, dto.organizationId);
+    if (!['owner', 'admin', 'front_desk'].includes(membership.staffRole)) {
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Only clinic front desk or admins can create clinic slots',
+      });
+    }
+    const roles = await this.appointmentsRepository['prisma'].practitionerRole.findMany({
+      where: {
+        organizationId: membership.organizationId,
+        isActive: true,
+        ...(dto.practitionerRoleId ? { id: dto.practitionerRoleId } : {}),
+        ...(dto.practitionerId ? { practitionerId: dto.practitionerId } : {}),
+      },
+      include: { practitioner: true, organization: true },
+    });
+    const targetRole = roles[0];
+    if (!targetRole) {
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'No active practitioner role found in this clinic for slot creation',
+      });
+    }
+    const rawItems = this.normalizeRequestedSlots(dto);
+    const now = new Date();
+    const parsedSlots = rawItems.map((item) => {
+      const startTime = new Date(item.startTime);
+      const endTime = new Date(item.endTime);
+      if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+        throw new BadRequestException({ errorCode: 'BAD_REQUEST', message: 'Slot startTime and endTime must be valid ISO 8601 dates' });
+      }
+      if (startTime.getTime() <= now.getTime()) {
+        throw new BadRequestException({ errorCode: 'BAD_REQUEST', message: 'Availability slots cannot be created in the past' });
+      }
+      if (endTime.getTime() <= startTime.getTime()) {
+        throw new BadRequestException({ errorCode: 'BAD_REQUEST', message: 'Slot endTime must be strictly after startTime' });
+      }
+      const slotType = item.slotType ?? AppointmentType.in_person;
+      if (slotType !== AppointmentType.online && item.meetingLink) {
+        throw new BadRequestException({ errorCode: 'BAD_REQUEST', message: 'Meeting link can only be attached to online slots' });
+      }
+      return {
+        startTime,
+        endTime,
+        slotType,
+        meetingLink: slotType === AppointmentType.online ? item.meetingLink?.trim() || null : null,
+      };
+    });
+    const sorted = [...parsedSlots].sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+    for (let i = 1; i < sorted.length; i++) {
+      if (AppointmentsService.intervalsOverlap(sorted[i - 1].startTime, sorted[i - 1].endTime, sorted[i].startTime, sorted[i].endTime)) {
+        throw new ConflictException({ errorCode: 'SLOT_OVERLAP', message: 'Submitted availability slots overlap with each other' });
+      }
+    }
+
+    return this.appointmentsRepository.withContext(
+      { userId: user.id, organizationId: membership.organizationId, systemContext: true },
+      async (tx) => {
+        const created: any[] = [];
+        for (const s of sorted) {
+          const existingOverlap = await tx.availabilitySlot.findFirst({
+            where: {
+              practitionerRoleId: targetRole.id,
+              startTime: { lt: s.endTime },
+              endTime: { gt: s.startTime },
+            },
+          });
+          if (existingOverlap) {
+            throw new ConflictException({ errorCode: 'SLOT_OVERLAP', message: 'Slot overlaps with an existing availability slot' });
+          }
+          const slot = await tx.availabilitySlot.create({
+            data: {
+              practitionerRoleId: targetRole.id,
+              organizationId: membership.organizationId,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              slotType: s.slotType,
+              meetingLink: s.meetingLink,
+              isBooked: false,
+            },
+          });
+          created.push(slot);
+        }
+        await this.recordAuditInTx(tx, {
+          actorUserId: user.id,
+          organizationId: membership.organizationId,
+          actionCode: 'SLOTS_CREATED_BY_STAFF',
+          resourceType: 'AvailabilitySlot',
+          resourceId: created[0]?.id,
+          ipAddress,
+          metadata: { count: created.length, practitionerRoleId: targetRole.id },
+        });
+        return { slots: created, count: created.length };
+      },
+    );
+  }
+
+  async deleteOrgSlot(user: AuthenticatedUser, slotId: string, ipAddress?: string) {
+    const slot = await this.appointmentsRepository.findSlotByIdSystem(slotId);
+    if (!slot) {
+      throw new NotFoundException({ errorCode: 'NOT_FOUND', message: 'Availability slot not found' });
+    }
+    const membership = await this.resolveOrgSchedulerMembership(user.id, slot.organizationId);
+    if (!['owner', 'admin', 'front_desk'].includes(membership.staffRole)) {
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'Only clinic front desk or admins can withdraw clinic slots',
+      });
+    }
+    if (slot.organizationId !== membership.organizationId) {
+      throw new ForbiddenException({
+        errorCode: 'FORBIDDEN',
+        message: 'You cannot withdraw slots belonging to another clinic',
+      });
+    }
+    return this.appointmentsRepository.withContext(
+      { userId: user.id, organizationId: membership.organizationId, systemContext: true },
+      async (tx) => {
+        const current = await tx.availabilitySlot.findUnique({ where: { id: slotId } });
+        if (!current) {
+          throw new NotFoundException({ errorCode: 'NOT_FOUND', message: 'Availability slot not found' });
+        }
+        if (current.isBooked) {
+          throw new ConflictException({
+            errorCode: 'SLOT_ALREADY_BOOKED',
+            message: 'Booked slots cannot be withdrawn; cancel the appointment first',
+          });
+        }
+        const activeAppointment = await tx.appointment.findFirst({
+          where: {
+            slotId,
+            status: { in: [AppointmentStatus.booked, AppointmentStatus.arrived, AppointmentStatus.pending_payment] },
+          },
+        });
+        if (activeAppointment) {
+          throw new ConflictException({
+            errorCode: 'SLOT_ALREADY_BOOKED',
+            message: 'Booked slots cannot be withdrawn; cancel the appointment first',
+          });
+        }
+        await tx.availabilitySlot.delete({ where: { id: slotId } });
+        await this.recordAuditInTx(tx, {
+          actorUserId: user.id,
+          organizationId: membership.organizationId,
+          actionCode: 'SLOT_DELETED_BY_STAFF',
+          resourceType: 'AvailabilitySlot',
+          resourceId: slotId,
+          ipAddress,
+        });
+        return { deleted: true, id: slotId };
       },
     );
   }

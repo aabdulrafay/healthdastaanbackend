@@ -148,3 +148,6 @@ All new codes (`QUALIFICATION_YEAR_INVALID`, `FIELD_LOCKED`, `PROFILE_CHANGE_*`,
 
 | `INSUFFICIENT_SCOPE` | `403` | current | API client token lacks the required FHIR scope | Your API client does not have the required scope for this action. / آپ کے API کلائنٹ کے پاس اس عمل کے لیے مطلوبہ اجازت (اسکوپ) موجود نہیں ہے۔ |
 | `FHIR_VALIDATION_ERROR` | `400` | current | Submitted FHIR R4 resource failed structural or code validation | The submitted FHIR resource is invalid or incomplete. / جمع کرایا گیا FHIR ریسورس درست نہیں یا نامکمل ہے۔ |
+| `APPOINTMENT_NOT_ARRIVABLE` | `400` | current | Appointment cannot be marked arrived in its current status | Only booked appointments can be marked as arrived. / صرف بک شدہ ملاقاتوں کو آمد شدہ قرار دیا جا سکتا ہے۔ |
+| `APPOINTMENT_NOT_NOSHOWABLE` | `400` | current | Appointment cannot be marked no-show in its current status | Only booked or arrived appointments can be marked as no-show. / صرف بک شدہ یا آمد شدہ ملاقاتوں کو غیر حاضری قرار دیا جا سکتا ہے۔ |
+| `API_CLIENT_SUSPENDED` | `403` | current | Organization OAuth2 API client has been suspended by the platform admin | This API client has been suspended by the platform. / اس API کلائنٹ کو پلیٹ فارم کی جانب سے معطل کر دیا گیا ہے۔ |

@@ -1,7 +1,8 @@
 # HealthDastaan API Catalogue (Audit Baseline)
 
-- **Last updated:** 2026-12-13 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, and CR-02 account rules
+- **Last updated:** 2026-12-26 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, CR-02/CR-03 (R1–R7), and FYP-I Gaps G1–G6
 - **OpenAPI Contract:** `docs/03-api/openapi.json` (exported via `npm run openapi:export` and enforced in `.github/workflows/backend-ci.yml` and `test/zero-trust.e2e-spec.ts`)
+- **CR-03 Additions (2026-12-26):** `GET/PATCH /v1/phr/me/ice-card` (`R2`), `POST/GET/DELETE /v1/practitioners/me/affiliations*` & `GET/POST /v1/organizations/me/affiliations*` (`R3`), `POST /v1/shared/patients/:patientId/documents` (`R4`), `POST /v1/organizations/me/slots` & `DELETE /v1/organizations/me/slots/:id` (`R5`), `POST /v1/appointments/:id/arrive` & `no-show` (`R6`), and `PATCH /v1/admin/api-clients/:id/suspend|restore` (`R7`).
 
 ---
 

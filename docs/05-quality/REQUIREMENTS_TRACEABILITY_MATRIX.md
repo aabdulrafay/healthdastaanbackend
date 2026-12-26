@@ -1,6 +1,18 @@
 # HealthDastaan Requirements Traceability Matrix (RTM — CR-02 Verification Update)
 
-- **Last updated:** 2026-12-24
+- **Last updated:** 2026-12-26
+
+## Final FYP-I Closure Verification (`2026-12-26` — R1–R7 & S1)
+
+| Requirement ID | Use Case ID | Scenario ID | Repository | Branch | Code reference | Implementation status | Test ID | Expected | Actual | Test status | Evidence | Defect | Priority |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `FR-007` (`R1`) | `UC-05` | BMI auto-calculation | `backend`, `mobile` | `hassanzahid` | `phr.service.ts`, `add_observation_screen.dart` | **COMPLETE** | `T-R1-BMI` | `GET /v1/phr/observations/latest` computes BMI & category; missing height prompts `"Add height"` | Verified BMI calculation & missing-height UI prompt | **PASS** | `fyp1-r1-r7-security.e2e-spec.ts`, `r1_r2_bmi_ice_test.dart` | — | High |
+| `FR-014` (`R2`) | `UC-05` | Emergency ICE Card | `backend`, `mobile` | `hassanzahid` | `phr.controller.ts`, `emergency_ice_card_screen.dart` | **COMPLETE** | `T-R2-ICE` | `GET/PATCH /v1/phr/me/ice-card` persists section toggles; offline cached | Verified ICE card data, toggles, and mobile offline cache | **PASS** | `fyp1-r1-r7-security.e2e-spec.ts`, `r1_r2_bmi_ice_test.dart` | — | High |
+| `FR-044` (`R3`) | `UC-M8` | Practitioner affiliation request | `backend`, `web` | `hassanzahid` | `practitioners.controller.ts`, `organizations.controller.ts`, `web/org/staff`, `web/doctor/settings` | **COMPLETE** | `T-R3-AFFIL` | Doctor requests affiliation; org accepts/declines; doctor can leave; audit logged | Verified pending -> active -> left & audit trail | **PASS** | `fyp1-r1-r7-security.e2e-spec.ts`, Web unit & Playwright | — | High |
+| `FR-061` (`R4`) | `UC-09` | Org clinical document upload | `backend`, `web` | `hassanzahid` | `shared.controller.ts`, `shared.service.ts`, `web/org/audits` | **COMPLETE** | `T-R4-ORGDOC` | Consent-gated upload to R2 + outbox; `front_desk` blocked with `403` | Verified upload, `front_desk` denial, and patient visibility | **PASS** | `fyp1-r1-r7-security.e2e-spec.ts` | — | Critical |
+| `FR-067` (`R5`) | `UC-M7` | Front-desk clinic slots | `backend`, `web` | `hassanzahid` | `appointments.controller.ts`, `appointments.service.ts`, `web/org/schedule` | **COMPLETE** | `T-R5-SLOTS` | Front desk creates/withdraws clinic slots; booked slots protected (`409`); other clinic blocked (`403`) | Verified slot create, booked withdraw block, & cross-clinic isolation (`S1`) | **PASS** | `fyp1-r1-r7-security.e2e-spec.ts`, `web/e2e/fyp1-gaps.spec.ts` | — | High |
+| `FR-069` (`R6`) | `UC-M7` | Appointment arrival, complete & no-show | `backend`, `web`, `mobile` | `hassanzahid` | `appointments.service.ts`, `web/org/schedule`, `doctor_appointments_screen.dart` | **COMPLETE** | `T-R6-ARRIVE` | Front desk marks `arrived`; doctor/staff marks `completed` or `no_show`; audit-logged | Verified `booked -> arrived -> completed` and `no_show` | **PASS** | `fyp1-r1-r7-security.e2e-spec.ts` | — | High |
+| `FR-080` (`R7`) | `UC-M9` | Admin API client suspend/restore | `backend`, `admin`, `web` | `hassanzahid` | `admin.controller.ts`, `jwt.strategy.ts`, `admin/app/organizations`, `web/org/nodes` | **COMPLETE** | `T-R7-APICLIENT` | Admin suspends with reason -> immediate `403 API_CLIENT_SUSPENDED`; restore re-enables | Verified suspend/restore & immediate token rejection | **PASS** | `fyp1-r1-r7-security.e2e-spec.ts`, Admin Playwright `29/29` | — | Critical |
 
 ## Phase 2 UX refinement
 
