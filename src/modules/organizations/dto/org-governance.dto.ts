@@ -232,3 +232,54 @@ export class UpdateOrgServiceDto {
   @IsBoolean()
   isActive?: boolean;
 }
+
+export class UpdateOrganizationProfileDto {
+  @ApiPropertyOptional({ description: 'Organization UUID' })
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+
+  @ApiPropertyOptional({ description: 'Organization name' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  name?: string;
+
+  @ApiPropertyOptional({ description: 'Organization type code (hospital, clinic, lab, etc.)' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(40)
+  typeCode?: string;
+
+  @ApiPropertyOptional({ description: 'Organization contact email' })
+  @IsOptional()
+  @IsEmail()
+  contactEmail?: string;
+
+  @ApiPropertyOptional({ description: 'Organization contact phone' })
+  @IsOptional()
+  @IsString()
+  @MinLength(7)
+  @MaxLength(32)
+  contactPhone?: string;
+
+  @ApiPropertyOptional({ description: 'Street address' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string;
+
+  @ApiPropertyOptional({ description: 'City' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  city?: string;
+
+  @ApiPropertyOptional({ description: 'Province' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  province?: string;
+}

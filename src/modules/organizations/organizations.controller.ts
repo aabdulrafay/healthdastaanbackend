@@ -35,6 +35,7 @@ import {
   UpdateDepartmentDto,
   CreateOrgServiceDto,
   UpdateOrgServiceDto,
+  UpdateOrganizationProfileDto,
 } from './dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -183,6 +184,19 @@ export class OrganizationsController {
     @Query('organizationId') organizationId?: string,
   ) {
     return this.orgService.getMyOrganizationOverview(user.id, organizationId);
+  }
+
+  @Patch('me')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('org_owner', 'org_admin')
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'Update incomplete organization profile fields' })
+  async updateMyOrganization(
+    @Body() dto: UpdateOrganizationProfileDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.updateMyOrganizationProfile(user.id, dto, this.getClientIp(req));
   }
 
   @Get('me/members')

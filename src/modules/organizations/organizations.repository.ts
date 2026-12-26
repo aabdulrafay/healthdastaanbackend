@@ -369,6 +369,26 @@ export class OrganizationsRepository {
     });
   }
 
+  async updateOrganizationProfile(
+    organizationId: string,
+    data: {
+      name?: string;
+      typeCode?: string;
+      contactEmail?: string;
+      contactPhone?: string;
+      address?: string;
+      city?: string;
+      province?: string;
+    },
+  ) {
+    return this.prisma.withContext({ systemContext: true, organizationId }, (tx) =>
+      tx.organization.update({
+        where: { id: organizationId },
+        data,
+      }),
+    );
+  }
+
   async findUserByEmail(email: string) {
     return this.prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
