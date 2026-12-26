@@ -278,6 +278,7 @@ The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appoin
 | Method | Path | Caller / Auth | Purpose |
 |---|---|---|---|
 | `GET` | `/v1/organizations/me` | `@Roles('org_staff')` | Returns active organization memberships and staff roles for the signed-in user. |
+| `PATCH` | `/v1/organizations/me` | `org_staff` (`owner`/`admin`) | Updates incomplete organization profile fields or non-locked address fields (`FIELD_LOCKED` on verified name/type/contact); audited with `oldValues`/`newValues`. |
 | `GET` | `/v1/organizations/me/members` | `@Roles('org_staff')` | Paginated organization staff list (`owner`, `admin`, `front_desk`, `practitioner`, `staff`). |
 | `POST` | `/v1/organizations/me/members` | `org_staff` (`owner`/`admin`) | Add/invite registered user to organization with role & optional department (audited). |
 | `PATCH` | `/v1/organizations/me/members/:memberId` | `org_staff` (`owner`/`admin`) | Update member `staffRole`, `departmentId`, or `status` (`active`/`suspended`) (audited). |

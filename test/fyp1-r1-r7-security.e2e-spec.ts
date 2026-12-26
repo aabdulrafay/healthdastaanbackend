@@ -651,4 +651,61 @@ describe('FYP-I Final Requirements R1-R7 & S1 Cross-Tenant Security (e2e)', () =
       .send({ clientId: apiClientId, clientSecret: apiClientSecret })
       .expect(200);
   });
+
+  it('PATCH /v1/organizations/me: allows org admin to edit allowed fields with audit, blocks front_desk, blocks locked/contact fields and other orgs', async () => {
+    // 1. front_desk gets 403
+    await request(app.getHttpServer())
+      .patch('/v1/organizations/me')
+      .set('Authorization', `Bearer ${frontDeskToken}`)
+      .send({ city: 'Islamabad' })
+      .expect(403);
+
+    // 2. Another organization cannot be edited
+    await request(app.getHttpServer())
+      .patch('/v1/organizations/me')
+      .set('Authorization', `Bearer ${orgOwnerToken}`)
+      .send({ organizationId: otherOrgId, city: 'Karachi' })
+      .expect(403);
+
+    // 3. Locked fields (name, typeCode) on verified org return FIELD_LOCKED (409)
+    const lockedNameRes = await request(app.getHttpServer())
+      .patch('/v1/organizations/me')
+      .set('Authorization', `Bearer ${orgOwnerToken}`)
+      .send({ name: 'Renamed Hospital' })
+      .expect(409);
+    expect(lockedNameRes.body.errorCode).toBe('FIELD_LOCKED');
+
+    // 4. Verified contactEmail / contactPhone change without OTP/change-request is blocked (409 FIELD_LOCKED)
+    const lockedPhoneRes = await request(app.getHttpServer())
+      .patch('/v1/organizations/me')
+      .set('Authorization', `Bearer ${orgOwnerToken}`)
+      .send({ contactPhone: '03009998877' })
+      .expect(409);
+    expect(lockedPhoneRes.body.errorCode).toBe('FIELD_LOCKED');
+
+    // 5. Invalid phone format fails DTO validation
+    await request(app.getHttpServer())
+      .patch('/v1/organizations/me')
+      .set('Authorization', `Bearer ${orgOwnerToken}`)
+      .send({ contactPhone: '12345' })
+      .expect(400);
+
+    // 6. Org admin can edit allowed non-locked fields (address/city) and audit log records oldValues/newValues
+    const okRes = await request(app.getHttpServer())
+      .patch('/v1/organizations/me')
+      .set('Authorization', `Bearer ${orgOwnerToken}`)
+      .send({ address: 'Sector F-8/3', city: 'Islamabad' })
+      .expect(200);
+    expect(okRes.body.city).toBe('Islamabad');
+
+    const audit = await prisma.withContext({ systemContext: true, isAdmin: true }, (tx) =>
+      tx.auditLog.findFirst({
+        where: { actionCode: 'ORGANIZATION_PROFILE_UPDATED', resourceId: orgId },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
+    expect(audit).toBeTruthy();
+    expect((audit?.metadata as any)?.newValues?.city).toBe('Islamabad');
+    expect((audit?.metadata as any)?.oldValues).toHaveProperty('city');
+  });
 });
