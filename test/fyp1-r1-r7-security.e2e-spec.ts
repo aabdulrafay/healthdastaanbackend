@@ -487,17 +487,21 @@ describe('FYP-I Final Requirements R1-R7 & S1 Cross-Tenant Security (e2e)', () =
       .field('title', 'CBC Report')
       .expect(201);
     expect(uploadRes.body.data.id).toBeTruthy();
-    const docRecord = await prisma.withContext({ systemContext: true }, (tx) =>
-      tx.documentReference.findUnique({
-        where: { id: uploadRes.body.data.id },
-      }),
+    const docRecord = await prisma.withContext(
+      { systemContext: true, isAdmin: true, authorizedPatientIds: [patientId] },
+      (tx) =>
+        tx.documentReference.findUnique({
+          where: { id: uploadRes.body.data.id },
+        }),
     );
     expect(docRecord?.organizationId).toBe(orgId);
 
-    const outbox = await prisma.withContext({ systemContext: true }, (tx) =>
-      tx.fhirSyncOutbox.findFirst({
-        where: { resourceId: uploadRes.body.data.id, resourceType: 'DocumentReference' },
-      }),
+    const outbox = await prisma.withContext(
+      { systemContext: true, isAdmin: true, authorizedPatientIds: [patientId] },
+      (tx) =>
+        tx.fhirSyncOutbox.findFirst({
+          where: { resourceId: uploadRes.body.data.id, resourceType: 'DocumentReference' },
+        }),
     );
     expect(outbox).toBeTruthy();
 
