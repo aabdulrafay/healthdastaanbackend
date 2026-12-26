@@ -39,6 +39,29 @@ echo "Installing production dependencies in compute bundle..."
   cd "$COMPUTE_DIR"
   npm ci --omit=dev --ignore-scripts
   npx prisma generate
+  rm -rf node_modules/.cache node_modules/prisma node_modules/@prisma/engines node_modules/typescript node_modules/@types
 )
+
+find "$COMPUTE_DIR/dist" -type f -name "*.map" -delete
+
+BUNDLE_BYTES=$(node -e '
+  const fs = require("fs");
+  const path = require("path");
+  function dirSize(p) {
+    let total = 0;
+    for (const entry of fs.readdirSync(p, { withFileTypes: true })) {
+      const full = path.join(p, entry.name);
+      total += entry.isDirectory() ? dirSize(full) : fs.statSync(full).size;
+    }
+    return total;
+  }
+  console.log(dirSize(process.argv[1]));
+' "$COMPUTE_DIR")
+MAX_BYTES=230686720
+echo "Compute bundle size: $BUNDLE_BYTES bytes (limit: $MAX_BYTES bytes)"
+if [ "$BUNDLE_BYTES" -gt "$MAX_BYTES" ]; then
+  echo "ERROR: Compute bundle exceeds AWS Amplify 220 MB uncompressed limit" >&2
+  exit 1
+fi
 
 echo "Amplify build complete: $OUT_DIR"
