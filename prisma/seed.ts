@@ -472,11 +472,11 @@ async function main() {
             organizationId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
           },
         },
-        update: { status: MemberStatus.active },
+        update: { staffRole: OrgStaffRole.owner, status: MemberStatus.active },
         create: {
           userId: staffUser.id,
           organizationId: DEMO_HOSPITAL_X_ORGANIZATION_ID,
-          staffRole: OrgStaffRole.staff,
+          staffRole: OrgStaffRole.owner,
           status: MemberStatus.active,
         },
       });

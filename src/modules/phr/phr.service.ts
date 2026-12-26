@@ -425,7 +425,9 @@ export class PhrService {
           ? 'date_of_birth'
           : dto.gender !== undefined
             ? 'sex'
-            : null;
+            : dto.nationalityCode !== undefined
+              ? 'nationality'
+              : null;
     if (lockedField && await this.phrRepository.isPatientIdentityLocked(patientId, ctx)) {
       throw new ConflictException({
         errorCode: 'FIELD_LOCKED',
@@ -435,6 +437,9 @@ export class PhrService {
     }
 
     const updated = await this.phrRepository.updatePatient(patientId, updateData, ctx);
+    if (dto.nationalityCode !== undefined) {
+      await this.phrRepository.updateUserNationality(user.id, dto.nationalityCode, ctx);
+    }
     void this.auditService?.log({
       actorUserId: user.id,
       patientId,

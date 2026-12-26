@@ -493,11 +493,12 @@ describe('Priority Workflows UC-07 to UC-12 & P4 API Flows (e2e)', () => {
     });
 
     it('rejects editing verification-locked fields like registrationNumber on PATCH /v1/practitioners/me', async () => {
-      await request(app.getHttpServer())
+      const res = await request(app.getHttpServer())
         .patch('/v1/practitioners/me')
         .set('Authorization', `Bearer ${doctorApprovedToken}`)
         .send({ registrationNumber: 'FORGED-999' })
-        .expect(400);
+        .expect(409);
+      expect(res.body?.errorCode).toBe('FIELD_LOCKED');
     });
 
     it('directory lists approved active practitioners only and never shows pending practitioners', async () => {
