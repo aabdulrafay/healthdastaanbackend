@@ -17,6 +17,8 @@ import * as crypto from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import {
+  ApiClientStatus,
+  ApprovalStatus,
   OrganizationStatus,
   OrgStaffRole,
   MemberStatus,
@@ -405,6 +407,13 @@ export class OrganizationsService {
     const isMatch = await bcrypt.compare(clientSecret, client.secretHash);
     if (!isMatch) {
       throw new UnauthorizedException('Invalid client credentials');
+    }
+
+    if (client.status === 'suspended') {
+      throw new ForbiddenException({
+        errorCode: 'API_CLIENT_SUSPENDED',
+        message: 'Your API client has been suspended by the platform. Contact support for assistance.',
+      });
     }
 
     if (client.status !== 'active' || client.organization.status !== OrganizationStatus.verified) {
@@ -946,5 +955,423 @@ export class OrganizationsService {
     const code = crypto.randomInt(100000, 1000000).toString();
     const codeHash = crypto.createHash('sha256').update(code).digest('hex');
     return { code, codeHash };
+  }
+
+  // ============================================================================
+  // 5. Practitioner Affiliation Requests (FR-044 / R3)
+  // ============================================================================
+
+  async listVerifiedOrganizationsDirectory(
+    search?: string,
+    query?: { page?: number; limit?: number },
+  ) {
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const prisma = this.orgRepository['prisma'];
+    const where: any = {
+      status: OrganizationStatus.verified,
+      isIndividual: false,
+      isSystem: false,
+      ...(search?.trim()
+        ? {
+            OR: [
+              { name: { contains: search.trim(), mode: 'insensitive' } },
+              { city: { contains: search.trim(), mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [total, items] = await Promise.all([
+      prisma.organization.count({ where }),
+      prisma.organization.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: { id: true, name: true, typeCode: true, city: true, address: true },
+      }),
+    ]);
+    return {
+      data: items,
+      meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
+    };
+  }
+
+  async listPractitionerAffiliations(userId: string) {
+    const prisma = this.orgRepository['prisma'];
+    const practitioner = await prisma.practitioner.findUnique({ where: { userId } });
+    if (!practitioner) {
+      throw new ForbiddenException('Practitioner profile not found');
+    }
+    const roles = await prisma.practitionerRole.findMany({
+      where: { practitionerId: practitioner.id },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      include: {
+        organization: { select: { id: true, name: true, typeCode: true, city: true, isIndividual: true, status: true } },
+        department: { select: { id: true, name: true } },
+      },
+    });
+    return {
+      data: roles.map((r: any) => ({
+        id: r.id,
+        organizationId: r.organizationId,
+        organizationName: r.organization?.name ?? '',
+        organizationType: r.organization?.typeCode ?? 'clinic',
+        organizationCity: r.organization?.city ?? null,
+        isIndividual: Boolean(r.organization?.isIndividual),
+        specialtyCode: r.specialtyCode,
+        affiliationStatus: r.affiliationStatus,
+        isActive: r.isActive,
+        departmentId: r.departmentId,
+        departmentName: r.department?.name ?? null,
+        requestedAt: r.requestedAt,
+        respondedAt: r.respondedAt,
+        leftAt: r.leftAt,
+      })),
+    };
+  }
+
+  async requestPractitionerAffiliation(
+    userId: string,
+    dto: { organizationId: string; specialtyCode?: string },
+    ipAddress?: string,
+  ) {
+    const prisma = this.orgRepository['prisma'];
+    const practitioner = await prisma.practitioner.findUnique({ where: { userId } });
+    if (!practitioner || practitioner.verificationStatus !== ApprovalStatus.approved) {
+      throw new ForbiddenException('Only approved practitioners can request organization affiliation');
+    }
+    const org = await prisma.organization.findUnique({ where: { id: dto.organizationId } });
+    if (!org || org.status !== OrganizationStatus.verified || org.isIndividual) {
+      throw new BadRequestException('Target verified healthcare organization not found');
+    }
+    const specialtyCode =
+      dto.specialtyCode?.trim() ||
+      practitioner.category ||
+      'General Practice';
+    const existing = await prisma.practitionerRole.findUnique({
+      where: {
+        practitionerId_organizationId_specialtyCode: {
+          practitionerId: practitioner.id,
+          organizationId: org.id,
+          specialtyCode,
+        },
+      },
+    });
+    if (existing && (existing.affiliationStatus === 'active' || existing.affiliationStatus === 'pending')) {
+      throw new ConflictException(
+        existing.affiliationStatus === 'active'
+          ? 'You are already affiliated with this organization'
+          : 'An affiliation request is already pending for this organization',
+      );
+    }
+    const now = new Date();
+    const role = existing
+      ? await prisma.practitionerRole.update({
+          where: { id: existing.id },
+          data: {
+            affiliationStatus: 'pending',
+            isActive: false,
+            requestedAt: now,
+            respondedAt: null,
+            leftAt: null,
+          },
+        })
+      : await prisma.practitionerRole.create({
+          data: {
+            practitionerId: practitioner.id,
+            organizationId: org.id,
+            specialtyCode,
+            languages: ['Urdu', 'English'],
+            affiliationStatus: 'pending',
+            isActive: false,
+            requestedAt: now,
+          },
+        });
+
+    await this.auditService.log({
+      actorUserId: userId,
+      organizationId: org.id,
+      actionCode: 'AFFILIATION_REQUESTED',
+      resourceType: 'practitioner_roles',
+      resourceId: role.id,
+      ipAddress,
+      metadata: { practitionerId: practitioner.id, organizationId: org.id, specialtyCode },
+    });
+    return role;
+  }
+
+  async leavePractitionerAffiliation(userId: string, roleId: string, ipAddress?: string) {
+    const prisma = this.orgRepository['prisma'];
+    const practitioner = await prisma.practitioner.findUnique({ where: { userId } });
+    if (!practitioner) {
+      throw new ForbiddenException('Practitioner profile not found');
+    }
+    const role = await prisma.practitionerRole.findUnique({
+      where: { id: roleId },
+      include: { organization: true },
+    });
+    if (!role || role.practitionerId !== practitioner.id) {
+      throw new NotFoundException('Affiliation record not found');
+    }
+    if (role.organization?.isIndividual) {
+      throw new BadRequestException('Cannot leave your own individual practice');
+    }
+    if (role.affiliationStatus === 'left') {
+      return role;
+    }
+    const now = new Date();
+    const updated = await prisma.practitionerRole.update({
+      where: { id: role.id },
+      data: { affiliationStatus: 'left', isActive: false, leftAt: now },
+    });
+    await prisma.organizationMember.updateMany({
+      where: { userId, organizationId: role.organizationId, staffRole: OrgStaffRole.practitioner },
+      data: { status: MemberStatus.left, deactivatedAt: now },
+    });
+    await this.auditService.log({
+      actorUserId: userId,
+      organizationId: role.organizationId,
+      actionCode: 'AFFILIATION_LEFT',
+      resourceType: 'practitioner_roles',
+      resourceId: role.id,
+      ipAddress,
+      metadata: { practitionerId: practitioner.id, organizationId: role.organizationId },
+    });
+    return updated;
+  }
+
+  async listPractitionerAffiliationRequests(
+    userId: string,
+    organizationId?: string,
+    status?: string,
+    query?: { page?: number; limit?: number },
+  ) {
+    const membership = await this.resolveAdminMembership(userId, organizationId);
+    const page = Math.max(1, query?.page ?? 1);
+    const limit = Math.min(100, Math.max(1, query?.limit ?? 20));
+    const skip = (page - 1) * limit;
+    const prisma = this.orgRepository['prisma'];
+    const where: any = {
+      organizationId: membership.organizationId,
+      ...(status ? { affiliationStatus: status } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      prisma.practitionerRole.count({ where }),
+      prisma.practitionerRole.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ requestedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        include: {
+          practitioner: {
+            select: {
+              id: true,
+              givenName: true,
+              familyName: true,
+              category: true,
+              specializations: true,
+              registrationNumber: true,
+              user: { select: { email: true } },
+            },
+          },
+          department: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+    return {
+      data: rows.map((r: any) => ({
+        id: r.id,
+        organizationId: r.organizationId,
+        practitionerId: r.practitionerId,
+        practitionerName: r.practitioner
+          ? `${r.practitioner.givenName} ${r.practitioner.familyName}`.trim()
+          : 'Doctor',
+        practitionerEmail: r.practitioner?.user?.email ?? null,
+        category: r.practitioner?.category ?? null,
+        specialtyCode: r.specialtyCode,
+        registrationNumber: r.practitioner?.registrationNumber ?? null,
+        affiliationStatus: r.affiliationStatus,
+        isActive: r.isActive,
+        departmentId: r.departmentId,
+        departmentName: r.department?.name ?? null,
+        requestedAt: r.requestedAt,
+        respondedAt: r.respondedAt,
+        leftAt: r.leftAt,
+      })),
+      meta: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
+    };
+  }
+
+  async respondToPractitionerAffiliationRequest(
+    userId: string,
+    roleId: string,
+    action: 'accept' | 'decline',
+    departmentId?: string,
+    ipAddress?: string,
+  ) {
+    const prisma = this.orgRepository['prisma'];
+    const role = await prisma.practitionerRole.findUnique({
+      where: { id: roleId },
+      include: { practitioner: true },
+    });
+    if (!role) {
+      throw new NotFoundException('Affiliation request not found');
+    }
+    const adminMembership = await this.resolveAdminMembership(userId, role.organizationId);
+    if (role.affiliationStatus !== 'pending') {
+      throw new BadRequestException('Only pending affiliation requests can be accepted or declined');
+    }
+    if (departmentId) {
+      const dept = await this.orgRepository.findDepartmentById(departmentId);
+      if (!dept || dept.organizationId !== adminMembership.organizationId) {
+        throw new BadRequestException('Department does not belong to this organization');
+      }
+    }
+    const now = new Date();
+    const nextStatus = action === 'accept' ? 'active' : 'declined';
+    const updated = await prisma.practitionerRole.update({
+      where: { id: role.id },
+      data: {
+        affiliationStatus: nextStatus,
+        isActive: action === 'accept',
+        respondedAt: now,
+        ...(departmentId !== undefined ? { departmentId: departmentId || null } : {}),
+      },
+    });
+    if (action === 'accept' && role.practitioner?.userId) {
+      await prisma.organizationMember.upsert({
+        where: {
+          userId_organizationId: {
+            userId: role.practitioner.userId,
+            organizationId: role.organizationId,
+          },
+        },
+        update: {
+          status: MemberStatus.active,
+          deactivatedAt: null,
+          ...(departmentId ? { departmentId } : {}),
+        },
+        create: {
+          userId: role.practitioner.userId,
+          organizationId: role.organizationId,
+          staffRole: OrgStaffRole.practitioner,
+          status: MemberStatus.active,
+          departmentId: departmentId || null,
+          invitedByUserId: userId,
+          invitedAt: now,
+        },
+      });
+    }
+    await this.auditService.log({
+      actorUserId: userId,
+      organizationId: role.organizationId,
+      actionCode: action === 'accept' ? 'AFFILIATION_ACCEPTED' : 'AFFILIATION_DECLINED',
+      resourceType: 'practitioner_roles',
+      resourceId: role.id,
+      ipAddress,
+      metadata: {
+        practitionerId: role.practitionerId,
+        organizationId: role.organizationId,
+        departmentId: updated.departmentId,
+      },
+    });
+    return updated;
+  }
+
+  // ============================================================================
+  // 6. Platform Admin API Client Control (FR-080 / R7)
+  // ============================================================================
+
+  async suspendApiClient(
+    adminUserId: string,
+    apiClientDbId: string,
+    reason: string,
+    ipAddress?: string,
+  ) {
+    const prisma = this.orgRepository['prisma'];
+    const client = await prisma.apiClient.findUnique({ where: { id: apiClientDbId } });
+    if (!client) {
+      throw new NotFoundException(`API client '${apiClientDbId}' not found`);
+    }
+    if (client.status === ApiClientStatus.revoked) {
+      throw new BadRequestException('Permanently revoked API clients cannot be suspended');
+    }
+    const cleanReason = reason?.trim();
+    if (!cleanReason || cleanReason.length < 3) {
+      throw new BadRequestException('A suspension reason of at least 3 characters is required');
+    }
+    const updated = await prisma.apiClient.update({
+      where: { id: client.id },
+      data: {
+        status: ApiClientStatus.suspended,
+        suspendedAt: new Date(),
+        suspendedReason: cleanReason,
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        name: true,
+        clientId: true,
+        scopes: true,
+        status: true,
+        suspendedAt: true,
+        suspendedReason: true,
+      },
+    });
+    await this.auditService.log({
+      actorUserId: adminUserId,
+      organizationId: client.organizationId,
+      actionCode: 'API_CLIENT_SUSPENDED',
+      resourceType: 'api_clients',
+      resourceId: client.id,
+      ipAddress,
+      metadata: { clientId: client.clientId, reason: cleanReason },
+    });
+    return updated;
+  }
+
+  async restoreApiClient(
+    adminUserId: string,
+    apiClientDbId: string,
+    ipAddress?: string,
+  ) {
+    const prisma = this.orgRepository['prisma'];
+    const client = await prisma.apiClient.findUnique({ where: { id: apiClientDbId } });
+    if (!client) {
+      throw new NotFoundException(`API client '${apiClientDbId}' not found`);
+    }
+    if (client.status === ApiClientStatus.revoked) {
+      throw new BadRequestException('Permanently revoked API clients cannot be restored');
+    }
+    const updated = await prisma.apiClient.update({
+      where: { id: client.id },
+      data: {
+        status: ApiClientStatus.active,
+        suspendedAt: null,
+        suspendedReason: null,
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        name: true,
+        clientId: true,
+        scopes: true,
+        status: true,
+        suspendedAt: true,
+        suspendedReason: true,
+      },
+    });
+    await this.auditService.log({
+      actorUserId: adminUserId,
+      organizationId: client.organizationId,
+      actionCode: 'API_CLIENT_RESTORED',
+      resourceType: 'api_clients',
+      resourceId: client.id,
+      ipAddress,
+      metadata: { clientId: client.clientId },
+    });
+    return updated;
   }
 }

@@ -977,4 +977,37 @@ export class PhrController {
     const data = await this.phrService.listMedicationDoseLogs(user, id, query);
     return this.envelope(data, req);
   }
+
+  // ============================================================================
+  // 11. EMERGENCY ICE CARD (FR-014)
+  // ============================================================================
+
+  @Get('me/ice-card')
+  @Roles('patient')
+  @ApiOperation({ summary: 'Get patient Emergency ICE Card summary and section visibility settings' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Emergency ICE Card returned', type: PhrEnvelopeResponseDto })
+  async getIceCard(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const data = await this.phrService.getIceCard(user);
+    return this.envelope(data, req);
+  }
+
+  @Patch('me/ice-card')
+  @Roles('patient')
+  @ApiOperation({ summary: 'Update patient Emergency ICE Card section visibility settings' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Emergency ICE Card updated', type: PhrEnvelopeResponseDto })
+  async updateIceCardConfig(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body()
+    body: {
+      bloodGroup?: boolean;
+      allergies?: boolean;
+      conditions?: boolean;
+      medications?: boolean;
+      contacts?: boolean;
+    },
+    @Req() req: Request,
+  ) {
+    const data = await this.phrService.updateIceCardConfig(user, body);
+    return this.envelope(data, req);
+  }
 }

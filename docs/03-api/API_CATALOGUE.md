@@ -1,7 +1,8 @@
 # HealthDastaan API Catalogue (Audit Baseline)
 
-- **Last updated:** 2026-12-13 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, and CR-02 account rules
+- **Last updated:** 2026-12-26 · **Audit baseline:** M7-1 Appointments, S2-01..S2-08 Backend Hardening, CR-02/CR-03 (R1–R7), and FYP-I Gaps G1–G6
 - **OpenAPI Contract:** `docs/03-api/openapi.json` (exported via `npm run openapi:export` and enforced in `.github/workflows/backend-ci.yml` and `test/zero-trust.e2e-spec.ts`)
+- **CR-03 Additions (2026-12-26):** `GET/PATCH /v1/phr/me/ice-card` (`R2`), `POST/GET/DELETE /v1/practitioners/me/affiliations*` & `GET/POST /v1/organizations/me/affiliations*` (`R3`), `POST /v1/shared/patients/:patientId/documents` (`R4`), `POST /v1/organizations/me/slots` & `DELETE /v1/organizations/me/slots/:id` (`R5`), `POST /v1/appointments/:id/arrive` & `no-show` (`R6`), and `PATCH /v1/admin/api-clients/:id/suspend|restore` (`R7`).
 
 ---
 
@@ -297,3 +298,16 @@ The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appoin
 | `POST` | `/v1/organizations/me/appointments` | `org_staff` (`owner`/`admin`/`front_desk`) | Front-desk booking of a patient into an open clinic slot. |
 | `POST` | `/v1/appointments/:id/reschedule` | Patient, assigned doctor, or org `front_desk`/`admin`/`owner` | Atomically reschedule a booked/pending appointment to another open slot. |
 | `POST` | `/v1/fhir/:resourceType` | `api_client` (`fhir:write`) | External FHIR R4 ingestion (`Observation`, `Condition`, `AllergyIntolerance`, `MedicationStatement`, `DocumentReference`) with `OperationOutcome` validation, active consent check, and HAPI outbox queuing. |
+
+## Final FYP-I Closure Endpoints (CR-03 — 2026-12-26)
+
+| Method | Path | Caller / Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/v1/organizations/directory` | `@Roles('practitioner')` | Lists verified non-individual organizations available for practitioner affiliation requests. |
+| `POST` | `/v1/practitioners/me/affiliations/:roleId/leave` | `@Roles('practitioner')` | Practitioner leaves an active organization affiliation (audited). |
+| `GET` | `/v1/organizations/me/practitioner-requests` | `org_staff` (`owner`/`admin`) | Lists incoming practitioner affiliation requests for the organization. |
+| `POST` | `/v1/organizations/me/practitioner-requests/:roleId/accept` | `org_staff` (`owner`/`admin`) | Accepts a pending practitioner affiliation request (audited). |
+| `POST` | `/v1/organizations/me/practitioner-requests/:roleId/decline` | `org_staff` (`owner`/`admin`) | Declines a pending practitioner affiliation request with optional reason (audited). |
+| `POST` | `/v1/appointments/:id/no-show` | Practitioner or org `front_desk`/`admin`/`owner` | Marks an arrived/booked appointment as no-show (audited). |
+| `PATCH` | `/v1/admin/api-clients/:id/suspend` | `admin` (`super_admin`, `api_control_admin`, MFA) | Suspends an organization's external API client with required reason and immediately invalidates tokens (audited). |
+| `PATCH` | `/v1/admin/api-clients/:id/restore` | `admin` (`super_admin`, `api_control_admin`, MFA) | Restores a suspended external API client (audited). |

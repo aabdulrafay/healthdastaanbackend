@@ -58,6 +58,9 @@ enum MemberStatus {
   invited
   active
   suspended
+  pending
+  declined
+  left
 }
 
 enum OrgStaffRole {
@@ -143,6 +146,7 @@ enum ApprovalStatus {
 enum ApiClientStatus {
   active
   revoked
+  suspended
 }
 
 enum VerificationChannel {
@@ -729,6 +733,7 @@ model Patient {
   dob                     DateTime? @map("dob") @db.Date
   gender                  Gender    @default(unknown) @map("gender")
   bloodType               String?   @map("blood_type")
+  emergencyCardConfig     Json?     @map("emergency_card_config")
   createdByOrganizationId String?   @map("created_by_organization_id") @db.Uuid
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1001,10 +1006,12 @@ model ApiClient {
   clientId       String          @unique @map("client_id")
   secretHash     String          @map("secret_hash")
   scopes         String[]        @map("scopes")
-  status         ApiClientStatus @default(active) @map("status")
-  lastUsedAt     DateTime?       @map("last_used_at") @db.Timestamptz(6)
-  revokedAt      DateTime?       @map("revoked_at") @db.Timestamptz(6)
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  status          ApiClientStatus @default(active) @map("status")
+  lastUsedAt      DateTime?       @map("last_used_at") @db.Timestamptz(6)
+  revokedAt       DateTime?       @map("revoked_at") @db.Timestamptz(6)
+  suspendedAt     DateTime?       @map("suspended_at") @db.Timestamptz(6)
+  suspendedReason String?         @map("suspended_reason")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations
@@ -1196,9 +1203,13 @@ model PractitionerRole {
   feeAmount      Decimal?    @map("fee_amount") @db.Decimal(10, 2)
   feeNightAmount Decimal?    @map("fee_night_amount") @db.Decimal(10, 2)
   feeCurrency    String      @default("PKR") @map("fee_currency")
-  departmentId   String?     @map("department_id") @db.Uuid
-  isActive       Boolean     @default(true) @map("is_active")
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  departmentId      String?     @map("department_id") @db.Uuid
+  isActive          Boolean     @default(true) @map("is_active")
+  affiliationStatus String      @default("active") @map("affiliation_status")
+  requestedAt       DateTime?   @map("requested_at") @db.Timestamptz(6)
+  respondedAt       DateTime?   @map("responded_at") @db.Timestamptz(6)
+  leftAt            DateTime?   @map("left_at") @db.Timestamptz(6)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations

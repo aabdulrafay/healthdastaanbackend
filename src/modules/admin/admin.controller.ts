@@ -504,4 +504,29 @@ export class AdminController {
   ) {
     return this.orgService.updateOrganizationStatus(id, dto, admin.id, this.getClientIp(req));
   }
+
+  @Patch('api-clients/:id/suspend')
+  @Roles('super_admin', 'api_control_admin')
+  @ApiOperation({ summary: 'Suspend an organization API client immediately (FR-080)' })
+  @ApiParam({ name: 'id', description: 'API client UUID' })
+  async suspendApiClient(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() body: { reason?: string },
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.suspendApiClient(admin.id, id, body?.reason ?? '', this.getClientIp(req));
+  }
+
+  @Patch('api-clients/:id/restore')
+  @Roles('super_admin', 'api_control_admin')
+  @ApiOperation({ summary: 'Restore a suspended organization API client (FR-080)' })
+  @ApiParam({ name: 'id', description: 'API client UUID' })
+  async restoreApiClient(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.restoreApiClient(admin.id, id, this.getClientIp(req));
+  }
 }

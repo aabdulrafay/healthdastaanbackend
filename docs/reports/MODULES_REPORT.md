@@ -1,9 +1,10 @@
 # Modules Report — `healthdastaanbackend`
 
-> **Status:** Current · **Last updated:** 2026-12-25 · **Branch:** `hassanzahid` · **Commit:** `d4bc54b`
+> **Status:** Current · **Last updated:** 2026-12-26 · **Branch:** `hassanzahid`
 
 ## Changes Since Last Report
 
+- **Final FYP-I Closure (`R1`–`R7` & `S1`–`S2`):** Added server-calculated BMI (`FR-007`), Emergency ICE Card (`FR-014`), practitioner affiliation requests (`FR-044`), consent-gated org clinical document upload (`FR-061`), front-desk clinic slot management (`FR-067`), appointment arrival/completion/no-show (`FR-069`), platform admin API client suspend/restore (`FR-080`), and audited all `withContext({ systemContext: true })` usages (`test/fyp1-r1-r7-security.e2e-spec.ts`).
 - **FYP-I Gaps G1–G6:** Added interactive organization staff & practitioner affiliation management (`/v1/organizations/me`, `/members`, `/practitioners`), departments & clinical services (`/v1/organizations/me/departments`, `/services`), doctor-owned clinics (`/v1/practitioners/me/clinics`), and front-desk scheduling (`/v1/organizations/me/slots`, `/appointments`, `/v1/appointments/:id/reschedule`) while blocking `front_desk` from clinical/FHIR endpoints (migration `20261225105500_org_staff_departments_clinics`).
 - **External FHIR R4 & HAPI Sync Proof (G4–G5):** Added API client secret rotation (`POST /v1/organizations/me/api-clients/:id/rotate`), rate-limited OAuth2 `client_credentials` tokens, `ScopesGuard` (`INSUFFICIENT_SCOPE`), `POST /v1/fhir/:resourceType` ingestion with `OperationOutcome` validation (`FHIR_VALIDATION_ERROR`), active-consent enforcement, and HAPI outbox proof (`docs/demo/fhir-sync.md`, `docs/demo/external-fhir/`).
 - **Pagination Standardization:** Applied page-based (`{ data/items, meta: { page, limit, total, totalPages } }`) and cursor-based (`{ data, meta: { nextCursor, limit } }`) pagination across all list endpoints (`default=20`, `max=100`, `400 PAGINATION_LIMIT_EXCEEDED`).
