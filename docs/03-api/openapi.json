@@ -3701,6 +3701,58 @@
         ]
       }
     },
+    "/v1/phr/me/ice-card": {
+      "get": {
+        "operationId": "PhrController_getIceCard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Emergency ICE Card returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Get patient Emergency ICE Card summary and section visibility settings",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      },
+      "patch": {
+        "operationId": "PhrController_updateIceCardConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Emergency ICE Card updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhrEnvelopeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Update patient Emergency ICE Card section visibility settings",
+        "tags": [
+          "Personal Health Record (PHR)"
+        ]
+      }
+    },
     "/v1/consents": {
       "post": {
         "description": "Creates a time-bound, purpose-restricted, and data-type-scoped consent policy. Only the patient who owns the record can grant consent.",
@@ -7125,6 +7177,162 @@
         ]
       }
     },
+    "/v1/organizations/directory": {
+      "get": {
+        "operationId": "OrganizationsController_listDirectory",
+        "parameters": [
+          {
+            "name": "search",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List verified healthcare organizations for practitioner affiliation",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/v1/organizations/me/practitioner-requests": {
+      "get": {
+        "operationId": "OrganizationsController_listPractitionerRequests",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List practitioner affiliation requests for the organization",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/v1/organizations/me/practitioner-requests/{roleId}/accept": {
+      "post": {
+        "operationId": "OrganizationsController_acceptPractitionerRequest",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Accept a practitioner affiliation request",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
+    "/v1/organizations/me/practitioner-requests/{roleId}/decline": {
+      "post": {
+        "operationId": "OrganizationsController_declinePractitionerRequest",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Decline a practitioner affiliation request",
+        "tags": [
+          "Organizations"
+        ]
+      }
+    },
     "/v1/appointments": {
       "post": {
         "operationId": "AppointmentsController_book",
@@ -7422,7 +7630,7 @@
             }
           },
           "403": {
-            "description": "Assigned approved doctor required",
+            "description": "Assigned approved doctor or clinic staff required",
             "content": {
               "application/json": {
                 "schema": {
@@ -7458,6 +7666,86 @@
           }
         ],
         "summary": "Mark an appointment fulfilled after start time, creating a linked Encounter and queueing FHIR sync",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/v1/appointments/{id}/arrive": {
+      "post": {
+        "operationId": "AppointmentsController_arrive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Mark a booked appointment as arrived at the clinic front desk",
+        "tags": [
+          "Appointments"
+        ]
+      }
+    },
+    "/v1/appointments/{id}/no-show": {
+      "post": {
+        "operationId": "AppointmentsController_noShow",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Mark a booked or arrived appointment as no-show",
         "tags": [
           "Appointments"
         ]
@@ -7905,6 +8193,34 @@
         "tags": [
           "Clinic & Front-Desk Scheduling"
         ]
+      },
+      "post": {
+        "operationId": "OrgAppointmentsController_createClinicSlots",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Create clinic availability slots for an affiliated doctor via front desk",
+        "tags": [
+          "Clinic & Front-Desk Scheduling"
+        ]
       }
     },
     "/v1/organizations/me/appointments": {
@@ -8019,6 +8335,46 @@
           }
         ],
         "summary": "Book a patient into a clinic slot via front desk",
+        "tags": [
+          "Clinic & Front-Desk Scheduling"
+        ]
+      }
+    },
+    "/v1/organizations/me/slots/{id}": {
+      "delete": {
+        "operationId": "OrgAppointmentsController_deleteClinicSlot",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Availability slot UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "503": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureUnavailableResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Withdraw an unbooked clinic availability slot via front desk",
         "tags": [
           "Clinic & Front-Desk Scheduling"
         ]
@@ -11073,6 +11429,66 @@
         ]
       }
     },
+    "/v1/admin/api-clients/{id}/suspend": {
+      "patch": {
+        "operationId": "AdminController_suspendApiClient",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "API client UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Suspend an organization API client immediately (FR-080)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/v1/admin/api-clients/{id}/restore": {
+      "patch": {
+        "operationId": "AdminController_restoreApiClient",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "API client UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Restore a suspended organization API client (FR-080)",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/v1/shared/patients": {
       "get": {
         "operationId": "SharedController_listSharedPatients",
@@ -11526,6 +11942,44 @@
         "tags": [
           "Shared Clinical Access (Consent-Gated)"
         ]
+      },
+      "post": {
+        "operationId": "SharedController_uploadDocument",
+        "parameters": [
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "path",
+            "description": "Patient UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Document uploaded and queued for DocumentReference FHIR sync"
+          },
+          "403": {
+            "description": "Active organization write consent for documents required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Upload a clinical document for a patient under organization write consent (blocks front_desk)",
+        "tags": [
+          "Shared Clinical Access (Consent-Gated)"
+        ]
       }
     },
     "/v1/shared/patients/{patientId}/documents/{documentId}/download": {
@@ -11902,6 +12356,73 @@
           }
         ],
         "summary": "Create a new doctor-owned clinic",
+        "tags": [
+          "Practitioner Profile"
+        ]
+      }
+    },
+    "/v1/practitioners/me/affiliations": {
+      "get": {
+        "operationId": "PractitionersController_listMyAffiliations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "List practitioner organization affiliations and request statuses (FR-044)",
+        "tags": [
+          "Practitioner Profile"
+        ]
+      },
+      "post": {
+        "operationId": "PractitionersController_requestAffiliation",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Request to affiliate with a verified organization (FR-044)",
+        "tags": [
+          "Practitioner Profile"
+        ]
+      }
+    },
+    "/v1/practitioners/me/affiliations/{roleId}/leave": {
+      "post": {
+        "operationId": "PractitionersController_leaveAffiliation",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Leave an organization affiliation (FR-044)",
         "tags": [
           "Practitioner Profile"
         ]
@@ -16018,7 +16539,10 @@
             "enum": [
               "invited",
               "active",
-              "suspended"
+              "suspended",
+              "pending",
+              "declined",
+              "left"
             ],
             "description": "active or suspended (deactivated)"
           },

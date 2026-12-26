@@ -13,6 +13,7 @@ import {
   ConsentDataType,
   ConsentGranteeType,
   ConsentPurpose,
+  DocumentType,
   ObservationStatus,
 } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
@@ -23,7 +24,9 @@ import { PhrRepository } from '../phr/phr.repository';
 import { PhrService } from '../phr/phr.service';
 import { AuditService } from '../audit/audit.service';
 import { queueFhirSyncInTx } from '../fhir/outbox.util';
+import * as crypto from 'crypto';
 import { normalizeVitalObservation } from 'src/common/validators/vital-observation.util';
+import { FileUploadValidator } from 'src/common/validators/file-upload.validator';
 import { SharedCreateConditionDto, SharedCreateObservationDto } from './dto/shared.dto';
 
 @Injectable()
@@ -535,6 +538,11 @@ export class SharedService {
     patientId: string,
     dataType: ConsentDataType,
   ): Promise<{ organizationId: string; hasReadConsent: boolean }> {
+    if (user.roles?.includes('org_front_desk')) {
+      throw new ForbiddenException(
+        'Front-desk staff cannot upload or author clinical records.',
+      );
+    }
     const { verifiedOrgIds } = await this.resolveVerifiedCallerGrantees(user);
 
     if (verifiedOrgIds.length === 0) {
@@ -743,5 +751,122 @@ export class SharedService {
       return { id: created.id, status: created.clinicalStatus };
     }
     return created;
+  }
+
+  async createSharedDocument(
+    user: AuthenticatedUser,
+    patientId: string,
+    file: {
+      originalname?: string;
+      mimetype?: string;
+      size?: number;
+      buffer?: Buffer;
+    },
+    body: {
+      docType?: string;
+      title?: string;
+      description?: string;
+    },
+  ) {
+    if (!file || !file.buffer) {
+      throw new BadRequestException(
+        'A valid clinical document file (PDF, JPEG, or PNG) is required',
+      );
+    }
+    FileUploadValidator.validate(file);
+
+    const { organizationId, hasReadConsent } = await this.resolveWriteOrganizationAndConsent(
+      user,
+      patientId,
+      ConsentDataType.documents,
+    );
+
+    const allowedDocTypes = new Set<DocumentType>([
+      DocumentType.lab_report,
+      DocumentType.prescription,
+      DocumentType.imaging,
+      DocumentType.discharge_summary,
+      DocumentType.other,
+    ]);
+    const docType: DocumentType =
+      body.docType && allowedDocTypes.has(body.docType as DocumentType)
+        ? (body.docType as DocumentType)
+        : DocumentType.other;
+    const checksumSha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
+    const safeOriginalName = (file.originalname || 'document.pdf').replace(
+      /[^a-zA-Z0-9._-]/g,
+      '_',
+    );
+    const fileKey = `clinical-documents/${patientId}/${Date.now()}-${crypto.randomUUID()}`;
+
+    await this.phrService.uploadPrivateDocumentObject(
+      fileKey,
+      file.buffer,
+      file.mimetype || 'application/octet-stream',
+    );
+
+    const created = await this.prisma.withContext(
+      { userId: user.id, organizationId, authorizedPatientIds: [patientId] },
+      async (tx) => {
+        const patientExists = await tx.patient.findUnique({
+          where: { id: patientId },
+          select: { id: true },
+        });
+        if (!patientExists) {
+          throw new NotFoundException(`Patient with ID '${patientId}' not found`);
+        }
+
+        const doc = await tx.documentReference.create({
+          data: {
+            patientId,
+            organizationId,
+            docType,
+            status: 'current',
+            fileKey,
+            fileName: safeOriginalName,
+            contentType: file.mimetype || 'application/octet-stream',
+            sizeBytes: file.size || file.buffer!.length,
+            checksumSha256,
+            description: body.description?.trim() || null,
+            title: body.title?.trim() || safeOriginalName,
+            uploadedByUserId: user.id,
+          },
+        });
+
+        await queueFhirSyncInTx(tx, {
+          patientId,
+          organizationId,
+          resourceType: 'DocumentReference',
+          resourceId: doc.id,
+        });
+
+        await this.auditService.logInTransaction(tx, {
+          actorType: ActorType.user,
+          actorUserId: user.id,
+          patientId,
+          organizationId,
+          actionCode: 'RECORD_CREATED_BY_ORG',
+          resourceType: 'DocumentReference',
+          resourceId: doc.id,
+          outcome: AuditOutcome.success,
+          metadata: {
+            docType: doc.docType,
+            contentType: doc.contentType,
+            sizeBytes: doc.sizeBytes,
+          },
+        });
+
+        return doc;
+      },
+    );
+
+    const { fileKey: _ignored, ...safeDoc } = created;
+    if (!hasReadConsent) {
+      return { id: safeDoc.id, status: safeDoc.status, docType: safeDoc.docType };
+    }
+    return {
+      ...safeDoc,
+      downloadUrl: `/v1/shared/patients/${patientId}/documents/${safeDoc.id}/download`,
+    };
   }
 }

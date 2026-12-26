@@ -901,7 +901,40 @@ export class PhrService {
         byCode[item.code] = item;
       }
     }
-    return { items, byCode };
+    const weightItem = byCode['29463-7'];
+    const heightItem = byCode['8302-2'];
+    const weightKg = weightItem?.valueNumeric != null ? Number(weightItem.valueNumeric) : null;
+    const heightCm = heightItem?.valueNumeric != null ? Number(heightItem.valueNumeric) : null;
+
+    let bmiValue: number | null = null;
+    let bmiCategory: 'underweight' | 'normal' | 'overweight' | 'obese' | null = null;
+    let measuredAt: string | null = null;
+    if (weightKg != null && weightKg > 0 && heightCm != null && heightCm > 0) {
+      const heightM = heightCm / 100;
+      bmiValue = Math.round((weightKg / (heightM * heightM)) * 10) / 10;
+      if (bmiValue < 18.5) bmiCategory = 'underweight';
+      else if (bmiValue < 25) bmiCategory = 'normal';
+      else if (bmiValue < 30) bmiCategory = 'overweight';
+      else bmiCategory = 'obese';
+      const wTime = new Date(weightItem.effectiveTime).getTime();
+      const hTime = new Date(heightItem.effectiveTime).getTime();
+      measuredAt = new Date(Math.max(wTime, hTime)).toISOString();
+    }
+
+    return {
+      items,
+      byCode,
+      bmi: {
+        value: bmiValue,
+        category: bmiCategory,
+        unit: 'kg/m2',
+        weightKg,
+        heightCm,
+        measuredAt,
+        missingWeight: weightKg == null,
+        missingHeight: heightCm == null,
+      },
+    };
   }
 
   async getObservation(user: AuthenticatedUser, id: string) {
@@ -1396,24 +1429,11 @@ export class PhrService {
     const safeOriginalName = (file.originalname || 'document.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
     const fileKey = `clinical-documents/${patientId}/${Date.now()}-${crypto.randomUUID()}`;
 
-    // Upload to Cloudflare R2 / S3 if client is configured; fail closed on storage error
-    if (this.s3Client) {
-      try {
-        await this.s3Client.send(
-          new PutObjectCommand({
-            Bucket: this.bucketName,
-            Key: fileKey,
-            Body: file.buffer,
-            ContentType: file.mimetype || 'application/octet-stream',
-          }),
-        );
-      } catch {
-        this.logger.error('Failed to upload clinical document to object storage');
-        throw new ServiceUnavailableException(
-          'Document storage upload failed. Please try again later.',
-        );
-      }
-    }
+    await this.uploadPrivateDocumentObject(
+      fileKey,
+      file.buffer,
+      file.mimetype || 'application/octet-stream',
+    );
 
     const doc = await this.phrRepository.createDocumentReference(
       {
@@ -1444,6 +1464,29 @@ export class PhrService {
     });
 
     return this.sanitizeDocumentRecord(doc);
+  }
+
+  async uploadPrivateDocumentObject(
+    fileKey: string,
+    buffer: Buffer,
+    contentType: string,
+  ): Promise<void> {
+    if (!this.s3Client) return;
+    try {
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.bucketName,
+          Key: fileKey,
+          Body: buffer,
+          ContentType: contentType,
+        }),
+      );
+    } catch {
+      this.logger.error('Failed to upload clinical document to object storage');
+      throw new ServiceUnavailableException(
+        'Document storage upload failed. Please try again later.',
+      );
+    }
   }
 
   private sanitizeDocumentRecord<T extends Record<string, any>>(
@@ -2045,5 +2088,180 @@ export class PhrService {
         last30Days: computeWindow(30),
       },
     };
+  }
+
+  // ============================================================================
+  // 11. EMERGENCY ICE CARD (FR-014)
+  // ============================================================================
+
+  private normalizeIceSectionConfig(raw: unknown): {
+    bloodGroup: boolean;
+    allergies: boolean;
+    conditions: boolean;
+    medications: boolean;
+    contacts: boolean;
+  } {
+    const obj =
+      raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>)
+        : {};
+    return {
+      bloodGroup: obj.bloodGroup !== false,
+      allergies: obj.allergies !== false,
+      conditions: obj.conditions !== false,
+      medications: obj.medications !== false,
+      contacts: obj.contacts !== false,
+    };
+  }
+
+  async getIceCard(user: AuthenticatedUser) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    return (this.phrRepository as any).prisma.withContext(ctx, async (tx: any) => {
+      const patient = await tx.patient.findUnique({
+        where: { id: patientId },
+        select: {
+          id: true,
+          givenName: true,
+          familyName: true,
+          dob: true,
+          gender: true,
+          bloodType: true,
+          emergencyCardConfig: true,
+        },
+      });
+      if (!patient) {
+        throw new NotFoundException('Patient profile not found');
+      }
+
+      const [allergies, conditions, medStatements, medRequests, contacts] = await Promise.all([
+        tx.allergyIntolerance.findMany({
+          where: { patientId, clinicalStatus: 'active' },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: {
+            id: true,
+            substanceDisplay: true,
+            category: true,
+            criticality: true,
+            reaction: true,
+          },
+        }),
+        tx.condition.findMany({
+          where: { patientId, clinicalStatus: 'active' },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: {
+            id: true,
+            codeDisplay: true,
+            clinicalStatus: true,
+          },
+        }),
+        tx.medicationStatement.findMany({
+          where: { patientId, status: 'active' },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: {
+            id: true,
+            codeDisplay: true,
+            dosageText: true,
+          },
+        }),
+        tx.medicationRequest.findMany({
+          where: { patientId, status: 'active' },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: {
+            id: true,
+            codeDisplay: true,
+            dosageText: true,
+          },
+        }),
+        tx.patientContact.findMany({
+          where: { patientId, isEmergency: true },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          select: {
+            id: true,
+            name: true,
+            relationship: true,
+            phone: true,
+            isEmergency: true,
+          },
+        }),
+      ]);
+
+      const medications = [
+        ...medStatements.map((m: any) => ({
+          id: m.id,
+          name: m.codeDisplay,
+          dosage: m.dosageText ?? null,
+          source: 'statement' as const,
+        })),
+        ...medRequests.map((m: any) => ({
+          id: m.id,
+          name: m.codeDisplay,
+          dosage: m.dosageText ?? null,
+          source: 'prescription' as const,
+        })),
+      ];
+
+      return {
+        patient: {
+          id: patient.id,
+          fullName: `${patient.givenName} ${patient.familyName}`.trim(),
+          dob: patient.dob,
+          gender: patient.gender,
+          bloodType: patient.bloodType,
+        },
+        sectionConfig: this.normalizeIceSectionConfig(patient.emergencyCardConfig),
+        allergies: allergies.map((a: any) => ({
+          id: a.id,
+          codeDisplay: a.substanceDisplay,
+          category: a.category,
+          criticality: a.criticality,
+          reaction: a.reaction,
+        })),
+        conditions,
+        medications,
+        contacts,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+  }
+
+  async updateIceCardConfig(
+    user: AuthenticatedUser,
+    patch: Partial<{
+      bloodGroup: boolean;
+      allergies: boolean;
+      conditions: boolean;
+      medications: boolean;
+      contacts: boolean;
+    }>,
+  ) {
+    const { patientId, ctx } = await this.resolvePatientContext(user);
+    await (this.phrRepository as any).prisma.withContext(ctx, async (tx: any) => {
+      const existing = await tx.patient.findUnique({
+        where: { id: patientId },
+        select: { emergencyCardConfig: true },
+      });
+      if (!existing) {
+        throw new NotFoundException('Patient profile not found');
+      }
+      const current = this.normalizeIceSectionConfig(existing.emergencyCardConfig);
+      const nextConfig = {
+        bloodGroup: typeof patch.bloodGroup === 'boolean' ? patch.bloodGroup : current.bloodGroup,
+        allergies: typeof patch.allergies === 'boolean' ? patch.allergies : current.allergies,
+        conditions: typeof patch.conditions === 'boolean' ? patch.conditions : current.conditions,
+        medications:
+          typeof patch.medications === 'boolean' ? patch.medications : current.medications,
+        contacts: typeof patch.contacts === 'boolean' ? patch.contacts : current.contacts,
+      };
+      await tx.patient.update({
+        where: { id: patientId },
+        data: { emergencyCardConfig: nextConfig },
+      });
+    });
+    return this.getIceCard(user);
   }
 }

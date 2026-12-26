@@ -289,6 +289,8 @@ export class OrganizationsRepository {
           status: true,
           lastUsedAt: true,
           revokedAt: true,
+          suspendedAt: true,
+          suspendedReason: true,
           createdAt: true,
           updatedAt: true,
         },

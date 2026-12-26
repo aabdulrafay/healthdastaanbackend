@@ -27,6 +27,7 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { PractitionersService } from './practitioners.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import {
   QueryDirectoryPractitionersDto,
   UpdatePractitionerProfileDto,
@@ -52,7 +53,10 @@ import { envelope } from 'src/common/utils/envelope.util';
 @Roles('practitioner')
 @Controller('practitioners')
 export class PractitionersController {
-  constructor(private readonly practitionersService: PractitionersService) {}
+  constructor(
+    private readonly practitionersService: PractitionersService,
+    private readonly orgService: OrganizationsService,
+  ) {}
 
   @Get('me')
   @ApiOperation({ summary: 'Get own approved practitioner profile' })
@@ -79,6 +83,37 @@ export class PractitionersController {
     @Req() req: Request,
   ) {
     const data = await this.practitionersService.createClinic(user, dto, req.ip);
+    return envelope(data, req);
+  }
+
+  @Get('me/affiliations')
+  @ApiOperation({ summary: 'List practitioner organization affiliations and request statuses (FR-044)' })
+  async listMyAffiliations(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const data = await this.orgService.listPractitionerAffiliations(user.id);
+    return envelope(data, req);
+  }
+
+  @Post('me/affiliations')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Request to affiliate with a verified organization (FR-044)' })
+  async requestAffiliation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { organizationId: string; specialtyCode?: string },
+    @Req() req: Request,
+  ) {
+    const data = await this.orgService.requestPractitionerAffiliation(user.id, body, req.ip);
+    return envelope(data, req);
+  }
+
+  @Post('me/affiliations/:roleId/leave')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Leave an organization affiliation (FR-044)' })
+  async leaveAffiliation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('roleId', new ParseUUIDPipe({ version: '4' })) roleId: string,
+    @Req() req: Request,
+  ) {
+    const data = await this.orgService.leavePractitionerAffiliation(user.id, roleId, req.ip);
     return envelope(data, req);
   }
 
@@ -202,7 +237,10 @@ export class PractitionersController {
 @ApiTags('Public Practitioner Directory')
 @Controller('directory/practitioners')
 export class DirectoryController {
-  constructor(private readonly practitionersService: PractitionersService) {}
+  constructor(
+    private readonly practitionersService: PractitionersService,
+    private readonly orgService: OrganizationsService,
+  ) {}
 
   @Get()
   @ApiOperation({

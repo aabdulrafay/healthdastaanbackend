@@ -14,6 +14,16 @@ All notable changes to `healthdastaanbackend` are documented in this file follow
 
 ### Added
 
+- Closed final FYP-I requirements (`R1`–`R7`) and S1/S2 security review (`migration 20261226000000_fyp1_final_r1_r7_fields`):
+  - `R1` (`FR-007`): Server-calculated BMI (`kg/m^2`) and WHO category in `GET /v1/phr/observations/latest`.
+  - `R2` (`FR-014`): Emergency ICE Card endpoints (`GET/PATCH /v1/phr/me/ice-card`) with configurable section visibility.
+  - `R3` (`FR-044`): Practitioner affiliation request, org accept/decline, and leave workflow (`/v1/practitioners/me/affiliations*`, `/v1/organizations/me/affiliations*`).
+  - `R4` (`FR-061`): Consent-gated organization clinical document upload (`POST /v1/shared/patients/:patientId/documents`) with R2 storage, `front_desk` block, and HAPI `DocumentReference` outbox sync.
+  - `R5` (`FR-067`): Front-desk clinic slot creation and withdrawal (`POST /v1/organizations/me/slots`, `DELETE /v1/organizations/me/slots/:id`).
+  - `R6` (`FR-069`): Appointment `Arrived` (`POST /v1/appointments/:id/arrive`), `No-show` (`POST /v1/appointments/:id/no-show`), and `arrived -> completed` transitions.
+  - `R7` (`FR-080`): Platform admin API client suspend/restore (`PATCH /v1/admin/api-clients/:id/suspend|restore`) with immediate `403 API_CLIENT_SUSPENDED` token invalidation.
+  - Added `docs/acceptance/FYP1_ACCEPTANCE.md` and `docs/fyp1/*` evidence pack.
+
 - Closed FYP-I gaps G1–G6:
   - Added organization staff & affiliation management (`/v1/organizations/me`, `/members`, `/practitioners` with `owner`, `admin`, `front_desk`, `practitioner`, `staff` roles), departments & services (`/v1/organizations/me/departments`, `/services`), and doctor-owned clinics (`/v1/practitioners/me/clinics`) via additive migration `20261225105500_org_staff_departments_clinics`.
   - Added front-desk clinic scheduling (`GET /v1/organizations/me/slots`, `GET/POST /v1/organizations/me/appointments`, `POST /v1/appointments/:id/reschedule`) while blocking `front_desk` from shared clinical records and FHIR bundles.

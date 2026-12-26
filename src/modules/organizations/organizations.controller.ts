@@ -380,4 +380,87 @@ export class OrganizationsController {
   ) {
     return this.orgService.updateService(user.id, id, dto, this.getClientIp(req));
   }
+
+  // ============================================================================
+  // 5. Practitioner Affiliation Requests (FR-044 / R3)
+  // ============================================================================
+
+  @Get('directory')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('practitioner', 'patient', 'org_owner', 'org_admin', 'org_staff')
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'List verified healthcare organizations for practitioner affiliation' })
+  async listDirectory(
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? Number.parseInt(page, 10) : 1;
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : 20;
+    return this.orgService.listVerifiedOrganizationsDirectory(search, {
+      page: Number.isNaN(parsedPage) ? 1 : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
+  }
+
+  @Get('me/practitioner-requests')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('org_owner', 'org_admin')
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'List practitioner affiliation requests for the organization' })
+  async listPractitionerRequests(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('organizationId') organizationId?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? Number.parseInt(page, 10) : 1;
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : 20;
+    return this.orgService.listPractitionerAffiliationRequests(user.id, organizationId, status, {
+      page: Number.isNaN(parsedPage) ? 1 : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
+  }
+
+  @Post('me/practitioner-requests/:roleId/accept')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('org_owner', 'org_admin')
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Accept a practitioner affiliation request' })
+  async acceptPractitionerRequest(
+    @Param('roleId', new ParseUUIDPipe({ version: '4' })) roleId: string,
+    @Body() body: { departmentId?: string },
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.respondToPractitionerAffiliationRequest(
+      user.id,
+      roleId,
+      'accept',
+      body?.departmentId,
+      this.getClientIp(req),
+    );
+  }
+
+  @Post('me/practitioner-requests/:roleId/decline')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('org_owner', 'org_admin')
+  @ApiBearerAuth('JWT')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Decline a practitioner affiliation request' })
+  async declinePractitionerRequest(
+    @Param('roleId', new ParseUUIDPipe({ version: '4' })) roleId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.orgService.respondToPractitionerAffiliationRequest(
+      user.id,
+      roleId,
+      'decline',
+      undefined,
+      this.getClientIp(req),
+    );
+  }
 }
