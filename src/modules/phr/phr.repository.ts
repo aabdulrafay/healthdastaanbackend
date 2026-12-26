@@ -259,6 +259,17 @@ export class PhrRepository {
     return ctx ? this.prisma.withContext(ctx, (tx) => op(tx)) : this.prisma.$transaction(op);
   }
 
+  async updateUserNationality(userId: string, nationalityCode: string, ctx?: DbContext) {
+    return this.prisma.withContext(
+      { ...(ctx ?? {}), systemContext: true, userId },
+      (tx) =>
+        tx.user.update({
+          where: { id: userId },
+          data: { nationalityCode },
+        }),
+    );
+  }
+
   async createPatientIdentifier(
     data: Prisma.PatientIdentifierUncheckedCreateInput,
     ctx?: DbContext,

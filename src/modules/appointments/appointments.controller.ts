@@ -85,7 +85,7 @@ export class AppointmentsController {
   }
 
   @Post(':id/cancel')
-  @Roles('patient', 'practitioner', 'org_owner', 'org_admin', 'org_front_desk')
+  @Roles('patient', 'practitioner', 'org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'id', description: 'Appointment UUID' })
   @ApiOperation({ summary: 'Cancel an appointment before its start time and release the slot' })
@@ -108,7 +108,7 @@ export class AppointmentsController {
   }
 
   @Post(':id/complete')
-  @Roles('practitioner', 'org_owner', 'org_admin', 'org_front_desk')
+  @Roles('practitioner', 'org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'id', description: 'Appointment UUID' })
   @ApiOperation({
@@ -133,7 +133,7 @@ export class AppointmentsController {
   }
 
   @Post(':id/arrive')
-  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'id', description: 'Appointment UUID' })
   @ApiOperation({ summary: 'Mark a booked appointment as arrived at the clinic front desk' })
@@ -147,7 +147,7 @@ export class AppointmentsController {
   }
 
   @Post(':id/no-show')
-  @Roles('practitioner', 'org_owner', 'org_admin', 'org_front_desk')
+  @Roles('practitioner', 'org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'id', description: 'Appointment UUID' })
   @ApiOperation({ summary: 'Mark a booked or arrived appointment as no-show' })
@@ -161,7 +161,7 @@ export class AppointmentsController {
   }
 
   @Post(':id/reschedule')
-  @Roles('patient', 'practitioner', 'org_owner', 'org_admin', 'org_front_desk')
+  @Roles('patient', 'practitioner', 'org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'id', description: 'Appointment UUID' })
   @ApiOperation({ summary: 'Reschedule an active appointment to another open clinic slot' })
@@ -179,7 +179,7 @@ export class AppointmentsController {
 @ApiTags('Clinic & Front-Desk Scheduling')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, FeatureFlagsGuard)
-@Roles('org_owner', 'org_admin', 'org_front_desk', 'practitioner')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'org_front_desk', 'practitioner')
 @RequireFeatureFlag('appointments')
 @Controller('organizations/me')
 export class OrgAppointmentsController {
@@ -208,7 +208,7 @@ export class OrgAppointmentsController {
   }
 
   @Post('appointments')
-  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Book a patient into a clinic slot via front desk' })
   async bookClinicAppointment(
@@ -221,7 +221,7 @@ export class OrgAppointmentsController {
   }
 
   @Post('slots')
-  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create clinic availability slots for an affiliated doctor via front desk' })
   async createClinicSlots(
@@ -234,7 +234,7 @@ export class OrgAppointmentsController {
   }
 
   @Delete('slots/:id')
-  @Roles('org_owner', 'org_admin', 'org_front_desk')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'org_front_desk')
   @ApiParam({ name: 'id', description: 'Availability slot UUID' })
   @ApiOperation({ summary: 'Withdraw an unbooked clinic availability slot via front desk' })
   async deleteClinicSlot(

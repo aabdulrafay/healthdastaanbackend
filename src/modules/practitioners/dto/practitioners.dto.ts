@@ -64,6 +64,34 @@ export class UpdatePractitionerProfileDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @IsPkrCurrency()
   feeCurrency?: 'PKR';
+
+  @ApiPropertyOptional({ example: 'psychiatrist' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  categoryReferenceCode?: string;
+
+  @ApiPropertyOptional({ example: 'PMDC' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  registrationAuthority?: string;
+
+  @ApiPropertyOptional({ example: '12345-P' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  registrationNumber?: string;
+
+  @ApiPropertyOptional({ example: 'General Psychiatry' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  specialtyCode?: string;
 }
 
 export class QueryDirectoryPractitionersDto {

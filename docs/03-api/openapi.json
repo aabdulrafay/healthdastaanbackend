@@ -13315,6 +13315,11 @@
             "type": "string",
             "example": "B+",
             "description": "ABO and Rh blood group"
+          },
+          "nationalityCode": {
+            "type": "string",
+            "example": "PK",
+            "description": "ISO 3166-1 alpha-2 nationality code"
           }
         }
       },
@@ -17829,6 +17834,22 @@
           "feeCurrency": {
             "type": "string",
             "example": "PKR"
+          },
+          "categoryReferenceCode": {
+            "type": "string",
+            "example": "psychiatrist"
+          },
+          "registrationAuthority": {
+            "type": "string",
+            "example": "PMDC"
+          },
+          "registrationNumber": {
+            "type": "string",
+            "example": "12345-P"
+          },
+          "specialtyCode": {
+            "type": "string",
+            "example": "General Psychiatry"
           }
         }
       },
