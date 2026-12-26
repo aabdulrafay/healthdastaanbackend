@@ -112,200 +112,203 @@ describe('FYP-I Final Requirements R1-R7 & S1 Cross-Tenant Security (e2e)', () =
 
     // 1. Platform super_admin (with MFA verified claim via loginAdminWithMfa)
     const adminEmail = `test.admin.r1r7.${runId}@healthdastaan.local`;
-    const admin = await prisma.user.create({
-      data: {
-        email: adminEmail,
-        passwordHash,
-        role: UserRole.admin,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        adminProfile: {
-          create: {
-            fullName: 'Test Super Admin',
-            isSuperAdmin: true,
-            roles: [AdminRole.super_admin, AdminRole.api_control_admin],
+    await prisma.withContext({ systemContext: true, isAdmin: true }, async (tx) => {
+      const admin = await tx.user.create({
+        data: {
+          email: adminEmail,
+          passwordHash,
+          role: UserRole.admin,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          adminProfile: {
+            create: {
+              fullName: 'Test Super Admin',
+              isSuperAdmin: true,
+              roles: [AdminRole.super_admin, AdminRole.api_control_admin],
+            },
           },
         },
-      },
+      });
+      adminUserId = admin.id;
+
+      // 2. Org 1 + Owner + Front Desk
+      const org1 = await tx.organization.create({
+        data: {
+          name: `Test Hospital One ${runId}`,
+          typeCode: 'hospital',
+          status: OrganizationStatus.verified,
+          isIndividual: false,
+          contactEmail: `test.org1.${runId}@healthdastaan.local`,
+          contactPhone: `+92300${Math.floor(1000000 + Math.random() * 8999999)}`,
+        },
+      });
+      orgId = org1.id;
+
+      const owner1 = await tx.user.create({
+        data: {
+          email: `test.owner1.${runId}@healthdastaan.local`,
+          passwordHash,
+          role: UserRole.org_staff,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      orgOwnerUserId = owner1.id;
+      await tx.organizationMember.create({
+        data: { userId: orgOwnerUserId, organizationId: orgId, staffRole: 'owner', status: 'active' },
+      });
+
+      const fd1 = await tx.user.create({
+        data: {
+          email: `test.fd1.${runId}@healthdastaan.local`,
+          passwordHash,
+          role: UserRole.org_staff,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      frontDeskUserId = fd1.id;
+      await tx.organizationMember.create({
+        data: { userId: frontDeskUserId, organizationId: orgId, staffRole: 'front_desk', status: 'active' },
+      });
+
+      // 3. Org 2 (Other Clinic for S1 cross-tenant isolation tests)
+      const org2 = await tx.organization.create({
+        data: {
+          name: `Test Hospital Two ${runId}`,
+          typeCode: 'clinic',
+          status: OrganizationStatus.verified,
+          isIndividual: false,
+          contactEmail: `test.org2.${runId}@healthdastaan.local`,
+          contactPhone: `+92301${Math.floor(1000000 + Math.random() * 8999999)}`,
+        },
+      });
+      otherOrgId = org2.id;
+      const owner2 = await tx.user.create({
+        data: {
+          email: `test.owner2.${runId}@healthdastaan.local`,
+          passwordHash,
+          role: UserRole.org_staff,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      otherOrgOwnerUserId = owner2.id;
+      const fd2 = await tx.user.create({
+        data: {
+          email: `test.fd2.${runId}@healthdastaan.local`,
+          passwordHash,
+          role: UserRole.org_staff,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      otherFrontDeskUserId = fd2.id;
+      await tx.organizationMember.create({
+        data: { userId: otherFrontDeskUserId, organizationId: otherOrgId, staffRole: 'front_desk', status: 'active' },
+      });
+
+      // 4. Approved Doctor + Individual Clinic
+      const docUser = await tx.user.create({
+        data: {
+          email: `test.doc.r1r7.${runId}@healthdastaan.local`,
+          passwordHash,
+          role: UserRole.practitioner,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      doctorUserId = docUser.id;
+      const prac = await tx.practitioner.create({
+        data: {
+          userId: doctorUserId,
+          givenName: 'Test',
+          familyName: 'Psychiatrist',
+          gender: Gender.male,
+          category: 'psychiatrist',
+          registrationNumber: `${Math.floor(100000 + Math.random() * 899999)}-P`,
+          registrationAuthority: 'PMDC',
+          verificationStatus: ApprovalStatus.approved,
+          verifiedAt: new Date(),
+        },
+      });
+      doctorPractitionerId = prac.id;
+      const clinic = await tx.organization.create({
+        data: {
+          name: `Dr. Test Practice ${runId}`,
+          typeCode: 'clinic',
+          status: OrganizationStatus.verified,
+          isIndividual: true,
+          contactEmail: `test.doc.r1r7.${runId}@healthdastaan.local`,
+        },
+      });
+      clinicOrgId = clinic.id;
+      await tx.organizationMember.create({
+        data: { userId: doctorUserId, organizationId: clinicOrgId, staffRole: 'owner', status: 'active' },
+      });
+      const role = await tx.practitionerRole.create({
+        data: {
+          practitionerId: doctorPractitionerId,
+          organizationId: clinicOrgId,
+          specialtyCode: 'Psychiatry',
+          languages: ['Urdu', 'English'],
+          isActive: true,
+          affiliationStatus: 'active',
+        },
+      });
+      clinicRoleId = role.id;
+
+      // 5. Patient
+      const patUser = await tx.user.create({
+        data: {
+          email: `test.pat.r1r7.${runId}@healthdastaan.local`,
+          passwordHash,
+          role: UserRole.patient,
+          status: UserStatus.active,
+          nationalityCode: 'PK',
+          emailVerifiedAt: new Date(),
+          phoneVerifiedAt: new Date(),
+        },
+      });
+      patientUserId = patUser.id;
+      const pat = await tx.patient.create({
+        data: {
+          userId: patientUserId,
+          givenName: 'Test',
+          familyName: 'Patient',
+          dob: new Date('1995-01-01'),
+          gender: Gender.female,
+          bloodType: 'B+',
+        },
+      });
+      patientId = pat.id;
+      await tx.patientIdentifier.create({
+        data: {
+          patientId,
+          organizationId: orgId,
+          idType: 'cnic_hash',
+          system: 'urn:nadra:cnic_hash',
+          value: crypto.createHash('sha256').update(`35202-${runId}-1`).digest('hex'),
+          verifiedStatus: 'verified',
+        },
+      });
     });
-    adminUserId = admin.id;
+
     adminToken = (await loginAdminWithMfa(app, adminEmail, password, { prisma })).accessToken;
-
-    // 2. Org 1 + Owner + Front Desk
-    const org1 = await prisma.organization.create({
-      data: {
-        name: `Test Hospital One ${runId}`,
-        typeCode: 'hospital',
-        status: OrganizationStatus.verified,
-        isIndividual: false,
-        contactEmail: `test.org1.${runId}@healthdastaan.local`,
-        contactPhone: `+92300${Math.floor(1000000 + Math.random() * 8999999)}`,
-      },
-    });
-    orgId = org1.id;
-
-    const owner1 = await prisma.user.create({
-      data: {
-        email: `test.owner1.${runId}@healthdastaan.local`,
-        passwordHash,
-        role: UserRole.org_staff,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    orgOwnerUserId = owner1.id;
-    await prisma.organizationMember.create({
-      data: { userId: orgOwnerUserId, organizationId: orgId, staffRole: 'owner', status: 'active' },
-    });
     orgOwnerToken = await issueUserToken(orgOwnerUserId, 'org_staff', ['org_staff', 'org_owner']);
-
-    const fd1 = await prisma.user.create({
-      data: {
-        email: `test.fd1.${runId}@healthdastaan.local`,
-        passwordHash,
-        role: UserRole.org_staff,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    frontDeskUserId = fd1.id;
-    await prisma.organizationMember.create({
-      data: { userId: frontDeskUserId, organizationId: orgId, staffRole: 'front_desk', status: 'active' },
-    });
     frontDeskToken = await issueUserToken(frontDeskUserId, 'org_staff', ['org_staff', 'org_front_desk']);
-
-    // 3. Org 2 (Other Clinic for S1 cross-tenant isolation tests)
-    const org2 = await prisma.organization.create({
-      data: {
-        name: `Test Hospital Two ${runId}`,
-        typeCode: 'clinic',
-        status: OrganizationStatus.verified,
-        isIndividual: false,
-        contactEmail: `test.org2.${runId}@healthdastaan.local`,
-        contactPhone: `+92301${Math.floor(1000000 + Math.random() * 8999999)}`,
-      },
-    });
-    otherOrgId = org2.id;
-    const owner2 = await prisma.user.create({
-      data: {
-        email: `test.owner2.${runId}@healthdastaan.local`,
-        passwordHash,
-        role: UserRole.org_staff,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    otherOrgOwnerUserId = owner2.id;
-    const fd2 = await prisma.user.create({
-      data: {
-        email: `test.fd2.${runId}@healthdastaan.local`,
-        passwordHash,
-        role: UserRole.org_staff,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    otherFrontDeskUserId = fd2.id;
-    await prisma.organizationMember.create({
-      data: { userId: otherFrontDeskUserId, organizationId: otherOrgId, staffRole: 'front_desk', status: 'active' },
-    });
     otherFrontDeskToken = await issueUserToken(otherFrontDeskUserId, 'org_staff', ['org_staff', 'org_front_desk']);
-
-    // 4. Approved Doctor + Individual Clinic
-    const docUser = await prisma.user.create({
-      data: {
-        email: `test.doc.r1r7.${runId}@healthdastaan.local`,
-        passwordHash,
-        role: UserRole.practitioner,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    doctorUserId = docUser.id;
-    const prac = await prisma.practitioner.create({
-      data: {
-        userId: doctorUserId,
-        givenName: 'Test',
-        familyName: 'Psychiatrist',
-        gender: Gender.male,
-        category: 'psychiatrist',
-        registrationNumber: `${Math.floor(100000 + Math.random() * 899999)}-P`,
-        registrationAuthority: 'PMDC',
-        verificationStatus: ApprovalStatus.approved,
-        verifiedAt: new Date(),
-      },
-    });
-    doctorPractitionerId = prac.id;
-    const clinic = await prisma.organization.create({
-      data: {
-        name: `Dr. Test Practice ${runId}`,
-        typeCode: 'clinic',
-        status: OrganizationStatus.verified,
-        isIndividual: true,
-        contactEmail: `test.doc.r1r7.${runId}@healthdastaan.local`,
-      },
-    });
-    clinicOrgId = clinic.id;
-    await prisma.organizationMember.create({
-      data: { userId: doctorUserId, organizationId: clinicOrgId, staffRole: 'owner', status: 'active' },
-    });
-    const role = await prisma.practitionerRole.create({
-      data: {
-        practitionerId: doctorPractitionerId,
-        organizationId: clinicOrgId,
-        specialtyCode: 'Psychiatry',
-        languages: ['Urdu', 'English'],
-        isActive: true,
-        affiliationStatus: 'active',
-      },
-    });
-    clinicRoleId = role.id;
     doctorToken = await issueUserToken(doctorUserId, 'practitioner', ['practitioner']);
-
-    // 5. Patient
-    const patUser = await prisma.user.create({
-      data: {
-        email: `test.pat.r1r7.${runId}@healthdastaan.local`,
-        passwordHash,
-        role: UserRole.patient,
-        status: UserStatus.active,
-        nationalityCode: 'PK',
-        emailVerifiedAt: new Date(),
-        phoneVerifiedAt: new Date(),
-      },
-    });
-    patientUserId = patUser.id;
-    const pat = await prisma.patient.create({
-      data: {
-        userId: patientUserId,
-        givenName: 'Test',
-        familyName: 'Patient',
-        dob: new Date('1995-01-01'),
-        gender: Gender.female,
-        bloodType: 'B+',
-      },
-    });
-    patientId = pat.id;
-    await prisma.patientIdentifier.create({
-      data: {
-        patientId,
-        organizationId: orgId,
-        idType: 'cnic_hash',
-        system: 'urn:nadra:cnic_hash',
-        value: crypto.createHash('sha256').update(`35202-${runId}-1`).digest('hex'),
-        verifiedStatus: 'verified',
-      },
-    });
     patientToken = await issueUserToken(patientUserId, 'patient', ['patient'], { patientId });
   });
 
@@ -484,14 +487,22 @@ describe('FYP-I Final Requirements R1-R7 & S1 Cross-Tenant Security (e2e)', () =
       .field('title', 'CBC Report')
       .expect(201);
     expect(uploadRes.body.data.id).toBeTruthy();
-    const docRecord = await prisma.documentReference.findUnique({
-      where: { id: uploadRes.body.data.id },
-    });
+    const docRecord = await prisma.withContext(
+      { systemContext: true, isAdmin: true, authorizedPatientIds: [patientId] },
+      (tx) =>
+        tx.documentReference.findUnique({
+          where: { id: uploadRes.body.data.id },
+        }),
+    );
     expect(docRecord?.organizationId).toBe(orgId);
 
-    const outbox = await prisma.fhirSyncOutbox.findFirst({
-      where: { resourceId: uploadRes.body.data.id, resourceType: 'DocumentReference' },
-    });
+    const outbox = await prisma.withContext(
+      { systemContext: true, isAdmin: true, authorizedPatientIds: [patientId] },
+      (tx) =>
+        tx.fhirSyncOutbox.findFirst({
+          where: { resourceId: uploadRes.body.data.id, resourceType: 'DocumentReference' },
+        }),
+    );
     expect(outbox).toBeTruthy();
 
     await request(app.getHttpServer())
@@ -502,10 +513,12 @@ describe('FYP-I Final Requirements R1-R7 & S1 Cross-Tenant Security (e2e)', () =
 
   it('R5 & R6 & S1: front_desk creates/withdraws clinic slots, marks Arrived/Completed/No-show, and cross-clinic is blocked', async () => {
     // Re-attach doctor to org1 so org1 front_desk can schedule slots for doctor
-    await prisma.practitionerRole.update({
-      where: { id: affiliationRoleId },
-      data: { affiliationStatus: 'active', isActive: true },
-    });
+    await prisma.withContext({ systemContext: true }, (tx) =>
+      tx.practitionerRole.update({
+        where: { id: affiliationRoleId },
+        data: { affiliationStatus: 'active', isActive: true },
+      }),
+    );
 
     const start1 = new Date(Date.now() + 3600000);
     const end1 = new Date(start1.getTime() + 1800000);

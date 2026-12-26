@@ -298,3 +298,16 @@ The [payment routes and response fields](guides/APPOINTMENTS.md#test-mode-appoin
 | `POST` | `/v1/organizations/me/appointments` | `org_staff` (`owner`/`admin`/`front_desk`) | Front-desk booking of a patient into an open clinic slot. |
 | `POST` | `/v1/appointments/:id/reschedule` | Patient, assigned doctor, or org `front_desk`/`admin`/`owner` | Atomically reschedule a booked/pending appointment to another open slot. |
 | `POST` | `/v1/fhir/:resourceType` | `api_client` (`fhir:write`) | External FHIR R4 ingestion (`Observation`, `Condition`, `AllergyIntolerance`, `MedicationStatement`, `DocumentReference`) with `OperationOutcome` validation, active consent check, and HAPI outbox queuing. |
+
+## Final FYP-I Closure Endpoints (CR-03 — 2026-12-26)
+
+| Method | Path | Caller / Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/v1/organizations/directory` | `@Roles('practitioner')` | Lists verified non-individual organizations available for practitioner affiliation requests. |
+| `POST` | `/v1/practitioners/me/affiliations/:roleId/leave` | `@Roles('practitioner')` | Practitioner leaves an active organization affiliation (audited). |
+| `GET` | `/v1/organizations/me/practitioner-requests` | `org_staff` (`owner`/`admin`) | Lists incoming practitioner affiliation requests for the organization. |
+| `POST` | `/v1/organizations/me/practitioner-requests/:roleId/accept` | `org_staff` (`owner`/`admin`) | Accepts a pending practitioner affiliation request (audited). |
+| `POST` | `/v1/organizations/me/practitioner-requests/:roleId/decline` | `org_staff` (`owner`/`admin`) | Declines a pending practitioner affiliation request with optional reason (audited). |
+| `POST` | `/v1/appointments/:id/no-show` | Practitioner or org `front_desk`/`admin`/`owner` | Marks an arrived/booked appointment as no-show (audited). |
+| `PATCH` | `/v1/admin/api-clients/:id/suspend` | `admin` (`super_admin`, `api_control_admin`, MFA) | Suspends an organization's external API client with required reason and immediately invalidates tokens (audited). |
+| `PATCH` | `/v1/admin/api-clients/:id/restore` | `admin` (`super_admin`, `api_control_admin`, MFA) | Restores a suspended external API client (audited). |
