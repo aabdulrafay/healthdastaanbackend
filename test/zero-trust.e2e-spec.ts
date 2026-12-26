@@ -863,11 +863,12 @@ describe('Zero-Trust Authorization & Contract Parity (e2e)', () => {
         .set('Authorization', `Bearer ${patientAToken}`)
         .expect(404);
 
-      await request(app.getHttpServer())
+      const lockedRes = await request(app.getHttpServer())
         .patch('/v1/practitioners/me')
         .set('Authorization', `Bearer ${doctorApprovedToken}`)
         .send({ registrationNumber: 'PMDC-SPOOFED-999' })
-        .expect(400);
+        .expect(409);
+      expect(lockedRes.body?.errorCode).toBe('FIELD_LOCKED');
     });
   });
 

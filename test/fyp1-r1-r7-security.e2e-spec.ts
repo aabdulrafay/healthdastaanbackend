@@ -709,4 +709,35 @@ describe('FYP-I Final Requirements R1-R7 & S1 Cross-Tenant Security (e2e)', () =
     expect((audit?.metadata as any)?.newValues?.city).toBe('Islamabad');
     expect((audit?.metadata as any)?.oldValues).toHaveProperty('city');
   });
+
+  it('Profile completion & org_staff RBAC: patient nationality, practitioner profile fields, and org_staff departments', async () => {
+    const staffToken = await issueUserToken(orgOwnerUserId, 'org_staff', ['org_staff']);
+    const deptRes = await request(app.getHttpServer())
+      .post('/v1/organizations/me/departments')
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({ name: `QA Dept ${runId}`, code: `QA-${runId}` })
+      .expect(201);
+    expect(deptRes.body.id).toBeTruthy();
+
+    const patRes = await request(app.getHttpServer())
+      .patch('/v1/phr/me')
+      .set('Authorization', `Bearer ${patientToken}`)
+      .send({ bloodType: 'O+' })
+      .expect(200);
+    expect(patRes.body.data.bloodType).toBe('O+');
+
+    const pracUpdate = await request(app.getHttpServer())
+      .patch('/v1/practitioners/me')
+      .set('Authorization', `Bearer ${doctorToken}`)
+      .send({ specialtyCode: 'General Psychiatry', feeAmount: 2500, feeCurrency: 'PKR' })
+      .expect(200);
+    expect(pracUpdate.body).toBeTruthy();
+
+    const pracLocked = await request(app.getHttpServer())
+      .patch('/v1/practitioners/me')
+      .set('Authorization', `Bearer ${doctorToken}`)
+      .send({ registrationNumber: '99999-P' })
+      .expect(409);
+    expect(pracLocked.body.errorCode).toBe('FIELD_LOCKED');
+  });
 });

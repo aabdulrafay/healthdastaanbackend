@@ -115,24 +115,136 @@ export class PractitionersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      if (dto.qualification !== undefined &&
-        (practitioner.verificationStatus === ApprovalStatus.approved || practitioner.verifiedAt)) {
-        throw new ConflictException({
-          errorCode: 'FIELD_LOCKED',
-          field: 'qualification',
-          message: 'Qualifications are locked. Submit a profile change request for review.',
-        });
+      const isApproved =
+        practitioner.verificationStatus === ApprovalStatus.approved || Boolean(practitioner.verifiedAt);
+      if (isApproved) {
+        const lockedField =
+          dto.qualification !== undefined &&
+          Boolean(practitioner.qualification?.trim()) &&
+          dto.qualification.trim() !== practitioner.qualification?.trim()
+            ? 'qualification'
+            : dto.categoryReferenceCode !== undefined &&
+                Boolean(practitioner.categoryReferenceCode?.trim()) &&
+                dto.categoryReferenceCode.trim() !== practitioner.categoryReferenceCode?.trim()
+              ? 'category'
+              : dto.registrationAuthority !== undefined &&
+                  Boolean(practitioner.registrationAuthority?.trim()) &&
+                  dto.registrationAuthority.trim() !== practitioner.registrationAuthority?.trim()
+                ? 'registration_authority'
+                : dto.registrationNumber !== undefined &&
+                    Boolean(practitioner.registrationNumber?.trim()) &&
+                    dto.registrationNumber.trim().toUpperCase() !==
+                      practitioner.registrationNumber?.trim().toUpperCase()
+                  ? 'registration_number'
+                  : null;
+        if (lockedField) {
+          throw new ConflictException({
+            errorCode: 'FIELD_LOCKED',
+            field: lockedField,
+            message: 'Verified practitioner fields are locked. Submit a profile change request for review.',
+          });
+        }
       }
-      if (dto.bio !== undefined || dto.qualification !== undefined) {
+
+      if (dto.categoryReferenceCode !== undefined) {
+        const cat = await tx.practitionerCategoryReference.findUnique({
+          where: { code: dto.categoryReferenceCode },
+        });
+        if (!cat || !cat.active) {
+          throw new BadRequestException({
+            errorCode: 'PRACTITIONER_CATEGORY_INACTIVE',
+            field: 'categoryReferenceCode',
+            message: 'This category is not available yet. Please choose another category.',
+          });
+        }
+      }
+
+      const hasPractitionerUpdate =
+        dto.bio !== undefined ||
+        dto.qualification !== undefined ||
+        dto.categoryReferenceCode !== undefined ||
+        dto.registrationAuthority !== undefined ||
+        dto.registrationNumber !== undefined;
+
+      if (hasPractitionerUpdate) {
         await tx.practitioner.update({
           where: { id: practitioner.id },
           data: {
             ...(dto.bio !== undefined ? { bio: dto.bio.trim() } : {}),
-            ...(dto.qualification !== undefined
-              ? { qualification: dto.qualification.trim() }
+            ...(dto.qualification !== undefined ? { qualification: dto.qualification.trim() } : {}),
+            ...(dto.categoryReferenceCode !== undefined
+              ? {
+                  categoryReferenceCode: dto.categoryReferenceCode,
+                  category: dto.categoryReferenceCode as any,
+                }
+              : {}),
+            ...(dto.registrationAuthority !== undefined
+              ? { registrationAuthority: dto.registrationAuthority.trim() }
+              : {}),
+            ...(dto.registrationNumber !== undefined
+              ? { registrationNumber: dto.registrationNumber.trim().toUpperCase() }
               : {}),
           },
         });
+      }
+
+      const effectiveCategoryCode = dto.categoryReferenceCode ?? practitioner.categoryReferenceCode;
+      if (effectiveCategoryCode && (dto.qualification !== undefined || dto.specialtyCode !== undefined)) {
+        const categoryRef = await tx.practitionerCategoryReference.findUnique({
+          where: { code: effectiveCategoryCode },
+          include: {
+            qualifications: { include: { qualification: true } },
+            specializations: { include: { specialization: true } },
+          },
+        });
+        if (categoryRef) {
+          if (dto.qualification !== undefined) {
+            const needle = dto.qualification.trim().toLowerCase();
+            const matchedQual = categoryRef.qualifications.find(
+              (q) =>
+                q.qualificationCode.toLowerCase() === needle ||
+                q.qualification.display.toLowerCase() === needle,
+            );
+            if (matchedQual) {
+              await tx.practitionerQualification.upsert({
+                where: {
+                  practitionerId_qualificationCode: {
+                    practitionerId: practitioner.id,
+                    qualificationCode: matchedQual.qualificationCode,
+                  },
+                },
+                update: {},
+                create: {
+                  practitionerId: practitioner.id,
+                  qualificationCode: matchedQual.qualificationCode,
+                },
+              });
+            }
+          }
+          if (dto.specialtyCode !== undefined) {
+            const needle = dto.specialtyCode.trim().toLowerCase();
+            const matchedSpec = categoryRef.specializations.find(
+              (s) =>
+                s.specializationCode.toLowerCase() === needle ||
+                s.specialization.display.toLowerCase() === needle,
+            );
+            if (matchedSpec) {
+              await tx.practitionerSpecialization.upsert({
+                where: {
+                  practitionerId_specializationCode: {
+                    practitionerId: practitioner.id,
+                    specializationCode: matchedSpec.specializationCode,
+                  },
+                },
+                update: {},
+                create: {
+                  practitionerId: practitioner.id,
+                  specializationCode: matchedSpec.specializationCode,
+                },
+              });
+            }
+          }
+        }
       }
 
       const hasRoleUpdate =
@@ -141,7 +253,8 @@ export class PractitionersService {
         dto.feeAmount !== undefined ||
         dto.feeNightAmount !== undefined ||
         dto.feeCurrency !== undefined ||
-        dto.practiceAddress !== undefined;
+        dto.practiceAddress !== undefined ||
+        dto.specialtyCode !== undefined;
 
       if (hasRoleUpdate) {
         const existingRole = await tx.practitionerRole.findFirst({
@@ -173,6 +286,7 @@ export class PractitionersService {
           await tx.practitionerRole.update({
             where: { id: existingRole.id },
             data: {
+              ...(dto.specialtyCode !== undefined ? { specialtyCode: dto.specialtyCode.trim() } : {}),
               ...(dto.languages !== undefined ? { languages: dto.languages } : {}),
               ...(dto.serviceMode !== undefined ? { serviceMode: dto.serviceMode } : {}),
               ...(dto.feeAmount !== undefined ? { feeAmount: dto.feeAmount } : {}),
@@ -208,7 +322,7 @@ export class PractitionersService {
               data: {
                 practitionerId: practitioner.id,
                 organizationId: orgMember.organizationId,
-                specialtyCode: practitioner.category,
+                specialtyCode: dto.specialtyCode?.trim() || practitioner.category,
                 languages: dto.languages ?? ['English', 'Urdu'],
                 serviceMode: dto.serviceMode ?? 'both',
                 feeAmount: dto.feeAmount ?? null,

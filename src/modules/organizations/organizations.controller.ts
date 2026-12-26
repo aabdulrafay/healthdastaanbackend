@@ -114,7 +114,7 @@ export class OrganizationsController {
 
   @Post('me/api-clients')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -141,7 +141,7 @@ export class OrganizationsController {
 
   @Delete('me/api-clients/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Revoke an organization API client credential' })
   @ApiParam({ name: 'id', description: 'API Client UUID' })
@@ -158,7 +158,7 @@ export class OrganizationsController {
 
   @Post('me/api-clients/:id/rotate')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate an organization API client secret' })
@@ -222,7 +222,7 @@ export class OrganizationsController {
 
   @Post('me/members')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin', 'practitioner')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'practitioner')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add or invite an existing user as organization staff' })
@@ -236,7 +236,7 @@ export class OrganizationsController {
 
   @Patch('me/members/:memberId')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin', 'practitioner')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'practitioner')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Update member role, department, or active/suspended status' })
   async updateMember(
@@ -269,7 +269,7 @@ export class OrganizationsController {
 
   @Post('me/practitioners')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Affiliate a verified practitioner with the organization' })
@@ -283,7 +283,7 @@ export class OrganizationsController {
 
   @Patch('me/practitioners/:roleId')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Update practitioner affiliation department or active state' })
   async updatePractitionerAffiliation(
@@ -320,7 +320,7 @@ export class OrganizationsController {
 
   @Post('me/departments')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin', 'practitioner')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'practitioner')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create an organization department' })
@@ -334,7 +334,7 @@ export class OrganizationsController {
 
   @Patch('me/departments/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin', 'practitioner')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'practitioner')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Update or deactivate/reactivate a department' })
   async updateDepartment(
@@ -369,7 +369,7 @@ export class OrganizationsController {
 
   @Post('me/services')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin', 'practitioner')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'practitioner')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create an organization service' })
@@ -383,7 +383,7 @@ export class OrganizationsController {
 
   @Patch('me/services/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin', 'practitioner')
+  @Roles('org_staff', 'org_owner', 'org_admin', 'practitioner')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Update or deactivate/reactivate a service' })
   async updateService(
@@ -419,7 +419,7 @@ export class OrganizationsController {
 
   @Get('me/practitioner-requests')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'List practitioner affiliation requests for the organization' })
   async listPractitionerRequests(
@@ -439,7 +439,7 @@ export class OrganizationsController {
 
   @Post('me/practitioner-requests/:roleId/accept')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Accept a practitioner affiliation request' })
@@ -460,7 +460,7 @@ export class OrganizationsController {
 
   @Post('me/practitioner-requests/:roleId/decline')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('org_owner', 'org_admin')
+  @Roles('org_staff', 'org_owner', 'org_admin')
   @ApiBearerAuth('JWT')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Decline a practitioner affiliation request' })

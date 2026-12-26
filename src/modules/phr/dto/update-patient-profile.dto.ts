@@ -42,4 +42,13 @@ export class UpdatePatientProfileDto {
     message: 'bloodType must be a valid ABO/Rh type (e.g. A+, B-, O+, AB+)',
   })
   bloodType?: string;
+
+  @ApiPropertyOptional({ example: 'PK', description: 'ISO 3166-1 alpha-2 nationality code' })
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Matches(/^[A-Z]{2}$/, {
+    message: 'nationalityCode must be a 2-letter ISO country code (e.g. PK)',
+  })
+  nationalityCode?: string;
 }
