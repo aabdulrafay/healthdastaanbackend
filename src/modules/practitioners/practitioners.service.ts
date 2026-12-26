@@ -119,22 +119,13 @@ export class PractitionersService {
         practitioner.verificationStatus === ApprovalStatus.approved || Boolean(practitioner.verifiedAt);
       if (isApproved) {
         const lockedField =
-          dto.qualification !== undefined &&
-          Boolean(practitioner.qualification?.trim()) &&
-          dto.qualification.trim() !== practitioner.qualification?.trim()
+          dto.qualification !== undefined
             ? 'qualification'
-            : dto.categoryReferenceCode !== undefined &&
-                Boolean(practitioner.categoryReferenceCode?.trim()) &&
-                dto.categoryReferenceCode.trim() !== practitioner.categoryReferenceCode?.trim()
+            : dto.categoryReferenceCode !== undefined
               ? 'category'
-              : dto.registrationAuthority !== undefined &&
-                  Boolean(practitioner.registrationAuthority?.trim()) &&
-                  dto.registrationAuthority.trim() !== practitioner.registrationAuthority?.trim()
+              : dto.registrationAuthority !== undefined
                 ? 'registration_authority'
-                : dto.registrationNumber !== undefined &&
-                    Boolean(practitioner.registrationNumber?.trim()) &&
-                    dto.registrationNumber.trim().toUpperCase() !==
-                      practitioner.registrationNumber?.trim().toUpperCase()
+                : dto.registrationNumber !== undefined
                   ? 'registration_number'
                   : null;
         if (lockedField) {
