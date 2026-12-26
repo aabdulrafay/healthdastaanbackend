@@ -6711,6 +6711,34 @@
         "tags": [
           "Organizations"
         ]
+      },
+      "patch": {
+        "operationId": "OrganizationsController_updateMyOrganization",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrganizationProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT": []
+          }
+        ],
+        "summary": "Update incomplete organization profile fields",
+        "tags": [
+          "Organizations"
+        ]
       }
     },
     "/v1/organizations/me/members": {
@@ -16487,6 +16515,39 @@
           "name",
           "scopes"
         ]
+      },
+      "UpdateOrganizationProfileDto": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "description": "Organization UUID"
+          },
+          "name": {
+            "type": "string",
+            "description": "Organization name"
+          },
+          "typeCode": {
+            "type": "string",
+            "description": "Organization type code (hospital, clinic, lab, etc.)"
+          },
+          "contactEmail": {
+            "type": "string",
+            "description": "Organization contact email"
+          },
+          "contactPhone": {
+            "type": "string",
+            "description": "Organization contact phone (03XX or +923XX)"
+          },
+          "address": {
+            "type": "string",
+            "description": "Street address"
+          },
+          "city": {
+            "type": "string",
+            "description": "City"
+          }
+        }
       },
       "AddOrgMemberDto": {
         "type": "object",

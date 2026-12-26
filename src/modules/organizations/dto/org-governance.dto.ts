@@ -13,7 +13,13 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MemberStatus, OrgStaffRole, ServiceMode } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsNormalizedEmail,
+  IsPakistaniMobileNumber,
+  normalizeEmail,
+  normalizePakistaniPhone,
+} from 'src/common/validators';
 
 export class AddOrgMemberDto {
   @ApiPropertyOptional({ description: 'Organization UUID (optional if user has 1 org)' })
@@ -231,4 +237,51 @@ export class UpdateOrgServiceDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+export class UpdateOrganizationProfileDto {
+  @ApiPropertyOptional({ description: 'Organization UUID' })
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+
+  @ApiPropertyOptional({ description: 'Organization name' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  name?: string;
+
+  @ApiPropertyOptional({ description: 'Organization type code (hospital, clinic, lab, etc.)' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(40)
+  typeCode?: string;
+
+  @ApiPropertyOptional({ description: 'Organization contact email' })
+  @IsOptional()
+  @Transform(({ value }) => normalizeEmail(value))
+  @IsNormalizedEmail()
+  contactEmail?: string;
+
+  @ApiPropertyOptional({ description: 'Organization contact phone (03XX or +923XX)' })
+  @IsOptional()
+  @Transform(({ value }) => normalizePakistaniPhone(value))
+  @IsPakistaniMobileNumber()
+  contactPhone?: string;
+
+  @ApiPropertyOptional({ description: 'Street address' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string;
+
+  @ApiPropertyOptional({ description: 'City' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  city?: string;
 }

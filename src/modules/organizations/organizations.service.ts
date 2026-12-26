@@ -521,6 +521,84 @@ export class OrganizationsService {
     return this.orgRepository.findOrganizationOverview(membership.organizationId);
   }
 
+  async updateMyOrganizationProfile(
+    userId: string,
+    dto: {
+      organizationId?: string;
+      name?: string;
+      typeCode?: string;
+      contactEmail?: string;
+      contactPhone?: string;
+      address?: string;
+      city?: string;
+    },
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveAdminMembership(userId, dto.organizationId);
+    const org = membership.organization;
+
+    if (org.status === OrganizationStatus.verified) {
+      const nameChanged =
+        dto.name !== undefined && org.name.trim().length > 0 && dto.name.trim() !== org.name.trim();
+      const typeChanged =
+        dto.typeCode !== undefined &&
+        org.typeCode.trim().length > 0 &&
+        dto.typeCode.trim() !== org.typeCode.trim();
+      const emailChanged =
+        dto.contactEmail !== undefined &&
+        Boolean(org.contactEmail?.trim()) &&
+        dto.contactEmail.trim() !== org.contactEmail?.trim();
+      const phoneChanged =
+        dto.contactPhone !== undefined &&
+        Boolean(org.contactPhone?.trim()) &&
+        dto.contactPhone.trim() !== org.contactPhone?.trim();
+      if (nameChanged || typeChanged || emailChanged || phoneChanged) {
+        throw new ConflictException({
+          errorCode: 'FIELD_LOCKED',
+          message:
+            'Verified organization name, type, and contact details are locked. Submit a profile change request instead.',
+        });
+      }
+    }
+
+    const patchData: {
+      name?: string;
+      typeCode?: string;
+      contactEmail?: string;
+      contactPhone?: string;
+      address?: string;
+      city?: string;
+    } = {
+      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+      ...(dto.typeCode !== undefined ? { typeCode: dto.typeCode.trim() } : {}),
+      ...(dto.contactEmail !== undefined ? { contactEmail: dto.contactEmail.trim() } : {}),
+      ...(dto.contactPhone !== undefined ? { contactPhone: dto.contactPhone.trim() } : {}),
+      ...(dto.address !== undefined ? { address: dto.address.trim() } : {}),
+      ...(dto.city !== undefined ? { city: dto.city.trim() } : {}),
+    };
+
+    const oldValues: Record<string, unknown> = {};
+    const newValues: Record<string, unknown> = {};
+    for (const key of Object.keys(patchData) as Array<keyof typeof patchData>) {
+      oldValues[key] = (org as Record<string, unknown>)[key] ?? null;
+      newValues[key] = patchData[key];
+    }
+
+    const updated = await this.orgRepository.updateOrganizationProfile(org.id, patchData);
+
+    await this.auditService.log({
+      actorUserId: userId,
+      organizationId: org.id,
+      actionCode: 'ORGANIZATION_PROFILE_UPDATED',
+      resourceType: 'organizations',
+      resourceId: org.id,
+      ipAddress,
+      metadata: { oldValues, newValues },
+    });
+
+    return updated;
+  }
+
   async listMembers(
     userId: string,
     organizationId?: string,
