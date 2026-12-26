@@ -24,7 +24,7 @@ async function bootstrap() {
     setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'),
   });
 
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
   pinoLogger.log(`HealthDastaan backend running on port ${port} with prefix /v1`);
 }
 
