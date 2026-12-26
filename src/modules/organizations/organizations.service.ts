@@ -531,7 +531,6 @@ export class OrganizationsService {
       contactPhone?: string;
       address?: string;
       city?: string;
-      province?: string;
     },
     ipAddress?: string,
   ) {
@@ -545,23 +544,47 @@ export class OrganizationsService {
         dto.typeCode !== undefined &&
         org.typeCode.trim().length > 0 &&
         dto.typeCode.trim() !== org.typeCode.trim();
-      if (nameChanged || typeChanged) {
-        throw new ForbiddenException({
+      const emailChanged =
+        dto.contactEmail !== undefined &&
+        Boolean(org.contactEmail?.trim()) &&
+        dto.contactEmail.trim() !== org.contactEmail?.trim();
+      const phoneChanged =
+        dto.contactPhone !== undefined &&
+        Boolean(org.contactPhone?.trim()) &&
+        dto.contactPhone.trim() !== org.contactPhone?.trim();
+      if (nameChanged || typeChanged || emailChanged || phoneChanged) {
+        throw new ConflictException({
           errorCode: 'FIELD_LOCKED',
-          message: 'Verified organization name and type are locked. Submit a profile change request instead.',
+          message:
+            'Verified organization name, type, and contact details are locked. Submit a profile change request instead.',
         });
       }
     }
 
-    const updated = await this.orgRepository.updateOrganizationProfile(org.id, {
+    const patchData: {
+      name?: string;
+      typeCode?: string;
+      contactEmail?: string;
+      contactPhone?: string;
+      address?: string;
+      city?: string;
+    } = {
       ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
       ...(dto.typeCode !== undefined ? { typeCode: dto.typeCode.trim() } : {}),
       ...(dto.contactEmail !== undefined ? { contactEmail: dto.contactEmail.trim() } : {}),
       ...(dto.contactPhone !== undefined ? { contactPhone: dto.contactPhone.trim() } : {}),
       ...(dto.address !== undefined ? { address: dto.address.trim() } : {}),
       ...(dto.city !== undefined ? { city: dto.city.trim() } : {}),
-      ...(dto.province !== undefined ? { province: dto.province.trim() } : {}),
-    });
+    };
+
+    const oldValues: Record<string, unknown> = {};
+    const newValues: Record<string, unknown> = {};
+    for (const key of Object.keys(patchData) as Array<keyof typeof patchData>) {
+      oldValues[key] = (org as Record<string, unknown>)[key] ?? null;
+      newValues[key] = patchData[key];
+    }
+
+    const updated = await this.orgRepository.updateOrganizationProfile(org.id, patchData);
 
     await this.auditService.log({
       actorUserId: userId,
@@ -570,6 +593,7 @@ export class OrganizationsService {
       resourceType: 'organizations',
       resourceId: org.id,
       ipAddress,
+      metadata: { oldValues, newValues },
     });
 
     return updated;

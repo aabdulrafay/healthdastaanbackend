@@ -378,7 +378,6 @@ export class OrganizationsRepository {
       contactPhone?: string;
       address?: string;
       city?: string;
-      province?: string;
     },
   ) {
     return this.prisma.withContext({ systemContext: true, organizationId }, (tx) =>

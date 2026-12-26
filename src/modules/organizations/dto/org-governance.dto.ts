@@ -13,7 +13,13 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MemberStatus, OrgStaffRole, ServiceMode } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsNormalizedEmail,
+  IsPakistaniMobileNumber,
+  normalizeEmail,
+  normalizePakistaniPhone,
+} from 'src/common/validators';
 
 export class AddOrgMemberDto {
   @ApiPropertyOptional({ description: 'Organization UUID (optional if user has 1 org)' })
@@ -241,6 +247,7 @@ export class UpdateOrganizationProfileDto {
 
   @ApiPropertyOptional({ description: 'Organization name' })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(2)
   @MaxLength(160)
@@ -248,6 +255,7 @@ export class UpdateOrganizationProfileDto {
 
   @ApiPropertyOptional({ description: 'Organization type code (hospital, clinic, lab, etc.)' })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(2)
   @MaxLength(40)
@@ -255,14 +263,14 @@ export class UpdateOrganizationProfileDto {
 
   @ApiPropertyOptional({ description: 'Organization contact email' })
   @IsOptional()
-  @IsEmail()
+  @Transform(({ value }) => normalizeEmail(value))
+  @IsNormalizedEmail()
   contactEmail?: string;
 
-  @ApiPropertyOptional({ description: 'Organization contact phone' })
+  @ApiPropertyOptional({ description: 'Organization contact phone (03XX or +923XX)' })
   @IsOptional()
-  @IsString()
-  @MinLength(7)
-  @MaxLength(32)
+  @Transform(({ value }) => normalizePakistaniPhone(value))
+  @IsPakistaniMobileNumber()
   contactPhone?: string;
 
   @ApiPropertyOptional({ description: 'Street address' })
@@ -276,10 +284,4 @@ export class UpdateOrganizationProfileDto {
   @IsString()
   @MaxLength(100)
   city?: string;
-
-  @ApiPropertyOptional({ description: 'Province' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  province?: string;
 }

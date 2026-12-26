@@ -16537,7 +16537,7 @@
           },
           "contactPhone": {
             "type": "string",
-            "description": "Organization contact phone"
+            "description": "Organization contact phone (03XX or +923XX)"
           },
           "address": {
             "type": "string",
@@ -16546,10 +16546,6 @@
           "city": {
             "type": "string",
             "description": "City"
-          },
-          "province": {
-            "type": "string",
-            "description": "Province"
           }
         }
       },
