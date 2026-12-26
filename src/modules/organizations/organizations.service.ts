@@ -521,6 +521,60 @@ export class OrganizationsService {
     return this.orgRepository.findOrganizationOverview(membership.organizationId);
   }
 
+  async updateMyOrganizationProfile(
+    userId: string,
+    dto: {
+      organizationId?: string;
+      name?: string;
+      typeCode?: string;
+      contactEmail?: string;
+      contactPhone?: string;
+      address?: string;
+      city?: string;
+      province?: string;
+    },
+    ipAddress?: string,
+  ) {
+    const membership = await this.resolveAdminMembership(userId, dto.organizationId);
+    const org = membership.organization;
+
+    if (org.status === OrganizationStatus.verified) {
+      const nameChanged =
+        dto.name !== undefined && org.name.trim().length > 0 && dto.name.trim() !== org.name.trim();
+      const typeChanged =
+        dto.typeCode !== undefined &&
+        org.typeCode.trim().length > 0 &&
+        dto.typeCode.trim() !== org.typeCode.trim();
+      if (nameChanged || typeChanged) {
+        throw new ForbiddenException({
+          errorCode: 'FIELD_LOCKED',
+          message: 'Verified organization name and type are locked. Submit a profile change request instead.',
+        });
+      }
+    }
+
+    const updated = await this.orgRepository.updateOrganizationProfile(org.id, {
+      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+      ...(dto.typeCode !== undefined ? { typeCode: dto.typeCode.trim() } : {}),
+      ...(dto.contactEmail !== undefined ? { contactEmail: dto.contactEmail.trim() } : {}),
+      ...(dto.contactPhone !== undefined ? { contactPhone: dto.contactPhone.trim() } : {}),
+      ...(dto.address !== undefined ? { address: dto.address.trim() } : {}),
+      ...(dto.city !== undefined ? { city: dto.city.trim() } : {}),
+      ...(dto.province !== undefined ? { province: dto.province.trim() } : {}),
+    });
+
+    await this.auditService.log({
+      actorUserId: userId,
+      organizationId: org.id,
+      actionCode: 'ORGANIZATION_PROFILE_UPDATED',
+      resourceType: 'organizations',
+      resourceId: org.id,
+      ipAddress,
+    });
+
+    return updated;
+  }
+
   async listMembers(
     userId: string,
     organizationId?: string,
